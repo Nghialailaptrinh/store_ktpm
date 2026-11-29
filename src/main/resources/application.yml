@@ -3,10 +3,18 @@ spring:
     name: single-store-service
 
   datasource:
-    url: "jdbc:h2:mem:single-store-team;MODE=MySQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE"
+    url: "jdbc:h2:mem:single-store-team;MODE=MySQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE;LOCK_TIMEOUT=5000"
     username: sa
     password: ""
     driver-class-name: org.h2.Driver
+    hikari:
+      pool-name: single-store-hikari
+      maximum-pool-size: ${DB_POOL_MAX_SIZE:20}
+      minimum-idle: ${DB_POOL_MIN_IDLE:5}
+      connection-timeout: ${DB_CONNECTION_TIMEOUT_MS:5000}
+      validation-timeout: 3000
+      idle-timeout: 300000
+      max-lifetime: 1800000
 
   flyway:
     enabled: false
@@ -16,6 +24,14 @@ spring:
     hibernate:
       ddl-auto: update
     open-in-view: false
+    properties:
+      jakarta.persistence.lock.timeout: ${DB_LOCK_TIMEOUT_MS:5000}
+      hibernate.jdbc.batch_size: 50
+      hibernate.order_inserts: true
+      hibernate.order_updates: true
+
+  transaction:
+    default-timeout: ${TX_TIMEOUT_SECONDS:10}
 
   sql:
     init:
@@ -24,11 +40,17 @@ spring:
 
   h2:
     console:
-      enabled: true
+      enabled: ${H2_CONSOLE_ENABLED:true}
       path: /h2-console
 
 server:
   port: ${SERVER_PORT:18080}
+  tomcat:
+    threads:
+      max: ${SERVER_MAX_THREADS:200}
+      min-spare: ${SERVER_MIN_SPARE_THREADS:20}
+    accept-count: ${SERVER_ACCEPT_COUNT:200}
+    connection-timeout: 10s
 
 app:
   jwt:
@@ -36,6 +58,17 @@ app:
     expiration-ms: ${JWT_EXPIRATION_MS:86400000}
   seed:
     enabled: true
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000,http://127.0.0.1:3000}
+  cache:
+    product:
+      enabled: ${PRODUCT_CACHE_ENABLED:true}
+      max-items: ${PRODUCT_CACHE_MAX_ITEMS:5000}
+      item-ttl-seconds: ${PRODUCT_CACHE_ITEM_TTL_SECONDS:60}
+      max-pages: ${PRODUCT_CACHE_MAX_PAGES:500}
+      page-ttl-seconds: ${PRODUCT_CACHE_PAGE_TTL_SECONDS:30}
+  security:
+    auth-rate-limit-per-minute: ${AUTH_RATE_LIMIT_PER_MINUTE:300}
 
 springdoc:
   swagger-ui:

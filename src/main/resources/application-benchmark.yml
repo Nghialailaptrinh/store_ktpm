@@ -1,0 +1,20 @@
+spring:
+  config:
+    activate:
+      on-profile: benchmark
+
+  datasource:
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX_SIZE:24}
+      minimum-idle: ${DB_POOL_MIN_IDLE:12}
+      connection-timeout: ${DB_CONNECTION_TIMEOUT_MS:5000}
+
+  h2:
+    console:
+      enabled: false
+
+app:
+  seed:
+    enabled: false
+  security:
+    auth-rate-limit-per-minute: ${AUTH_RATE_LIMIT_PER_MINUTE:50000}
