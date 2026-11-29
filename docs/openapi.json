@@ -993,7 +993,7 @@
         ],
         "operationId": "checkout",
         "summary": "Tạo đơn từ toàn bộ giỏ",
-        "description": "Quyền: CUSTOMER. Không thanh toán online. Toàn bộ giỏ phải hợp lệ; tạo đơn PENDING, trừ kho, ghi SALE và xóa giỏ cùng transaction. Lỗi thì rollback toàn bộ; giỏ trống trả 409.",
+        "description": "Quyền: CUSTOMER. Không thanh toán online. Toàn bộ giỏ phải hợp lệ; tạo đơn PENDING, trừ kho, ghi SALE và xóa giỏ cùng transaction. Lỗi thì rollback toàn bộ; giỏ trống trả 409. Có thể gửi Idempotency-Key (tối đa 120 ký tự); cùng key và nội dung sẽ trả lại đơn đã tạo, key dùng với nội dung khác trả 409 IDEMPOTENCY_CONFLICT.",
         "security": [
           {
             "bearerAuth": []
@@ -1001,6 +1001,11 @@
         ],
         "x-roles": [
           "CUSTOMER"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
         ],
         "responses": {
           "201": {
@@ -1056,7 +1061,7 @@
         ],
         "operationId": "createOrder",
         "summary": "Đặt đơn trực tiếp",
-        "description": "Quyền: CUSTOMER. Thay productId bằng ID thực. Lấy giá từ database, lưu snapshot tên/giá; lưu đơn PENDING, trừ kho và ghi SALE cùng transaction. Không có idempotency key.",
+        "description": "Quyền: CUSTOMER. Thay productId bằng ID thực. Lấy giá từ database, lưu snapshot tên/giá; lưu đơn PENDING, trừ kho và ghi SALE cùng transaction. Có thể gửi Idempotency-Key (tối đa 120 ký tự); cùng key và nội dung sẽ trả lại đơn đã tạo, key dùng với nội dung khác trả 409 IDEMPOTENCY_CONFLICT.",
         "security": [
           {
             "bearerAuth": []
@@ -1064,6 +1069,11 @@
         ],
         "x-roles": [
           "CUSTOMER"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
         ],
         "responses": {
           "201": {
@@ -1602,6 +1612,16 @@
       }
     },
     "parameters": {
+      "IdempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "description": "Khóa chống xử lý lặp, được giới hạn theo khách hàng và endpoint. Cùng key/nội dung trả lại đơn đã tạo; khác nội dung trả 409. Header rỗng bị từ chối."
+      },
       "Page": {
         "name": "page",
         "in": "query",

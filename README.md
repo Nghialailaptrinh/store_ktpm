@@ -56,6 +56,7 @@ Backend một cửa hàng: công bố sản phẩm, đặt đơn và quản lý 
 
 - Đơn, trừ/hoàn kho và audit dùng cùng transaction, checkout thành công mới xóa giỏ. 
 - Giá lấy từ database và lưu snapshot tên/giá trong đơn.
+- `POST /api/orders` và `POST /api/cart/checkout` hỗ trợ header tùy chọn `Idempotency-Key` (tối đa 120 ký tự). Cùng khách hàng, endpoint, key và nội dung sẽ trả lại đơn đã tạo, không tạo đơn/trừ kho lần nữa; dùng lại key với nội dung khác trả `409 IDEMPOTENCY_CONFLICT`. Thiếu header vẫn giữ tương thích và xử lý như yêu cầu mới; header có nhưng rỗng sẽ bị từ chối.
 - Xóa mềm sản phẩm `INACTIVE`.
 - Đơn đi theo `PENDING → CONFIRMED → SHIPPING → COMPLETED`; hủy `CANCELLED`.
 
@@ -187,7 +188,9 @@ Luồng demo trên database thử, dùng SKU/email mới và ID thực trả v�
    `PATCH /api/orders/{id}/cancel` không body trả `200/CANCELLED`, kho về `10`.
 5. Thử giỏ: `PUT /api/cart/items/{productId}` với `{"quantity":2}`, rồi
    `POST /api/cart/checkout` với ba trường người nhận/điện thoại/địa chỉ như trên,
-   không truyền `items`; mong đợi kho giảm và `GET /api/cart` trả giỏ rỗng.
+   không truyền `items`; có thể gửi header `Idempotency-Key: demo-checkout-001`
+   để nếu gửi lại cùng request sẽ nhận lại cùng đơn. Checkout thành công thì kho giảm
+   và `GET /api/cart` trả giỏ rỗng.
    Thêm giỏ chưa giữ chỗ tồn kho; checkout không có bước thanh toán online.
 
 Các thao tác sửa/xóa sản phẩm, điều chỉnh kho, đổi mật khẩu, tìm đơn và quản lý
@@ -210,4 +213,3 @@ Có thể thêm `--exercise-orders`, `--exercise-cart` hoặc `--exercise-cart-c
 để thử luồng thật: **tạo dữ liệu, trừ kho và giữ đơn/audit**, chỉ dùng DB demo.
 Kaggle CPU: import `performance/kaggle_load_test.ipynb`, bật Internet, nhập SHA đã push,
 chạy đủ cell và tải ZIP kết quả; [hướng dẫn chạy](performance/README.md).
-

@@ -1,5 +1,7 @@
 package vn.edu.sales.api.order;
 
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -10,6 +12,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import vn.edu.sales.application.port.out.CartStore;
 import vn.edu.sales.application.service.CartService;
+import vn.edu.sales.application.service.OrderCommandService;
 
 import java.util.List;
 
@@ -17,9 +20,12 @@ import java.util.List;
 @RequestMapping("/api/cart")
 public class CartController {
     private final CartService service;
+    private final OrderCommandService orderCommandService;
 
-    public CartController(CartService service) { this.service = service; }
-
+    public CartController(CartService service, OrderCommandService orderCommandService) {
+        this.service = service;
+        this.orderCommandService = orderCommandService;
+    }
     @GetMapping
     public List<CartStore.Line> mine(Authentication authentication) {
         return service.mine(authentication.getName());
@@ -43,8 +49,20 @@ public class CartController {
 
     @PostMapping("/checkout")
     @ResponseStatus(HttpStatus.CREATED)
-    public OrderController.OrderResponse checkout(Authentication authentication,
-                                                  @Valid @RequestBody CheckoutRequest request) {
+    public OrderController.OrderResponse checkout(
+            Authentication authentication,
+            @Valid @RequestBody CheckoutRequest request,
+            @Parameter(description = "Tùy chọn; tối đa 120 ký tự. Gửi lại cùng key và cùng nội dung để nhận lại đơn đã tạo.",
+                    schema = @Schema(maxLength = 120))
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey
+    ) {
+        if (idempotencyKey != null) {
+            OrderCommandService.CartCheckoutRequest checkoutRequest = new OrderCommandService.CartCheckoutRequest(
+                    authentication.getName(), request.recipientName(),
+                    request.recipientPhone(), request.shippingAddress()
+            );
+            return OrderController.OrderResponse.from(orderCommandService.checkoutCart(checkoutRequest, idempotencyKey));
+        }
         return OrderController.OrderResponse.from(service.checkout(authentication.getName(),
                 request.recipientName(), request.recipientPhone(), request.shippingAddress()));
     }
