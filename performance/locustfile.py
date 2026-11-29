@@ -4,6 +4,7 @@ import itertools
 import json
 import os
 import random
+import uuid
 from pathlib import Path
 
 from locust import HttpUser, between, task
@@ -65,7 +66,10 @@ class StoreCustomer(HttpUser):
             "shippingAddress": "1 Đường kiểm thử, Hà Nội",
             "items": [{"productId": self.own_product_id, "quantity": 1}],
         }
-        with self.client.post("/api/orders", json=body, headers=self.auth_headers(),
+        headers = self.auth_headers()
+        if os.environ.get("USE_IDEMPOTENCY_KEY", "1") == "1":
+            headers["Idempotency-Key"] = f"locust-{uuid.uuid4().hex}"
+        with self.client.post("/api/orders", json=body, headers=headers,
                               name="POST /api/orders", catch_response=True) as response:
             if response.status_code != 201:
                 response.failure(f"create order returned {response.status_code}: {response.text[:200]}")

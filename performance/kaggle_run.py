@@ -112,7 +112,7 @@ def start_api(run_dir, database_password):
             raise RuntimeError(f"API not ready after 180 seconds; inspect {run_dir / 'api.log'}")
         versions = mysql("SELECT GROUP_CONCAT(version ORDER BY installed_rank) "
                          "FROM single_store_team.flyway_schema_history WHERE success=1")
-        if versions != "1,2":
+        if versions not in ("1,2", "1,2,3", "1,2,3,4"):
             raise RuntimeError(f"Unexpected Flyway versions: {versions}")
         tables = int(mysql("SELECT COUNT(*) FROM information_schema.tables "
                            "WHERE table_schema='single_store_team' AND table_name IN "
