@@ -17,14 +17,7 @@ public class JdbcIdempotencyStore implements IdempotencyStore {
     private final JdbcTemplate jdbc;
 
     private static final RowMapper<IdempotencyRecord> MAPPER = (rs, rowNum) -> {
-        String opStr = rs.getString("operation");
-        IdempotencyOperation op = null;
-        if (opStr != null) {
-            try {
-                op = IdempotencyOperation.valueOf(opStr);
-            } catch (IllegalArgumentException ignored) {
-            }
-        }
+        IdempotencyOperation op = IdempotencyOperation.valueOf(rs.getString("operation"));
         Timestamp ts = rs.getTimestamp("created_at");
         LocalDateTime createdAt = ts != null ? ts.toLocalDateTime() : null;
         return new IdempotencyRecord(
@@ -53,8 +46,7 @@ public class JdbcIdempotencyStore implements IdempotencyStore {
     public void saveCompleted(IdempotencyRecord record) {
         String sql = "INSERT INTO order_idempotency (user_id, operation, request_key, request_hash, order_id, created_at) " +
                 "VALUES (?, ?, ?, ?, ?, ?)";
-        String opName = record.operation() != null ? record.operation().name() : IdempotencyOperation.CREATE_ORDER.name();
-        Timestamp createdAt = record.createdAt() != null ? Timestamp.valueOf(record.createdAt()) : Timestamp.valueOf(LocalDateTime.now());
-        jdbc.update(sql, record.userId(), opName, record.requestKey(), record.requestHash(), record.orderId(), createdAt);
+        jdbc.update(sql, record.userId(), record.operation().name(), record.requestKey(), record.requestHash(),
+                record.orderId(), Timestamp.valueOf(record.createdAt()));
     }
 }

@@ -13,8 +13,13 @@ public record IdempotencyRecord(
         Long orderId,
         LocalDateTime createdAt
 ) {
-    public IdempotencyRecord(Long userId, String requestKey, String requestHash, Long orderId, LocalDateTime createdAt) {
-        this(userId, null, requestKey, requestHash, orderId, createdAt);
+    public IdempotencyRecord {
+        Objects.requireNonNull(userId, "userId");
+        Objects.requireNonNull(operation, "operation");
+        Objects.requireNonNull(requestKey, "requestKey");
+        Objects.requireNonNull(requestHash, "requestHash");
+        Objects.requireNonNull(orderId, "orderId");
+        Objects.requireNonNull(createdAt, "createdAt");
     }
 
     public void ensureSameRequest(String hash) {

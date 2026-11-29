@@ -1,5 +1,7 @@
 package vn.edu.sales.api.order;
 
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -50,9 +52,11 @@ public class CartController {
     public OrderController.OrderResponse checkout(
             Authentication authentication,
             @Valid @RequestBody CheckoutRequest request,
+            @Parameter(description = "Tùy chọn; tối đa 120 ký tự. Gửi lại cùng key và cùng nội dung để nhận lại đơn đã tạo.",
+                    schema = @Schema(maxLength = 120))
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey
     ) {
-        if (orderCommandService != null && idempotencyKey != null && !idempotencyKey.isBlank()) {
+        if (idempotencyKey != null) {
             OrderCommandService.CartCheckoutRequest checkoutRequest = new OrderCommandService.CartCheckoutRequest(
                     authentication.getName(), request.recipientName(),
                     request.recipientPhone(), request.shippingAddress()

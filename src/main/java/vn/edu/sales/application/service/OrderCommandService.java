@@ -46,6 +46,7 @@ public class OrderCommandService {
             throw new IllegalArgumentException("Yêu cầu đặt hàng không được để trống");
         }
         validateKey(key);
+        key = key.trim();
         String requestHash = fingerprint.forDirectOrder(request);
         Long userId = resolveUserId(request.userId(), request.customerEmail());
         return executeOnce(userId, IdempotencyOperation.CREATE_ORDER, key, requestHash, () ->
@@ -59,6 +60,7 @@ public class OrderCommandService {
             throw new IllegalArgumentException("Yêu cầu thanh toán giỏ hàng không được để trống");
         }
         validateKey(key);
+        key = key.trim();
         String requestHash = fingerprint.forCartCheckout(request);
         Long userId = resolveUserId(request.userId(), request.customerEmail());
         return executeOnce(userId, IdempotencyOperation.CHECKOUT_CART, key, requestHash, () ->

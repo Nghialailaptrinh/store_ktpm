@@ -7,6 +7,7 @@ import vn.edu.sales.support.MemberAApiTestSupport;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class OrderIdempotencyApiIT extends MemberAApiTestSupport {
@@ -102,5 +103,114 @@ class OrderIdempotencyApiIT extends MemberAApiTestSupport {
         assertError(resConflict, 409, "IDEMPOTENCY_CONFLICT", "/api/orders");
         // Still 1 order in db
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isEqualTo(1);
+    }
+
+    @Test
+    void cartCheckoutWithIdempotencyKeyReplaysAndRejectsChangedRequest() throws Exception {
+        String adminToken = admin();
+        long productId = product(adminToken, 10);
+        String customerToken = registerCustomer();
+        mvc.perform(put("/api/cart/items/{productId}", productId)
+                        .header("Authorization", "Bearer " + customerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"quantity\":2}"))
+                .andExpect(status().isOk());
+
+        String body = """
+                {"recipientName":"Nguyen Van A","recipientPhone":"0987654321","shippingAddress":"123 Cau Giay"}
+                """;
+        String key = "cart-checkout-key";
+        var first = mvc.perform(post("/api/cart/checkout")
+                        .header("Authorization", "Bearer " + customerToken)
+                        .header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isCreated())
+                .andReturn();
+        long orderId = payload(first).path("id").asLong();
+
+        var replay = mvc.perform(post("/api/cart/checkout")
+                        .header("Authorization", "Bearer " + customerToken)
+                        .header("Idempotency-Key", "  " + key + "  ")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isCreated())
+                .andReturn();
+        assertThat(payload(replay).path("id").asLong()).isEqualTo(orderId);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT stock_quantity FROM products WHERE id = ?", Integer.class, productId))
+                .isEqualTo(8);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM inventory_movements WHERE movement_type='SALE'",
+                Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM cart_items", Integer.class)).isZero();
+
+        var changedRequest = mvc.perform(post("/api/cart/checkout")
+                        .header("Authorization", "Bearer " + customerToken)
+                        .header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body.replace("123 Cau Giay", "456 Hoan Kiem")))
+                .andExpect(status().isConflict())
+                .andReturn();
+        assertError(changedRequest, 409, "IDEMPOTENCY_CONFLICT", "/api/cart/checkout");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isEqualTo(1);
+    }
+
+    @Test
+    void blankIdempotencyKeyIsRejectedInsteadOfDisablingIdempotency() throws Exception {
+        String adminToken = admin();
+        long productId = product(adminToken, 10);
+        String customerToken = registerCustomer();
+        String body = """
+                {"recipientName":"Nguyen Van A","recipientPhone":"0987654321","shippingAddress":"123 Cau Giay",
+                 "items":[{"productId":%d,"quantity":1}]}
+                """.formatted(productId);
+
+        var response = mvc.perform(post("/api/orders")
+                        .header("Authorization", "Bearer " + customerToken)
+                        .header("Idempotency-Key", "   ")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isBadRequest())
+                .andReturn();
+
+        assertError(response, 400, "INVALID_REQUEST", "/api/orders");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT stock_quantity FROM products WHERE id = ?", Integer.class, productId))
+                .isEqualTo(10);
+    }
+
+    @Test
+    void requestFingerprintDoesNotTreatDelimiterCharactersAsFieldBoundaries() throws Exception {
+        String adminToken = admin();
+        long productId = product(adminToken, 10);
+        String customerToken = registerCustomer();
+        String key = "delimiter-key";
+        String body = """
+                {"recipientName":"Nguyen Van A","recipientPhone":"090|x","shippingAddress":"addr",
+                 "items":[{"productId":%d,"quantity":1}]}
+                """.formatted(productId);
+        mvc.perform(post("/api/orders")
+                        .header("Authorization", "Bearer " + customerToken)
+                        .header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isCreated());
+
+        String ambiguousBody = """
+                {"recipientName":"Nguyen Van A","recipientPhone":"090","shippingAddress":"x|addr",
+                 "items":[{"productId":%d,"quantity":1}]}
+                """.formatted(productId);
+        var response = mvc.perform(post("/api/orders")
+                        .header("Authorization", "Bearer " + customerToken)
+                        .header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(ambiguousBody))
+                .andExpect(status().isConflict())
+                .andReturn();
+
+        assertError(response, 409, "IDEMPOTENCY_CONFLICT", "/api/orders");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT stock_quantity FROM products WHERE id = ?", Integer.class, productId))
+                .isEqualTo(9);
     }
 }

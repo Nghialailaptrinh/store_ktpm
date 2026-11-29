@@ -1,5 +1,7 @@
 package vn.edu.sales.api.order;
 
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import org.springframework.http.HttpStatus;
@@ -31,11 +33,13 @@ public class OrderController {
     public OrderResponse create(
             Authentication authentication,
             @Valid @RequestBody CreateOrderRequest request,
+            @Parameter(description = "Tùy chọn; tối đa 120 ký tự. Gửi lại cùng key và cùng nội dung để nhận lại đơn đã tạo.",
+                    schema = @Schema(maxLength = 120))
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey
     ) {
         List<OrderService.CreateLine> lines = request.items().stream()
                 .map(item -> new OrderService.CreateLine(item.productId(), item.quantity())).toList();
-        if (orderCommandService != null && idempotencyKey != null && !idempotencyKey.isBlank()) {
+        if (idempotencyKey != null) {
             OrderCommandService.DirectOrderRequest directRequest = new OrderCommandService.DirectOrderRequest(
                     authentication.getName(), request.recipientName(), request.recipientPhone(),
                     request.shippingAddress(), lines
