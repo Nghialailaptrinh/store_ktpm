@@ -18,18 +18,27 @@ public class OrderService {
     private final InventoryStore inventory;
     private final OrderSearchStore orderSearchStore;
     private final OrderReadStore orderReadStore;
+    private final ProductReadCache productCache;
 
     public OrderService(OrderRepository orderRepository, ProductRepository productRepository,
                         UserRepository userRepository, TransactionRunner transactionRunner,
                         InventoryStore inventory, OrderSearchStore orderSearchStore) {
         this(orderRepository, productRepository, userRepository, transactionRunner,
-                inventory, orderSearchStore, null);
+                inventory, orderSearchStore, null, null);
     }
 
     public OrderService(OrderRepository orderRepository, ProductRepository productRepository,
                         UserRepository userRepository, TransactionRunner transactionRunner,
                         InventoryStore inventory, OrderSearchStore orderSearchStore,
                         OrderReadStore orderReadStore) {
+        this(orderRepository, productRepository, userRepository, transactionRunner,
+                inventory, orderSearchStore, orderReadStore, null);
+    }
+
+    public OrderService(OrderRepository orderRepository, ProductRepository productRepository,
+                        UserRepository userRepository, TransactionRunner transactionRunner,
+                        InventoryStore inventory, OrderSearchStore orderSearchStore,
+                        OrderReadStore orderReadStore, ProductReadCache productCache) {
         this.orderRepository = orderRepository;
         this.productRepository = productRepository;
         this.userRepository = userRepository;
@@ -37,6 +46,7 @@ public class OrderService {
         this.inventory = inventory;
         this.orderSearchStore = orderSearchStore;
         this.orderReadStore = orderReadStore;
+        this.productCache = productCache;
     }
 
     public Order create(String customerEmail, String recipientName, String recipientPhone,
@@ -80,6 +90,9 @@ public class OrderService {
                 inventory.record(product.id(), saved.id(), "SALE", -line.quantity(), product.stockQuantity(),
                         product.stockQuantity() - line.quantity(), saved.orderCode() + "-SALE-" + product.id(),
                         "Đặt hàng", user.id());
+            }
+            if (productCache != null) {
+                productCache.evictAll(ids);
             }
             return saved;
         });
@@ -193,6 +206,9 @@ public class OrderService {
             inventory.record(before.id(), order.id(), "SALE_REVERSAL", item.quantity(), before.stockQuantity(),
                     before.stockQuantity() + item.quantity(), order.orderCode() + "-REVERSAL-" + before.id(),
                     "Hủy đơn hàng", actorUserId);
+        }
+        if (productCache != null) {
+            productCache.evictAll(ids);
         }
     }
 

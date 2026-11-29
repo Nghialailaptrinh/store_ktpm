@@ -1,12 +1,8 @@
 package vn.edu.sales.application.service;
 
-import vn.edu.sales.application.port.out.ProductRepository;
-import vn.edu.sales.application.port.out.InventoryStore;
-import vn.edu.sales.application.port.out.TransactionRunner;
-import vn.edu.sales.application.port.out.UserRepository;
-import vn.edu.sales.application.port.out.ProductPage;
-import vn.edu.sales.domain.exception.ResourceNotFoundException;
+import vn.edu.sales.application.port.out.*;
 import vn.edu.sales.domain.exception.BusinessConflictException;
+import vn.edu.sales.domain.exception.ResourceNotFoundException;
 import vn.edu.sales.domain.model.Product;
 import vn.edu.sales.domain.model.ProductStatus;
 import vn.edu.sales.domain.model.Role;
@@ -14,6 +10,7 @@ import vn.edu.sales.domain.model.UserStatus;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 public class ProductService {
@@ -21,13 +18,23 @@ public class ProductService {
     private final InventoryStore inventory;
     private final TransactionRunner transactions;
     private final UserRepository users;
+    private final ProductReadCache cache;
+    private final ProductQueryService queryService;
 
     public ProductService(ProductRepository productRepository, InventoryStore inventory,
                           TransactionRunner transactions, UserRepository users) {
+        this(productRepository, inventory, transactions, users, null);
+    }
+
+    public ProductService(ProductRepository productRepository, InventoryStore inventory,
+                          TransactionRunner transactions, UserRepository users,
+                          ProductReadCache cache) {
         this.productRepository = productRepository;
         this.inventory = inventory;
         this.transactions = transactions;
         this.users = users;
+        this.cache = cache;
+        this.queryService = new ProductQueryService(productRepository, cache);
     }
 
     public List<Product> getAllActive() {
@@ -35,17 +42,11 @@ public class ProductService {
     }
 
     public ProductPage search(String query, int page, int size) {
-        if (page < 0 || size < 1 || size > 100)
-            throw new IllegalArgumentException("page phải >= 0 và size trong khoảng 1-100");
-        String normalized = query == null ? "" : query.trim();
-        if (normalized.length() > 100) throw new IllegalArgumentException("Từ khóa quá dài");
-        return productRepository.searchActive(normalized, page, size);
+        return queryService.search(query, page, size);
     }
 
     public Product getById(Long id) {
-        return productRepository.findById(id)
-                .filter(product -> product.status() == ProductStatus.ACTIVE)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy sản phẩm: " + id));
+        return queryService.getById(id);
     }
 
     public Product create(String actorEmail, String sku, String name, String description, BigDecimal price, int stockQuantity) {
@@ -60,6 +61,9 @@ public class ProductService {
             Product saved = productRepository.save(product);
             if (stockQuantity > 0) inventory.record(saved.id(), null, "OPENING_BALANCE", stockQuantity,
                     0, stockQuantity, newReference("OPEN"), "Tồn kho ban đầu", actorId);
+            if (cache != null) {
+                cache.evict(saved.id());
+            }
             return saved;
         });
     }
@@ -71,6 +75,9 @@ public class ProductService {
             Product saved = productRepository.save(new Product(existing.id(), existing.sku(), name.trim(),
                     normalizeDescription(description), price, stockQuantity, existing.status(), existing.version()));
             recordAdjustment(existing, stockQuantity, actorId);
+            if (cache != null) {
+                cache.evict(id);
+            }
             return saved;
         });
     }
@@ -81,14 +88,22 @@ public class ProductService {
             Product existing = locked(id);
             Product saved = productRepository.save(existing.withStock(stockQuantity));
             recordAdjustment(existing, stockQuantity, actorId);
+            if (cache != null) {
+                cache.evict(id);
+            }
             return saved;
         });
     }
 
     public void delete(Long id) {
-        Product existing = productRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy sản phẩm: " + id));
-        productRepository.save(existing.inactive());
+        transactions.execute(() -> {
+            Product existing = locked(id);
+            productRepository.save(existing.inactive());
+            if (cache != null) {
+                cache.evict(id);
+            }
+            return null;
+        });
     }
 
     private String normalizeDescription(String description) {
@@ -96,7 +111,7 @@ public class ProductService {
     }
 
     private String normalizeSku(String sku) {
-        return sku.trim().toUpperCase(java.util.Locale.ROOT);
+        return sku.trim().toUpperCase(Locale.ROOT);
     }
 
     private Product locked(Long id) {
@@ -112,13 +127,13 @@ public class ProductService {
     }
 
     private Long activeAdminId(String email) {
-        return users.findByEmail(email.toLowerCase(java.util.Locale.ROOT))
+        return users.findByEmail(email.toLowerCase(Locale.ROOT))
                 .filter(user -> user.role() == Role.ADMIN && user.status() == UserStatus.ACTIVE)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy ADMIN đang hoạt động"))
                 .id();
     }
 
     private String newReference(String prefix) {
-        return prefix + "-" + UUID.randomUUID().toString().toUpperCase(java.util.Locale.ROOT);
+        return prefix + "-" + UUID.randomUUID().toString().toUpperCase(Locale.ROOT);
     }
 }

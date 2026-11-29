@@ -3,15 +3,7 @@ package vn.edu.sales.config;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import vn.edu.sales.application.port.out.*;
-import vn.edu.sales.application.service.AuthService;
-import vn.edu.sales.application.service.CartService;
-import vn.edu.sales.application.service.CurrentUserService;
-import vn.edu.sales.application.service.InventoryService;
-import vn.edu.sales.application.service.OrderCommandService;
-import vn.edu.sales.application.service.OrderQueryService;
-import vn.edu.sales.application.service.OrderService;
-import vn.edu.sales.application.service.PasswordChangeService;
-import vn.edu.sales.application.service.ProductService;
+import vn.edu.sales.application.service.*;
 
 @Configuration
 public class ApplicationBeanConfig {
@@ -27,18 +19,24 @@ public class ApplicationBeanConfig {
     }
 
     @Bean
+    ProductQueryService productQueryService(ProductRepository products, ProductReadCache productCache) {
+        return new ProductQueryService(products, productCache);
+    }
+
+    @Bean
     ProductService productService(ProductRepository products, InventoryStore inventory,
-                                  TransactionRunner transactions, UserRepository users) {
-        return new ProductService(products, inventory, transactions, users);
+                                  TransactionRunner transactions, UserRepository users,
+                                  ProductReadCache productCache) {
+        return new ProductService(products, inventory, transactions, users, productCache);
     }
 
     @Bean
     OrderService orderService(OrderRepository orderRepository, ProductRepository productRepository,
                               UserRepository userRepository, TransactionRunner transactionRunner,
                               InventoryStore inventoryStore, OrderSearchStore orderSearchStore,
-                              OrderReadStore orderReadStore) {
+                              OrderReadStore orderReadStore, ProductReadCache productCache) {
         return new OrderService(orderRepository, productRepository, userRepository,
-                transactionRunner, inventoryStore, orderSearchStore, orderReadStore);
+                transactionRunner, inventoryStore, orderSearchStore, orderReadStore, productCache);
     }
 
     @Bean
@@ -53,8 +51,9 @@ public class ApplicationBeanConfig {
 
     @Bean
     InventoryService inventoryService(InventoryStore inventory, ProductRepository products,
-                                      UserRepository users, TransactionRunner transactions) {
-        return new InventoryService(inventory, products, users, transactions);
+                                      UserRepository users, TransactionRunner transactions,
+                                      ProductReadCache productCache) {
+        return new InventoryService(inventory, products, users, transactions, productCache);
     }
 
     @Bean

@@ -1,0 +1,46 @@
+package vn.edu.sales.application.service;
+
+import vn.edu.sales.application.port.out.ProductPage;
+import vn.edu.sales.application.port.out.ProductReadCache;
+import vn.edu.sales.application.port.out.ProductRepository;
+import vn.edu.sales.domain.exception.ResourceNotFoundException;
+import vn.edu.sales.domain.model.Product;
+import vn.edu.sales.domain.model.ProductStatus;
+
+public class ProductQueryService {
+    private final ProductRepository products;
+    private final ProductReadCache cache;
+
+    public ProductQueryService(ProductRepository products, ProductReadCache cache) {
+        this.products = products;
+        this.cache = cache;
+    }
+
+    public Product getById(Long id) {
+        if (cache == null) {
+            return loadActiveById(id);
+        }
+        return cache.getOrLoad(id, key -> products.findById(key).filter(p -> p.status() == ProductStatus.ACTIVE))
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy sản phẩm: " + id));
+    }
+
+    public ProductPage search(String query, int page, int size) {
+        if (page < 0 || size < 1 || size > 100) {
+            throw new IllegalArgumentException("page phải >= 0 và size trong khoảng 1-100");
+        }
+        String normalized = query == null ? "" : query.trim();
+        if (normalized.length() > 100) {
+            throw new IllegalArgumentException("Từ khóa quá dài");
+        }
+        if (cache == null) {
+            return products.searchActive(normalized, page, size);
+        }
+        return cache.getOrLoadPage(normalized, page, size, () -> products.searchActive(normalized, page, size));
+    }
+
+    private Product loadActiveById(Long id) {
+        return products.findById(id)
+                .filter(product -> product.status() == ProductStatus.ACTIVE)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy sản phẩm: " + id));
+    }
+}

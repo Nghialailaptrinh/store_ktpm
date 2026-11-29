@@ -1,6 +1,7 @@
 package vn.edu.sales.application.service;
 
 import vn.edu.sales.application.port.out.InventoryStore;
+import vn.edu.sales.application.port.out.ProductReadCache;
 import vn.edu.sales.application.port.out.ProductRepository;
 import vn.edu.sales.application.port.out.TransactionRunner;
 import vn.edu.sales.application.port.out.UserRepository;
@@ -17,13 +18,20 @@ public class InventoryService {
     private final ProductRepository products;
     private final UserRepository users;
     private final TransactionRunner transactions;
+    private final ProductReadCache productCache;
 
     public InventoryService(InventoryStore movements, ProductRepository products, UserRepository users,
                             TransactionRunner transactions) {
+        this(movements, products, users, transactions, null);
+    }
+
+    public InventoryService(InventoryStore movements, ProductRepository products, UserRepository users,
+                            TransactionRunner transactions, ProductReadCache productCache) {
         this.movements = movements;
         this.products = products;
         this.users = users;
         this.transactions = transactions;
+        this.productCache = productCache;
     }
 
     public List<InventoryStore.Movement> byProduct(Long productId) {
@@ -45,6 +53,9 @@ public class InventoryService {
             String reference = "ADJ-" + UUID.randomUUID().toString().substring(0, 18).toUpperCase(Locale.ROOT);
             movements.record(productId, null, change > 0 ? "ADJUSTMENT_IN" : "ADJUSTMENT_OUT",
                     change, before.stockQuantity(), (int) after, reference, note, actorId);
+            if (productCache != null) {
+                productCache.evict(productId);
+            }
             return movements.byProduct(productId).stream()
                     .filter(movement -> reference.equals(movement.referenceCode())).findFirst().orElseThrow();
         });
