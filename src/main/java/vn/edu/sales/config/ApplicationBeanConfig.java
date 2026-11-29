@@ -8,6 +8,7 @@ import vn.edu.sales.application.service.CartService;
 import vn.edu.sales.application.service.CurrentUserService;
 import vn.edu.sales.application.service.InventoryService;
 import vn.edu.sales.application.service.OrderCommandService;
+import vn.edu.sales.application.service.OrderQueryService;
 import vn.edu.sales.application.service.OrderService;
 import vn.edu.sales.application.service.PasswordChangeService;
 import vn.edu.sales.application.service.ProductService;
@@ -34,9 +35,15 @@ public class ApplicationBeanConfig {
     @Bean
     OrderService orderService(OrderRepository orderRepository, ProductRepository productRepository,
                               UserRepository userRepository, TransactionRunner transactionRunner,
-                              InventoryStore inventoryStore, OrderSearchStore orderSearchStore) {
+                              InventoryStore inventoryStore, OrderSearchStore orderSearchStore,
+                              OrderReadStore orderReadStore) {
         return new OrderService(orderRepository, productRepository, userRepository,
-                transactionRunner, inventoryStore, orderSearchStore);
+                transactionRunner, inventoryStore, orderSearchStore, orderReadStore);
+    }
+
+    @Bean
+    OrderQueryService orderQueryService(OrderReadStore orderReadStore) {
+        return new OrderQueryService(orderReadStore);
     }
 
     @Bean

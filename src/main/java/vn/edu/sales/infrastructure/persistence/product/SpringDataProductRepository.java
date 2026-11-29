@@ -14,8 +14,10 @@ import java.util.List;
 public interface SpringDataProductRepository extends JpaRepository<ProductJpaEntity, Long> {
     List<ProductJpaEntity> findAllByStatusOrderByIdDesc(ProductStatus status);
 
+    Page<ProductJpaEntity> findByStatusOrderByIdDesc(ProductStatus status, Pageable pageable);
+
     @Query("select p from ProductJpaEntity p where p.status = :status and " +
-            "(:query = '' or lower(p.name) like lower(concat('%', :query, '%')) or " +
+            "(lower(p.name) like lower(concat('%', :query, '%')) or " +
             "lower(p.sku) like lower(concat('%', :query, '%'))) order by p.id desc")
     Page<ProductJpaEntity> searchByStatus(@Param("status") ProductStatus status,
                                           @Param("query") String query, Pageable pageable);

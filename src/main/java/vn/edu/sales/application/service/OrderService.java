@@ -17,16 +17,26 @@ public class OrderService {
     private final TransactionRunner transactionRunner;
     private final InventoryStore inventory;
     private final OrderSearchStore orderSearchStore;
+    private final OrderReadStore orderReadStore;
 
     public OrderService(OrderRepository orderRepository, ProductRepository productRepository,
                         UserRepository userRepository, TransactionRunner transactionRunner,
                         InventoryStore inventory, OrderSearchStore orderSearchStore) {
+        this(orderRepository, productRepository, userRepository, transactionRunner,
+                inventory, orderSearchStore, null);
+    }
+
+    public OrderService(OrderRepository orderRepository, ProductRepository productRepository,
+                        UserRepository userRepository, TransactionRunner transactionRunner,
+                        InventoryStore inventory, OrderSearchStore orderSearchStore,
+                        OrderReadStore orderReadStore) {
         this.orderRepository = orderRepository;
         this.productRepository = productRepository;
         this.userRepository = userRepository;
         this.transactionRunner = transactionRunner;
         this.inventory = inventory;
         this.orderSearchStore = orderSearchStore;
+        this.orderReadStore = orderReadStore;
     }
 
     public Order create(String customerEmail, String recipientName, String recipientPhone,
@@ -100,9 +110,12 @@ public class OrderService {
             throw new IllegalArgumentException("page phải >= 0 và size trong khoảng 1-100");
         String normalizedCode = code == null ? "" : code.trim().toUpperCase(Locale.ROOT);
         if (normalizedCode.length() > 32) throw new IllegalArgumentException("Mã đơn hàng quá dài");
+        if (orderReadStore != null) {
+            return orderReadStore.findPage(userId, status, normalizedCode, page, size);
+        }
         OrderSearchStore.Result result = orderSearchStore.search(userId, status, normalizedCode, page, size);
         List<Order> items = result.orderIds().stream().map(id -> orderRepository.findById(id).orElseThrow()).toList();
-        int totalPages = (int) ((result.totalElements() + size - 1) / size);
+        int totalPages = result.totalElements() == 0 ? 0 : (int) ((result.totalElements() + size - 1) / size);
         return new OrderPage(items, page, size, result.totalElements(), totalPages);
     }
 

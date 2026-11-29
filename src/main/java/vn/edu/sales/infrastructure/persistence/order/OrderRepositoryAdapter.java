@@ -23,7 +23,9 @@ public class OrderRepositoryAdapter implements OrderRepository {
     @Override
     public Order save(Order order) {
         OrderJpaEntity saved = repository.saveAndFlush(toEntity(order));
-        entityManager.refresh(saved);
+        if (saved.getCreatedAt() == null || saved.getUpdatedAt() == null) {
+            entityManager.refresh(saved);
+        }
         return toDomain(saved);
     }
 

@@ -1,4 +1,4 @@
--- H2 uses JPA create/update for the four core entities; JDBC tables live here.
+-- H2 uses JPA create/update for the four core entities; JDBC tables and hot-path indexes live here.
 CREATE TABLE IF NOT EXISTS cart_items (
     user_id BIGINT NOT NULL,
     product_id BIGINT NOT NULL,
@@ -41,3 +41,11 @@ CREATE TABLE IF NOT EXISTS order_idempotency (
     FOREIGN KEY (user_id) REFERENCES users(id),
     FOREIGN KEY (order_id) REFERENCES orders(id)
 );
+
+CREATE INDEX IF NOT EXISTS idx_h2_products_status_id ON products (status, id DESC);
+CREATE INDEX IF NOT EXISTS idx_h2_orders_user_created_id ON orders (user_id, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_h2_orders_user_status_created_id ON orders (user_id, status, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_h2_orders_status_created_id ON orders (status, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_h2_orders_created_id ON orders (created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_h2_order_items_order_id ON order_items (order_id, id);
+CREATE INDEX IF NOT EXISTS idx_h2_inventory_product_created_id ON inventory_movements (product_id, created_at, id);

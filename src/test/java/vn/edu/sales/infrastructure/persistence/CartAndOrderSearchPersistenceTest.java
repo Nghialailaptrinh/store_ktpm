@@ -44,7 +44,7 @@ class CartAndOrderSearchPersistenceTest {
 
     @BeforeEach
     void prepare() {
-        for (String table : List.of("inventory_movements", "cart_items", "order_items", "orders", "products", "users")) {
+        for (String table : List.of("order_idempotency", "inventory_movements", "cart_items", "order_items", "orders", "products", "users")) {
             jdbc.update("DELETE FROM " + table);
         }
         alice = user("alice@example.test");

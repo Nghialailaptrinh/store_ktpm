@@ -37,7 +37,10 @@ public class ProductRepositoryAdapter implements ProductRepository {
     @Override
     public ProductPage searchActive(String query, int page, int size) {
         String normalized = query == null ? "" : query.trim();
-        var result = repository.searchByStatus(ProductStatus.ACTIVE, normalized, PageRequest.of(page, size));
+        var pageable = PageRequest.of(page, size);
+        var result = normalized.isEmpty()
+                ? repository.findByStatusOrderByIdDesc(ProductStatus.ACTIVE, pageable)
+                : repository.searchByStatus(ProductStatus.ACTIVE, normalized, pageable);
         return new ProductPage(result.getContent().stream().map(this::toDomain).toList(),
                 page, size, result.getTotalElements(), result.getTotalPages());
     }
