@@ -3,8 +3,13 @@
 .env
 .env.*
 !.env.example
+!frontend/.env.example
 http-client.private.env.json
 target/
+frontend/node_modules/
+frontend/.next/
+frontend/next-env.d.ts
+frontend/tsconfig.tsbuildinfo
 *.log
 .DS_Store
 __pycache__/
