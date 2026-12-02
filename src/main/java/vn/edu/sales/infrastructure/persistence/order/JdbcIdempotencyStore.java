@@ -37,7 +37,7 @@ public class JdbcIdempotencyStore implements IdempotencyStore {
     @Override
     public Optional<IdempotencyRecord> findCompleted(Long userId, IdempotencyOperation operation, String key) {
         String sql = "SELECT user_id, operation, request_key, request_hash, order_id, created_at " +
-                "FROM order_idempotency WHERE user_id = ? AND operation = ? AND request_key = ?";
+                "FROM order_idempotency WHERE user_id = ? AND operation = ? AND request_key = ? FOR UPDATE";
         List<IdempotencyRecord> results = jdbc.query(sql, MAPPER, userId, operation.name(), key);
         return results.isEmpty() ? Optional.empty() : Optional.of(results.get(0));
     }
