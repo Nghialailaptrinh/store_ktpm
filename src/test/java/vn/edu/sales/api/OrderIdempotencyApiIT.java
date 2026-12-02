@@ -30,7 +30,7 @@ class OrderIdempotencyApiIT extends MemberAApiTestSupport {
     }
 
     @Test
-    void directOrderWithIdempotencyKeyIsIdempotent() throws Exception {
+    void replayReturnsOriginalOrderWithoutDoubleDeduction() throws Exception {
         String adminToken = admin();
         long productId = product(adminToken, 10);
         String customerToken = registerCustomer();
@@ -106,6 +106,37 @@ class OrderIdempotencyApiIT extends MemberAApiTestSupport {
     }
 
     @Test
+    void reusingKeyWithDifferentPayloadReturns409Conflict() throws Exception {
+        String adminToken = admin();
+        long productId = product(adminToken, 10);
+        String customerToken = registerCustomer();
+        String key = "conflict-idemp-key-1";
+        String initialRequest = """
+                {"recipientName":"Nguyen Van A","recipientPhone":"0987654321","shippingAddress":"123 Cau Giay",
+                 "items":[{"productId":%d,"quantity":2}]}
+                """.formatted(productId);
+        mvc.perform(post("/api/orders")
+                        .header("Authorization", "Bearer " + customerToken)
+                        .header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(initialRequest))
+                .andExpect(status().isCreated());
+
+        var response = mvc.perform(post("/api/orders")
+                        .header("Authorization", "Bearer " + customerToken)
+                        .header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(initialRequest.replace("Nguyen Van A", "Tran Van B")))
+                .andExpect(status().isConflict())
+                .andReturn();
+
+        assertError(response, 409, "IDEMPOTENCY_CONFLICT", "/api/orders");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT stock_quantity FROM products WHERE id = ?", Integer.class, productId))
+                .isEqualTo(8);
+    }
+
+    @Test
     void cartCheckoutWithIdempotencyKeyReplaysAndRejectsChangedRequest() throws Exception {
         String adminToken = admin();
         long productId = product(adminToken, 10);
@@ -156,7 +187,7 @@ class OrderIdempotencyApiIT extends MemberAApiTestSupport {
     }
 
     @Test
-    void blankIdempotencyKeyIsRejectedInsteadOfDisablingIdempotency() throws Exception {
+    void blankIdempotencyKeyReturns400InvalidRequest() throws Exception {
         String adminToken = admin();
         long productId = product(adminToken, 10);
         String customerToken = registerCustomer();

@@ -14,7 +14,7 @@ class ArchitectureTest {
             .importPackages("vn.edu.sales");
 
     @Test
-    void applicationUsesOnlyJavaDomainAndApplicationContracts() {
+    void applicationOnlyDependsOnDomainAndJava() {
         classes().that().resideInAPackage("vn.edu.sales.application..")
                 .should().onlyDependOnClassesThat().resideInAnyPackage(
                         "java..", "vn.edu.sales.domain..", "vn.edu.sales.application..")
@@ -23,7 +23,7 @@ class ArchitectureTest {
     }
 
     @Test
-    void domainDoesNotDependOnFrameworksOrOuterLayers() {
+    void domainDoesNotDependOnOuterLayers() {
         classes().that().resideInAPackage("vn.edu.sales.domain..")
                 .should().onlyDependOnClassesThat().resideInAnyPackage("java..", "vn.edu.sales.domain..")
                 .because("domain models and exceptions must remain framework independent")
@@ -31,7 +31,7 @@ class ArchitectureTest {
     }
 
     @Test
-    void apiDoesNotBypassPortsToReachInfrastructureOrWiring() {
+    void apiDoesNotDependOnInfrastructureOrConfig() {
         noClasses().that().resideInAPackage("vn.edu.sales.api..")
                 .should().dependOnClassesThat().resideInAnyPackage(
                         "vn.edu.sales.infrastructure..", "vn.edu.sales.config..")
@@ -40,7 +40,7 @@ class ArchitectureTest {
     }
 
     @Test
-    void infrastructureDoesNotDependOnHttpAdaptersOrWiring() {
+    void infrastructureDoesNotDependOnApiOrConfig() {
         noClasses().that().resideInAPackage("vn.edu.sales.infrastructure..")
                 .should().dependOnClassesThat().resideInAnyPackage(
                         "vn.edu.sales.api..", "vn.edu.sales.config..")
