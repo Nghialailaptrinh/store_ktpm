@@ -23,6 +23,8 @@ export interface Paged<T> {
   totalPages: number;
 }
 
+export type PagedProducts = Paged<Product>;
+
 export interface CartLine {
   productId: number;
   sku: string;
@@ -86,6 +88,13 @@ export interface CheckoutPayload {
   recipientPhone: string;
   shippingAddress: string;
   items: { productId: number; quantity: number }[];
+}
+
+/** Dữ liệu gửi khi thanh toán từ giỏ hàng (POST /api/cart/checkout). */
+export interface CartCheckoutPayload {
+  recipientName: string;
+  recipientPhone: string;
+  shippingAddress: string;
 }
 export type InventoryMovementType = "OPENING_BALANCE" | "PURCHASE" |
     "SALE" | "SALE_REVERSAL" | "ADJUSTMENT_IN" | "ADJUSTMENT_OUT";

@@ -1,7 +1,7 @@
 'use client';
 
 import type { Order } from '@/lib/types/models';
-import { formatVND } from '@/lib/format';
+import { formatDateTime, formatVND } from '@/lib/format';
 import { ORDER_STATUS_LABEL } from '@/lib/order';
 
 export default function OrderCard({
@@ -19,7 +19,7 @@ export default function OrderCard({
         <span className="muted">{order.orderCode}</span>
         <span className="badge badge-status">{ORDER_STATUS_LABEL[order.status]}</span>
       </div>
-      <p className="muted">{new Date(order.createdAt).toLocaleString('vi-VN')}</p>
+      <p className="muted">{formatDateTime(order.createdAt)}</p>
       <div className="order-card-total">{formatVND(order.totalAmount)}</div>
       <div className="card-footer">
         {onViewDetails ? (
