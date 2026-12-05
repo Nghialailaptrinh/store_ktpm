@@ -1,10 +1,20 @@
 import http from '@/lib/http/client';
-import type { Paged, Product } from '@/lib/types/models';
+import type { PagedProducts, Product } from '@/lib/types/models';
 
-/** Danh sách sản phẩm theo từ khóa + phân trang. */
-export async function getProducts(query: string, page: number, size: number): Promise<Paged<Product>> {
-  const qs = new URLSearchParams({ q: query, page: String(page), size: String(size) });
-  return http.get<Paged<Product>>(`/api/products/search?${qs.toString()}`);
+/** Lấy danh sách sản phẩm ACTIVE có phân trang. */
+export async function listProducts(page = 0, size = 12): Promise<PagedProducts> {
+  const qs = new URLSearchParams({ page: String(page), size: String(size) });
+  return http.get<PagedProducts>(`/api/products?${qs.toString()}`);
+}
+
+/** Tìm kiếm sản phẩm theo từ khóa kết hợp phân trang. */
+export async function searchProducts(q: string, page = 0, size = 12): Promise<PagedProducts> {
+  const qs = new URLSearchParams({
+    q: q.trim(),
+    page: String(page),
+    size: String(size),
+  });
+  return http.get<PagedProducts>(`/api/products/search?${qs.toString()}`);
 }
 
 /** Chi tiết một sản phẩm. */
