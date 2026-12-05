@@ -11,7 +11,7 @@ export default function ProductCard({
   product: Product;
   onAddToCart?: (productId: number) => void;
 }) {
-  const available = product.stockQuantity > 0;
+  const available = product.status === 'ACTIVE' && product.stockQuantity > 0;
   return (
     <div className="card product-card">
       <Link className="product-card-title" href={`/products/${product.id}`}>

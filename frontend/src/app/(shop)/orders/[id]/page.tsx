@@ -3,9 +3,9 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import RequireAuth from '@/components/RequireAuth';
-import { getOrderById, cancelOrder } from '@/features/orders/api/orderApi';
+import { getMyOrderById, cancelMyOrder } from '@/features/orders/api/orderApi';
 import { ORDER_STATUS_LABEL } from '@/lib/order';
-import { formatVND } from '@/lib/format';
+import { formatDateTime, formatVND } from '@/lib/format';
 import type { Order } from '@/lib/types/models';
 
 function OrderDetailInner() {
@@ -16,7 +16,7 @@ function OrderDetailInner() {
 
   useEffect(() => {
     if (typeof id !== 'string') return;
-    getOrderById(Number(id))
+    getMyOrderById(Number(id))
       .then(setOrder)
       .catch((e) => setError(e instanceof Error ? e.message : 'Không tải được đơn hàng.'))
       .finally(() => setLoading(false));
@@ -25,7 +25,7 @@ function OrderDetailInner() {
   async function handleCancelOrder(id: number) {
     if (!window.confirm('Hủy đơn hàng này?')) return;
     try {
-      const updated = await cancelOrder(id);
+      const updated = await cancelMyOrder(id);
       setOrder(updated);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Hủy đơn thất bại.');
@@ -44,7 +44,7 @@ function OrderDetailInner() {
           <h1 style={{ marginBottom: 0 }}>Đơn hàng {order.orderCode}</h1>
           <span className="badge badge-status">{ORDER_STATUS_LABEL[order.status]}</span>
         </div>
-        <p className="muted">{new Date(order.createdAt).toLocaleString('vi-VN')}</p>
+        <p className="muted">{formatDateTime(order.createdAt)}</p>
 
         <div className="card">
           <h3>Thông tin giao hàng</h3>

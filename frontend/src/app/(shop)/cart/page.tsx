@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import RequireAuth from '@/components/RequireAuth';
-import { getCart, updateItem, removeItem, clearCart } from '@/features/cart/api/cartApi';
+import { getCart, setCartItemQuantity, removeCartItem, clearCart } from '@/features/cart/api/cartApi';
 import CartItem from '@/features/cart/components/CartItem';
 import { formatVND } from '@/lib/format';
 import type { CartLine } from '@/lib/types/models';
@@ -29,7 +29,7 @@ function CartInner() {
   async function handleUpdateQuantity(productId: number, quantity: number) {
     if (quantity < 1) return;
     try {
-      setItems(await updateItem(productId, quantity));
+      setItems(await setCartItemQuantity(productId, quantity));
       setMsg('');
     } catch (e) {
       setMsg(e instanceof Error ? e.message : 'Cập nhật thất bại.');
@@ -38,7 +38,7 @@ function CartInner() {
 
   async function handleRemoveItem(productId: number) {
     try {
-      await removeItem(productId);
+      await removeCartItem(productId);
       setMsg('');
       await reload();
     } catch (e) {

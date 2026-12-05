@@ -1798,6 +1798,11 @@ textarea.input {
   font-weight: 500;
 }
 
+.success {
+  color: var(--ok);
+  font-weight: 500;
+}
+
 .empty {
   color: var(--muted);
   text-align: center;

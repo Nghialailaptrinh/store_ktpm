@@ -1,31 +1,52 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import RequireAuth from '@/components/RequireAuth';
 import { getCart } from '@/features/cart/api/cartApi';
-import { checkout } from '@/features/orders/api/orderApi';
+import { checkoutCart } from '@/features/orders/api/orderApi';
 import CheckoutForm from '@/features/checkout/components/CheckoutForm';
 import type { CheckoutFormValue } from '@/features/checkout/components/CheckoutForm';
 import { formatVND } from '@/lib/format';
+import { ApiRequestError } from '@/lib/http/client';
 import type { CartLine } from '@/lib/types/models';
+
+function createIdempotencyKey(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `checkout-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
+}
 
 function CheckoutInner() {
   const [items, setItems] = useState<CartLine[]>([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const idempotencyKeyRef = useRef<string>(createIdempotencyKey());
   const router = useRouter();
 
   useEffect(() => {
+    let active = true;
     getCart()
-      .then(setItems)
-      .catch((e) => setError(e instanceof Error ? e.message : 'Không tải được giỏ hàng.'))
-      .finally(() => setLoading(false));
+      .then((data) => {
+        if (active) setItems(data);
+      })
+      .catch((e) => {
+        if (active) setError(e instanceof Error ? e.message : 'Không tải được giỏ hàng.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const handleSubmitOrder = useCallback(
     async (data: CheckoutFormValue) => {
+      if (submitting) return;
       if (items.length === 0) {
         setError('Giỏ hàng trống.');
         return;
@@ -33,52 +54,65 @@ function CheckoutInner() {
       setSubmitting(true);
       setError('');
       try {
-        const order = await checkout({
-          recipientName: data.recipientName,
-          recipientPhone: data.recipientPhone,
-          shippingAddress: data.shippingAddress,
-          items: items.map((i) => ({ productId: i.productId, quantity: i.quantity })),
-        });
+        const order = await checkoutCart(
+          {
+            recipientName: data.recipientName.trim(),
+            recipientPhone: data.recipientPhone.trim(),
+            shippingAddress: data.shippingAddress.trim(),
+          },
+          idempotencyKeyRef.current,
+        );
         router.push(`/orders/${order.id}`);
       } catch (e) {
-        setError(e instanceof Error ? e.message : 'Không thể đặt hàng.');
+        if (e instanceof ApiRequestError && e.status === 409) {
+          setError(
+            e.message ||
+              'Sản phẩm trong giỏ không đủ tồn kho hoặc yêu cầu bị xung đột. Vui lòng kiểm tra lại giỏ hàng.',
+          );
+        } else {
+          setError(e instanceof Error ? e.message : 'Không thể đặt hàng.');
+        }
         setSubmitting(false);
       }
     },
-    [items, router],
+    [items.length, router, submitting],
   );
 
   const total = items.reduce((sum, i) => sum + i.unitPrice * i.quantity, 0);
 
   if (loading) return <p className="muted">Đang tải…</p>;
 
-  function renderCheckout() {
+  if (items.length === 0) {
     return (
-      <div className="checkout-grid">
-        <CheckoutForm onSubmit={handleSubmitOrder} submitting={submitting} />
-        <aside className="summary">
-          <h3>Đơn hàng ({items.length})</h3>
-          <ul>
-            {items.map((i) => (
-              <li key={i.productId}>
-                <span>
-                  {i.name} × {i.quantity}
-                </span>
-                <span>{formatVND(i.unitPrice * i.quantity)}</span>
-              </li>
-            ))}
-          </ul>
-          <div className="summary-total">Tổng: {formatVND(total)}</div>
-        </aside>
-      </div>
+      <section>
+        <h1>Thanh toán</h1>
+        {error ? <p className="error">{error}</p> : null}
+        <p className="empty">
+          Giỏ hàng của bạn đang trống. <Link href="/products">Tiếp tục mua sắm</Link>
+        </p>
+      </section>
     );
   }
 
   return (
     <section>
       <h1>Thanh toán</h1>
-      {renderCheckout()}
       {error ? <p className="error">{error}</p> : null}
+      <div className="checkout-grid">
+        <CheckoutForm onSubmit={handleSubmitOrder} submitting={submitting} />
+        <aside className="summary">
+          <h3>Đơn hàng ({items.length})</h3>
+          {items.map((it) => (
+            <div className="line" key={it.productId}>
+              <span>
+                {it.name} × {it.quantity}
+              </span>
+              <span>{formatVND(it.unitPrice * it.quantity)}</span>
+            </div>
+          ))}
+          <div className="summary-total">Tổng: {formatVND(total)}</div>
+        </aside>
+      </div>
     </section>
   );
 }
