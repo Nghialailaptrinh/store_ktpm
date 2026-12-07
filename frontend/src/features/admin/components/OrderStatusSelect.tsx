@@ -1,57 +1,59 @@
 
 "use client";
 
-import { OrderStatus } from "@/lib/types/models";
+import { useState } from "react";
+import type { OrderStatus } from "@/lib/types/models";
+import {
+    ORDER_STATUS_LABEL,
+    ORDER_STATUS_TRANSITIONS
+} from "@/lib/order";
 
 interface OrderStatusSelectProps {
     currentStatus: OrderStatus;
     onChange: (status: OrderStatus) => void;
-    disabled?: boolean;
 }
-
-const statusLabels: Record<OrderStatus, string> = {
-    PENDING: "Chờ xác nhận",
-    CONFIRMED: "Đã xác nhận",
-    SHIPPING: "Đang giao",
-    COMPLETED: "Hoàn thành",
-    CANCELLED: "Đã hủy"
-};
-
-const statusTransitions: Record<OrderStatus, OrderStatus[]> = {
-    PENDING: ["CONFIRMED", "CANCELLED"],
-    CONFIRMED: ["SHIPPING", "CANCELLED"],
-    SHIPPING: ["COMPLETED"],
-    COMPLETED: [],
-    CANCELLED: []
-};
 
 export default function OrderStatusSelect({
                                               currentStatus,
                                               onChange,
-                                              disabled = false,
                                           }: OrderStatusSelectProps) {
-    const allowedStatuses = statusTransitions[currentStatus];
+    const [isOpen, setIsOpen] = useState(false);
+
+    const allowedStatuses = ORDER_STATUS_TRANSITIONS[currentStatus];
+
+    const handleSelect = (status: OrderStatus) => {
+        onChange(status);
+        setIsOpen(false);
+    };
 
     return (
-        <div className="order-status-control">
-            <select
-                className={`order-status-select status-${currentStatus.toLowerCase()}`}
-                value={currentStatus}
-                disabled={disabled || allowedStatuses.length === 0}
-                onChange={(e) => {
-                    onChange(e.target.value as OrderStatus);
-                }}
+        <div className="order-update-dropdown">
+            <button
+                type="button"
+                className={`order-status-react-button status-${currentStatus.toLowerCase()}`}
+                onClick={() => setIsOpen(!isOpen)}
+                aria-expanded={isOpen}
             >
-                <option value={currentStatus}>
-                    {statusLabels[currentStatus]}
-                </option>
+                {ORDER_STATUS_LABEL[currentStatus]}
+                <span className="order-status-react-arrow">
+                    {isOpen ? "▲" : "▼"}
+                </span>
+            </button>
 
-                {allowedStatuses.map((status) => (
-                    <option key={status} value={status}>
-                        {statusLabels[status]}
-                    </option>
-                ))}
-            </select>
+            {isOpen && allowedStatuses.length > 0 && (
+                <div className="order-status-react-menu">
+                    {allowedStatuses.map((status) => (
+                        <button
+                            key={status}
+                            type="button"
+                            className={`order-status-react-option status-${status.toLowerCase()}`}
+                            onClick={() => handleSelect(status)}
+                        >
+                            {ORDER_STATUS_LABEL[status]}
+                        </button>
+                    ))}
+                </div>
+            )}
         </div>
     );
 }

@@ -7,3 +7,11 @@ export const ORDER_STATUS_LABEL: Record<OrderStatus, string> = {
   COMPLETED: 'Hoàn thành',
   CANCELLED: 'Đã hủy',
 };
+
+export const ORDER_STATUS_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
+  PENDING: ['CONFIRMED', 'CANCELLED'],
+  CONFIRMED: ['SHIPPING', 'CANCELLED'],
+  SHIPPING: ['COMPLETED'],
+  COMPLETED: [],
+  CANCELLED: [],
+}

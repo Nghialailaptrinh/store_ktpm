@@ -1,6 +1,8 @@
 
 import type { ApiError } from "@/lib/types/api";
 
+const DEFAULT_ERROR_CODE = "API_REQUEST_FAILED";
+
 export interface ApiRequestOptions {
     headers?: HeadersInit;
     token?: boolean;
@@ -8,17 +10,15 @@ export interface ApiRequestOptions {
 
 export class ApiRequestError extends Error {
     readonly status: number;
-    readonly code?: string;
+    readonly code: string;
     readonly fields?: Record<string, string> | null;
-    readonly apiError?: ApiError;
 
-    constructor(status: number, message: string, apiError?: ApiError) {
+    constructor(status: number, code: string, message: string, fields?: Record<string, string> | null) {
         super(message);
         this.name = "ApiRequestError";
         this.status = status;
-        this.code = apiError?.code;
-        this.fields = apiError?.fields;
-        this.apiError = apiError;
+        this.code = code;
+        this.fields = fields;
     }
 }
 
@@ -84,31 +84,46 @@ function isApiError(data: unknown): data is ApiError {
 
 export class ApiClient {
     private readonly baseUrl =
-        process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:18080";
+        process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:18080";
 
-    private accessToken: string | null = null;
+    getStoredToken(): string | null {
+        if (typeof window === "undefined") {
+            return null;
+        }
 
-    setAccessToken(accessToken: string | null): void {
-        this.accessToken = accessToken;
+        return localStorage.getItem("accessToken");
     }
 
-    getAccessToken(): string | null {
-        return this.accessToken;
+    setStoredToken(token: string | null): void {
+        if (typeof window === "undefined") {
+            return;
+        }
+
+        if (token === null) {
+            localStorage.removeItem("accessToken");
+        } else {
+            localStorage.setItem("accessToken", token);
+        }
+    }
+
+    generateIdempotencyKey(): string {
+        return crypto.randomUUID();
     }
 
     private createHeaders(options?: ApiRequestOptions): Headers {
         const headers = new Headers(options?.headers);
+        const token = this.getStoredToken();
 
         if (
             options?.token !== false &&
-            this.accessToken !== null
+            token !== null
         ) {
+            const authorization = "Bearer " + token;
             headers.set(
                 "Authorization",
-                `Bearer ${this.accessToken}`
+                authorization,
             );
         }
-
         return headers;
     }
 
@@ -128,14 +143,16 @@ export class ApiClient {
         if (isApiError(errorData)) {
             throw new ApiRequestError(
                 response.status,
+                errorData.code,
                 errorData.message,
-                errorData
+                errorData.fields,
             );
         }
 
         throw new ApiRequestError(
             response.status,
-            "Api request failed: " + response.status + " " + response.statusText
+            DEFAULT_ERROR_CODE,
+            "Api request failed: " + response.status + " " + response.statusText,
         );
     }
 
@@ -215,14 +232,17 @@ export class ApiClient {
 
 const http = new ApiClient();
 
-export function setToken(token: string | null): void {
-    http.setAccessToken(token);
+export function setStoredToken(token: string | null): void {
+    http.setStoredToken(token);
 }
 
-export function getToken(): string | null {
-    return http.getAccessToken();
+export function getStoredToken(): string | null {
+    return http.getStoredToken();
+}
+
+export function generateIdempotencyKey(): string {
+    return http.generateIdempotencyKey();
 }
 
 export default http;
-
 

@@ -6,14 +6,7 @@ import {
     UpdateStockRequest
 } from "@/lib/types/api";
 import http from "@/lib/http/client";
-import {InventoryMovement, OrderStatus} from "@/lib/types/models";
-
-interface OrderSearchFilter {
-    status?: OrderStatus;
-    code?: string;
-    page?: number;
-    size?: number;
-}
+import {InventoryMovement, Order, OrderStatus, Paged, Product} from "@/lib/types/models";
 
 class AdminApi {
      createProduct(data: CreateProductRequest) {
@@ -31,55 +24,93 @@ class AdminApi {
     deleteProduct(id:number) {
          return  http.delete("/api/products/" + id);
     }
-    getProducts(page: number = 0, size: number = 10) {
-        const params = new URLSearchParams();
 
-        params.set("page", String(page));
-        params.set("size", String(size));
+    getProducts(page: number = 0, size: number = 10, keyword?: string): Promise<PagedProducts> {
+         const params = new URLSearchParams();
+         const trimmedKeyword = keyword?.trim();
+         if (trimmedKeyword) {
+            params.set("q", trimmedKeyword) ;
+         }
 
-        return http.get<PagedProducts>(
-            "/api/products?" + params.toString()
-        );
+         const endpoint = trimmedKeyword
+            ? "/api/products/search" : "/api/products";
+
+         params.set("page", String(page));
+         params.set("size", String(size));
+
+         return http.get<PagedProducts>(
+             endpoint+ "?" + params.toString()
+         );
     }
 
-    getInventory(productId: number) {
-         return  http.get<InventoryMovement[]>("/api/admin/products/"+productId+"/inventory");
+    adjustInventory(productId: number, payload: AdjustmentRequest): Promise<InventoryMovement> {
+        return http.post<InventoryMovement>("/api/admin/products/"+ productId +"/inventory/adjustments", payload);
     }
 
-    adjustInventory(productId: number, data: AdjustmentRequest) {
-        return http.post<InventoryMovement>("/api/admin/products/"+ productId +"/inventory/adjustments", data);
-    }
+    getOrders(params: { status?: OrderStatus; keyword?: string; page?: number; size?: number }): Promise<PagedOrders> {
+        const query = new URLSearchParams();
 
-    getOrders(filters: OrderSearchFilter) {
-        const params = new URLSearchParams();
-
-        if (filters.status) {
-            params.set("status", filters.status);
+        if (params.status) {
+            query.set("status", params.status);
         }
 
-        if (filters.code) {
-            params.set("code", filters.code);
+        if (params.keyword?.trim()) {
+            query.set("code", params.keyword.trim());
         }
 
-        if (filters.page !== undefined) {
-            params.set("page", String(filters.page));
+        if (params.page !== undefined) {
+            query.set("page", String(params.page));
         }
 
-        if (filters.size !== undefined) {
-            params.set("size", String(filters.size));
+        if (params.size !== undefined) {
+            query.set("size", String(params.size));
         }
 
-        const query = params.toString();
+        const queryString = query.toString();
 
         return http.get<PagedOrders>(
-            "/api/admin/orders/search" + (query ? "?" + query : "")
+            "/api/admin/orders/search" + (queryString ? "?" + queryString : "")
         );
     }
 
-    updateOrderStatus(id: number, status: OrderStatus) {
-        return  http.patch<OrderResponse>("/api/admin/orders/" + id + "/status", {status});
+    updateOrderStatus(id: number, status: OrderStatus): Promise<Order> {
+        return  http.patch<Order>("/api/admin/orders/" + id + "/status", {status});
     }
 
+    async getInventoryMovements(productId: number, page?: number, size?: number): Promise<Paged<InventoryMovement>> {
+        const movements = await http.get<InventoryMovement[]>(
+            "/api/admin/products/"+productId+"/inventory");
+
+        if (page === undefined && size === undefined) {
+            return {
+                items: movements,
+                page: 0,
+                size: movements.length,
+                totalElements: movements.length,
+                totalPages: 1,
+            };
+        }
+
+        if (page === undefined) {
+            page = 0;
+        }
+
+        if (size === undefined) {
+            size = 10;
+        }
+
+        const start = (page) * (size);
+        const end = start + (size);
+
+        const items = movements.slice(start, end);
+        return {
+            items: items,
+            page: page,
+            size: size,
+            totalElements: movements.length,
+            totalPages: Math.ceil(movements.length / size),
+        };
+    }
 
 
 

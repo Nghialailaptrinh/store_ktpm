@@ -8,85 +8,116 @@ import StockAdjustmentForm from "@/features/admin/components/StockAdjustmentForm
 
 import { AdjustmentRequest } from "@/lib/types/api";
 import { Product, InventoryMovement } from "@/lib/types/models";
+import {ApiRequestError} from "@/lib/http/client";
+
+const PAGE_SIZE = 2;
 
 export default function InventoryPage() {
     // Danh sách sản phẩm
     const [products, setProducts] = useState<Product[]>([]);
     const [isLoadingProducts, setIsLoadingProducts] = useState<boolean>(true);
-    const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
+
     const [productError, setProductError] = useState<string | null>(null);
+
+    const [searchKeyword, setSearchKeyword] = useState<string>("");
+    const [searchedKeyword, setSearchedKeyword] = useState<string>("");
 
     // Sản phẩm đang được chọn
     const [selectedProductId, setSelectedProductId] = useState<string>("");
+    const [editingProduct, setEditingProduct] = useState<Product | null>(null);
 
-    // Phân trang sản phẩm
+    // Phân trang
     const [currentPage, setCurrentPage] = useState<number>(0);
-    const [hasMore, setHasMore] = useState<boolean>(true);
+    const [totalPages, setTotalPages] = useState<number>(0);
+    const [pageInput, setPageInput] = useState<string>("1");
 
     // Lịch sử tồn kho
     const [movements, setMovements] = useState<InventoryMovement[]>([]);
     const [isLoadingMovements, setIsLoadingMovements] = useState<boolean>(false);
     const [movementError, setMovementError] = useState<string | null>(null);
 
-    // Trạng thái điều chỉnh tồn kho
-    const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
-
-    // Tải danh sách sản phẩm lần đầu
-    useEffect(() => {
-        const fetchProducts = async () => {
-            try {
-                setIsLoadingProducts(true);
-                setProductError(null);
-
-                const response = await adminApi.getProducts(0, 10);
-
-                setProducts(response.items);
-                setCurrentPage(response.page + 1);
-                setHasMore(response.page + 1 < response.totalPages);
-
-            } catch (error) {
-                console.error("Lỗi khi tải danh sách sản phẩm:", error);
-                setProductError("Không thể tải danh sách sản phẩm.");
-            } finally {
-                setIsLoadingProducts(false);
-            }
-        };
-
-        fetchProducts();
-    }, []);
-
-    // Tải thêm sản phẩm
-    const loadMoreProducts = async () => {
-        if (isLoadingMore || !hasMore) {
-            return;
-        }
+    const loadProducts = async (
+        keyword: string = searchKeyword,
+        page: number = 0
+    ) => {
+        setIsLoadingProducts(true);
+        setProductError(null);
 
         try {
-            setIsLoadingMore(true);
-            setProductError(null);
+            const result = await adminApi.getProducts(
+                page,
+                PAGE_SIZE,
+                keyword
+            );
 
-            const response = await adminApi.getProducts(currentPage, 10);
-
-            setProducts((prevProducts) => [
-                ...prevProducts,
-                ...response.items
-            ]);
-
-            setCurrentPage(response.page + 1);
-            setHasMore(response.page + 1 < response.totalPages);
+            setProducts(result.items);
+            setCurrentPage(result.page);
+            setTotalPages(result.totalPages);
+            setPageInput(String(result.page + 1));
 
         } catch (error) {
-            console.error("Lỗi khi tải thêm sản phẩm:", error);
-            setProductError("Không thể tải thêm sản phẩm.");
+            console.error("Lỗi tải danh sách sản phẩm:", error);
+
+            if (error instanceof ApiRequestError) {
+                setProductError(error.message);
+            } else {
+                setProductError("Đã xảy ra lỗi không xác định.");
+            }
+
+            setProducts([]);
+            setCurrentPage(0);
+            setTotalPages(0);
+            setPageInput("1");
+
         } finally {
-            setIsLoadingMore(false);
+            setIsLoadingProducts(false);
         }
     };
 
+    useEffect(() => {
+        loadProducts();
+    }, []);
+
+    const handleSearch = (e: React.FormEvent<HTMLFormElement>) => {
+        e.preventDefault();
+
+        setSearchedKeyword(searchKeyword);
+        loadProducts(searchKeyword, 0);
+    };
+
+    const handlePageChange = (page: number) => {
+        if (
+            isLoadingProducts ||
+            page < 0 ||
+            page >= totalPages ||
+            page === currentPage
+        ) {
+            return;
+        }
+
+        loadProducts(searchedKeyword, page);
+    };
+
+    const handleGoToPage = () => {
+        const page = Number(pageInput);
+
+        if (
+            !Number.isInteger(page) ||
+            page < 1 ||
+            page > totalPages
+        ) {
+            alert(`Vui lòng nhập trang từ 1 đến ${totalPages}`);
+            return;
+        }
+
+        handlePageChange(page - 1);
+    };
+
     // Tìm sản phẩm đang được chọn
-    const selectedProduct = products.find(
-        (product) => product.id === Number(selectedProductId)
-    );
+    const selectedProduct = selectedProductId
+        ? products.find(
+            (product) => product.id === Number(selectedProductId)
+        ) : undefined;
 
     // Tải lịch sử tồn kho khi thay đổi sản phẩm
     useEffect(() => {
@@ -101,15 +132,22 @@ export default function InventoryPage() {
                 setIsLoadingMovements(true);
                 setMovementError(null);
 
-                const response = await adminApi.getInventory(
+                const response = await adminApi.getInventoryMovements(
                     Number(selectedProductId)
                 );
 
-                setMovements(response);
+                setMovements(response.items);
 
             } catch (error) {
                 console.error("Lỗi khi tải lịch sử tồn kho:", error);
-                setMovementError("Không thể tải lịch sử tồn kho.");
+
+                if (error instanceof ApiRequestError) {
+                    setMovementError(error.message);
+                } else {
+                    setMovementError("Đã xảy ra lỗi không xác định.");
+                }
+
+                setMovements([]);
             } finally {
                 setIsLoadingMovements(false);
             }
@@ -120,15 +158,13 @@ export default function InventoryPage() {
 
     // Xử lý điều chỉnh tồn kho
     const handleAdjustment = async (data: AdjustmentRequest) => {
-        if (!selectedProductId) {
-            alert("Vui lòng chọn sản phẩm!");
+        if (!editingProduct) {
+            alert("Vui lòng chọn sản phẩm cần chỉnh sửa!");
             return;
         }
 
         try {
-            setIsSubmitting(true);
-
-            const productId = Number(selectedProductId);
+            const productId = editingProduct.id;
 
             const newMovement = await adminApi.adjustInventory(
                 productId,
@@ -148,18 +184,24 @@ export default function InventoryPage() {
             );
 
             // Cập nhật lịch sử tồn kho
-            setMovements((prevMovements) => [
-                ...prevMovements,
-                newMovement
-            ]);
+            if (selectedProductId === String(productId)) {
+                setMovements((prevMovements) => [
+                    ...prevMovements,
+                    newMovement
+                ]);
+            }
 
             alert("Điều chỉnh tồn kho thành công!");
+            setEditingProduct(null);
 
         } catch (error) {
             console.error("Lỗi khi điều chỉnh tồn kho:", error);
-            alert("Không thể điều chỉnh tồn kho. Vui lòng thử lại!");
-        } finally {
-            setIsSubmitting(false);
+
+            if (error instanceof ApiRequestError) {
+                alert(error.message);
+            } else {
+                alert("Đã xảy ra lỗi không xác định.");
+            }
         }
     };
 
@@ -176,52 +218,94 @@ export default function InventoryPage() {
         return (
             <>
                 <div className="inventory-product-select">
-                    <label htmlFor="product">
-                        Chọn sản phẩm
-                    </label>
 
-                    <select
-                        id="product"
-                        value={selectedProductId}
-                        onChange={(e) => setSelectedProductId(e.target.value)}
-                    >
-                        <option value="">
-                            -- Chọn sản phẩm --
-                        </option>
+                    <form onSubmit={handleSearch}>
+                        <input
+                            type="text"
+                            value={searchKeyword}
+                            onChange={(e) => setSearchKeyword(e.target.value)}
+                            placeholder="Tìm theo tên hoặc SKU..."
+                        />
 
-                        {products.map((product) => (
-                            <option
-                                key={product.id}
-                                value={product.id}
-                            >
-                                {product.name} ({product.sku})
-                            </option>
-                        ))}
-                    </select>
-
-                    {hasMore && (
-                        <button
-                            type="button"
-                            onClick={loadMoreProducts}
-                            disabled={isLoadingMore}
-                        >
-                            {isLoadingMore ? "Đang tải..." : "Xem thêm"}
+                        <button type="submit" disabled={isLoadingProducts}>
+                            Tìm kiếm
                         </button>
-                    )}
+                    </form>
+
+                    <div className="inventory-product-list">
+                        {products.map((product) => (
+                            <div className="inventory-product-card" key={product.id}>
+                                <h3>{product.name}</h3>
+                                <p>SKU: {product.sku}</p>
+                                <p>Tồn kho: {product.stockQuantity}</p>
+
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setSelectedProductId(
+                                            selectedProductId === String(product.id)
+                                                ? ""
+                                                : String(product.id)
+                                        );
+                                    }}
+                                >
+                                    {selectedProductId === String(product.id)
+                                        ? "Ẩn lịch sử"
+                                        : "Xem lịch sử"}
+                                </button>
+
+                                <button
+                                    type="button"
+                                    onClick={() => setEditingProduct(product)}
+                                >
+                                    Chỉnh sửa
+                                </button>
+                            </div>
+                        ))}
+                    </div>
+
+                    <div className="products-pagination">
+                        <button
+                            onClick={() => handlePageChange(currentPage - 1)}
+                            disabled={currentPage === 0 || isLoadingProducts}
+                        >
+                            Trước
+                        </button>
+
+                        <div className="products-pagination-info">
+                            <span>Trang</span>
+
+                            <input
+                                type="number"
+                                min="1"
+                                max={totalPages}
+                                value={pageInput}
+                                onChange={(e) => setPageInput(e.target.value)}
+                                onKeyDown={(e) => {
+                                    if (e.key === "Enter") {
+                                        handleGoToPage();
+                                    }
+                                }}
+                            />
+
+                            <span>/ {totalPages}</span>
+                        </div>
+
+                        <button
+                            onClick={() => handlePageChange(currentPage + 1)}
+                            disabled={
+                                currentPage >= totalPages - 1 ||
+                                isLoadingProducts
+                            }
+                        >
+                            Sau
+                        </button>
+                    </div>
+
                 </div>
 
                 {productError && (
                     <p>{productError}</p>
-                )}
-
-                {selectedProduct && (
-                    <div className="inventory-product-info">
-                        <h2>{selectedProduct.name}</h2>
-                        <p>SKU: {selectedProduct.sku}</p>
-                        <p>
-                            Số lượng tồn kho: {selectedProduct.stockQuantity}
-                        </p>
-                    </div>
                 )}
 
                 {products.length === 0 && (
@@ -251,8 +335,6 @@ export default function InventoryPage() {
 
         return (
             <div className="inventory-history">
-                <h2>Lịch sử tồn kho</h2>
-
                 <table>
                     <thead>
                     <tr>
@@ -300,24 +382,19 @@ export default function InventoryPage() {
             {renderInventory()}
 
             {selectedProduct && (
-                <>
-                    <section className="inventory-adjustment">
-                        <h2>Điều chỉnh tồn kho</h2>
+                <section className="inventory-movement-history">
+                    <h2>Lịch sử tồn kho – {selectedProduct.name}</h2>
+                    {renderMovementHistory()}
+                </section>
+            )}
 
-                        <StockAdjustmentForm
-                            productId={selectedProduct.id}
-                            onSubmit={handleAdjustment}
-                        />
-
-                        {isSubmitting && (
-                            <p>Đang xử lý điều chỉnh tồn kho...</p>
-                        )}
-                    </section>
-
-                    <section className="inventory-movement-history">
-                        {renderMovementHistory()}
-                    </section>
-                </>
+            {editingProduct && (
+                <StockAdjustmentForm
+                    key={editingProduct.id}
+                    product={editingProduct}
+                    onSubmit={handleAdjustment}
+                    onClose={() => setEditingProduct(null)}
+                />
             )}
         </div>
     );

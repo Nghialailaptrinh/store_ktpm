@@ -5,74 +5,93 @@ import { Product } from "@/lib/types/models";
 import ProductForm from "@/features/admin/components/ProductForm";
 import { useEffect, useState } from "react";
 import adminApi from "@/features/admin/api/adminApi";
-import { getToken } from "@/lib/http/client";
+import { ApiRequestError, getStoredToken } from "@/lib/http/client";
 
 export default function ProductsPage() {
     const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
     const [isFormOpen, setIsFormOpen] = useState<boolean>(false);
 
     const [products, setProducts] = useState<Product[]>([]);
+    const [keyword, setKeyword] = useState<string>("");
+    const [searchedKeyword, setSearchedKeyword] = useState<string>("");
 
     // Pagination
     const [currentPage, setCurrentPage] = useState<number>(0);
-    const [hasMore, setHasMore] = useState<boolean>(false);
+    const [totalPages, setTotalPages] = useState<number>(0);
+    const [pageInput, setPageInput] = useState<string>("1");
+
 
     // Loading and error
     const [isLoadingProducts, setIsLoadingProducts] = useState<boolean>(true);
-    const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
+
     const [productError, setProductError] = useState<string | null>(null);
 
     const PAGE_SIZE = 10;
 
     // Load first page
-    const loadProducts = async () => {
+    const loadProducts = async (
+        page: number = 0,
+        searchKeyword: string = keyword
+    ) => {
         setIsLoadingProducts(true);
         setProductError(null);
 
         try {
-            const result = await adminApi.getProducts(0, PAGE_SIZE);
+            const result = await adminApi.getProducts(
+                page,
+                PAGE_SIZE,
+                searchKeyword
+            );
 
             setProducts(result.items);
-            setCurrentPage(result.page + 1);
-            setHasMore(result.page + 1 < result.totalPages);
+            setCurrentPage(result.page);
+            setTotalPages(result.totalPages);
+            setPageInput(String(result.page + 1));
 
-        } catch (error) {
-            console.error("Lỗi tải danh sách sản phẩm:", error);
-            setProductError("Không thể tải danh sách sản phẩm.");
+        } catch (error) {console.error("Lỗi tải danh sách sản phẩm:", error);
+
+            if (error instanceof ApiRequestError) {
+                setProductError(error.message);
+            } else {
+                setProductError("Đã xảy ra lỗi không xác định.");
+            }
+
+            setProducts([]);
+            setCurrentPage(0);
+            setTotalPages(0);
+            setPageInput("1");
+
         } finally {
             setIsLoadingProducts(false);
         }
     };
 
-    // Load next page
-    const loadMoreProducts = async () => {
-        if (isLoadingMore || !hasMore) {
+    // change page
+    const handlePageChange = (page: number) => {
+        if (
+            page < 0 ||
+            page >= totalPages ||
+            isLoadingProducts
+        ) {
             return;
         }
 
-        setIsLoadingMore(true);
-        setProductError(null);
+        loadProducts(page, searchedKeyword);
+    };
 
-        try {
-            const result = await adminApi.getProducts(
-                currentPage,
-                PAGE_SIZE
-            );
+    const handleGoToPage = () => {
+        const page = Number(pageInput);
 
-            setProducts((prev) => [
-                ...prev,
-                ...result.items
-            ]);
-
-            setCurrentPage(result.page + 1);
-            setHasMore(result.page + 1 < result.totalPages);
-
-        } catch (error) {
-            console.error("Lỗi tải thêm sản phẩm:", error);
-            setProductError("Không thể tải thêm sản phẩm.");
-        } finally {
-            setIsLoadingMore(false);
+        if (
+            !Number.isInteger(page) ||
+            page < 1 ||
+            page > totalPages
+        ) {
+            alert(`Vui lòng nhập trang từ 1 đến ${totalPages}`);
+            return;
         }
+
+        handlePageChange(page - 1);
     };
 
     useEffect(() => {
@@ -80,7 +99,6 @@ export default function ProductsPage() {
     }, []);
 
     const handleCreate = () => {
-        console.log("Token hiện tại:", !!getToken());
         setSelectedProduct(null);
         setIsFormOpen(true);
     };
@@ -101,14 +119,41 @@ export default function ProductsPage() {
             await adminApi.deleteProduct(product.id);
             await loadProducts();
         } catch (error) {
-            console.error(error);
-            alert("Không thể ngừng kinh doanh sản phẩm");
+            console.error("Lỗi ngừng kinh doanh sản phẩm:", error);
+
+            if (error instanceof ApiRequestError) {
+                alert(error.message);
+            } else {
+                alert("Đã xảy ra lỗi không xác định.");
+            }
         }
+    };
+
+    const handleSearch = (e: React.FormEvent<HTMLFormElement>) => {
+        e.preventDefault();
+        setSearchedKeyword(keyword);
+        loadProducts(0, keyword);
     };
 
     return (
         <div className="admin-products-page">
             <h1>Quản lý sản phẩm</h1>
+
+            <form
+                className="products-search"
+                onSubmit={handleSearch}
+            >
+                <input
+                    type="text"
+                    placeholder="Tìm kiếm theo tên hoặc SKU..."
+                    value={keyword}
+                    onChange={(e) => setKeyword(e.target.value)}
+                />
+
+                <button type="submit">
+                    Tìm kiếm
+                </button>
+            </form>
 
             <button
                 className="products-create-button"
@@ -123,7 +168,9 @@ export default function ProductsPage() {
                 <p>{productError}</p>
             ) : products.length === 0 ? (
                 <p className="products-empty">
-                    Chưa có sản phẩm nào.
+                    {searchedKeyword.trim()
+                        ? "Không tìm thấy sản phẩm phù hợp."
+                        : "Chưa có sản phẩm nào."}
                 </p>
             ) : (
                 <>
@@ -162,18 +209,50 @@ export default function ProductsPage() {
                     {productError && (
                         <p>{productError}</p>
                     )}
-
-                    {hasMore && (
-                        <button
-                            className="products-load-more"
-                            onClick={loadMoreProducts}
-                            disabled={isLoadingMore}
-                        >
-                            {isLoadingMore ? "Đang tải..." : "Xem thêm"}
-                        </button>
-                    )}
                 </>
             )}
+
+
+            {totalPages > 0 && (
+                <div className="products-pagination">
+                    <button
+                        onClick={() => handlePageChange(currentPage - 1)}
+                        disabled={currentPage === 0 || isLoadingProducts}
+                    >
+                        Trước
+                    </button>
+
+                    <div className="products-pagination-info">
+                        <span>Trang</span>
+
+                        <input
+                            type="number"
+                            min="1"
+                            max={totalPages}
+                            value={pageInput}
+                            onChange={(e) => setPageInput(e.target.value)}
+                            onKeyDown={(e) => {
+                                if (e.key === "Enter") {
+                                    handleGoToPage();
+                                }
+                            }}
+                        />
+
+                        <span>/ {totalPages}</span>
+                    </div>
+
+                    <button
+                        onClick={() => handlePageChange(currentPage + 1)}
+                        disabled={
+                            currentPage >= totalPages - 1 ||
+                            isLoadingProducts
+                        }
+                    >
+                        Sau
+                    </button>
+                </div>
+            )}
+
 
             {isFormOpen && (
                 <ProductForm
@@ -202,8 +281,13 @@ export default function ProductsPage() {
                             setSelectedProduct(null);
 
                         } catch (error) {
-                            console.error(error);
-                            alert("Không thể lưu sản phẩm");
+                            console.error("Lỗi lưu sản phẩm:", error);
+
+                            if (error instanceof ApiRequestError) {
+                                alert(error.message);
+                            } else {
+                                alert("Đã xảy ra lỗi không xác định.");
+                            }
                         }
                     }}
                 />

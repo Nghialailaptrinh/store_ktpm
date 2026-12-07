@@ -34,6 +34,27 @@ jobs:
             target/failsafe-reports/
           if-no-files-found: warn
 
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Build frontend
+        working-directory: frontend
+        run: npm run build
+
   mysql:
     needs: test
     runs-on: ubuntu-latest
@@ -68,7 +89,7 @@ jobs:
       - name: Validate Compose without printing secrets
         run: docker compose --project-name "$COMPOSE_PROJECT_NAME" config --quiet
       - name: Build and start fresh MySQL and API
-        run: docker compose --project-name "$COMPOSE_PROJECT_NAME" up --build -d --wait --wait-timeout 240
+        run: docker compose --project-name "$COMPOSE_PROJECT_NAME" up --build -d --wait --wait-timeout 240 mysql api
       - name: Verify Flyway schema and API readiness
         run: python3 scripts/verify_mysql.py --base-url "http://127.0.0.1:$API_HOST_PORT"
       - name: Verify bootstrap admin can log in

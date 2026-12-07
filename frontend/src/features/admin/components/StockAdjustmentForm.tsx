@@ -2,15 +2,18 @@
 
 import { useState } from "react";
 import { AdjustmentRequest } from "@/lib/types/api";
+import {Product} from "@/lib/types/models";
 
 interface StockAdjustmentFormProps {
-    productId: number;
+    product: Product;
     onSubmit: (data: AdjustmentRequest) => void;
+    onClose: () => void;
 }
 
 export default function StockAdjustmentForm({
-                                                productId,
-                                                onSubmit
+                                                product,
+                                                onSubmit,
+                                                onClose,
                                             }: StockAdjustmentFormProps) {
     const [quantityChange, setQuantityChange] = useState<string>("");
     const [note, setNote] = useState<string>("");
@@ -44,44 +47,65 @@ export default function StockAdjustmentForm({
     };
 
     return (
-        <form className="stock-adjustment-form" onSubmit={handleSubmit}>
-            <input
-                type="hidden"
-                name="productId"
-                value={productId}
-            />
+        <div className="inventory-modal-overlay">
+            <div className="inventory-modal">
+                <h2>Điều chỉnh tồn kho</h2>
+                <div className="product-info">
+                    <p>Tên sản phẩm: {product.name}</p>
+                    <p>Mã sản phẩm: {product.sku}</p>
+                    <p>Tồn kho: {product.stockQuantity}</p>
+                </div>
 
-            <div className="stock-adjustment-field">
-                <label htmlFor="quantityChange">
-                    Số lượng thay đổi
-                </label>
+                <form
+                    className="stock-adjustment-form"
+                    onSubmit={handleSubmit}
+                >
+                    <div className="stock-adjustment-field">
+                        <label htmlFor="quantityChange">
+                            Số lượng thay đổi
+                        </label>
 
-                <input
-                    id="quantityChange"
-                    type="number"
-                    step="1"
-                    value={quantityChange}
-                    onChange={(e) => setQuantityChange(e.target.value)}
-                    required
-                />
+                        <input
+                            id="quantityChange"
+                            type="number"
+                            step="1"
+                            value={quantityChange}
+                            onChange={(e) =>
+                                setQuantityChange(e.target.value)
+                            }
+                            required
+                        />
+                    </div>
+
+                    <div className="stock-adjustment-field">
+                        <label htmlFor="note">Ghi chú</label>
+
+                        <textarea
+                            id="note"
+                            value={note}
+                            onChange={(e) => setNote(e.target.value)}
+                        />
+                    </div>
+
+                    <div className="stock-adjustment-actions">
+                        <button
+                            className="stock-adjustment-button"
+                            type="submit"
+                        >
+                            Điều chỉnh tồn kho
+                        </button>
+
+                        <button
+                            type="button"
+                            className="stock-adjustment-close-button"
+                            onClick={onClose}
+                        >
+                            Đóng
+                        </button>
+                    </div>
+
+                </form>
             </div>
-
-            <div className="stock-adjustment-field">
-                <label htmlFor="note">Ghi chú</label>
-
-                <textarea
-                    id="note"
-                    value={note}
-                    onChange={(e) => setNote(e.target.value)}
-                />
-            </div>
-
-            <button
-                className="stock-adjustment-button"
-                type="submit"
-            >
-                Điều chỉnh tồn kho
-            </button>
-        </form>
+        </div>
     );
 }
