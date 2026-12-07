@@ -1,6 +1,4 @@
 
-import {ProductResponse} from "@/lib/types/api";
-
 export type Role = 'ADMIN' | 'CUSTOMER';
 
 export type ProductStatus = "ACTIVE" | "INACTIVE";
@@ -23,6 +21,8 @@ export interface Paged<T> {
   totalElements: number;
   totalPages: number;
 }
+
+export type PagedProducts = Paged<Product>;
 
 export interface CartLine {
   productId: number;
@@ -109,12 +109,4 @@ export interface CartCheckoutPayload {
   recipientName: string;
   recipientPhone: string;
   shippingAddress: string;
-}
-
-export interface PagedProducts {
-  items: ProductResponse[];
-  page: number;
-  size: number;
-  totalElements: number;
-  totalPages: number;
 }
