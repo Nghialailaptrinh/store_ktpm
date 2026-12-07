@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import http, { getToken, setToken } from '../../../lib/http/client';
+import http, { getStoredToken, setStoredToken } from '../../../lib/http/client';
 import type { AuthResult, CurrentUser } from '../../../lib/types/models';
 
 interface AuthContextValue {
@@ -21,7 +21,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   const loadUser = useCallback(async () => {
-    if (!getToken()) {
+    if (!getStoredToken()) {
       setLoading(false);
       return;
     }
@@ -29,7 +29,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const me = await http.get<CurrentUser>('/api/users/me');
       setUser(me);
     } catch {
-      setToken(null);
+      setStoredToken(null);
       setUser(null);
     } finally {
       setLoading(false);
@@ -41,7 +41,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [loadUser]);
 
   const applyAuth = useCallback(async (result: AuthResult) => {
-    setToken(result.accessToken);
+    setStoredToken(result.accessToken);
     const me = await http.get<CurrentUser>('/api/users/me');
     setUser(me);
     return me;
@@ -64,7 +64,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const logout = useCallback(() => {
-    setToken(null);
+    setStoredToken(null);
     setUser(null);
   }, []);
 

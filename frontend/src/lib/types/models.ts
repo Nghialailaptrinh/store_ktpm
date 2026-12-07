@@ -1,4 +1,3 @@
-// Các kiểu dữ liệu khớp với response của backend Spring Boot (vn.edu.sales).
 
 export type Role = 'ADMIN' | 'CUSTOMER';
 
@@ -111,4 +110,10 @@ export interface InventoryMovement {
   note: string | null;
   actorUserId: number | null;
   createdAt: string;
+}
+
+export interface CartCheckoutPayload {
+  recipientName: string;
+  recipientPhone: string;
+  shippingAddress: string;
 }

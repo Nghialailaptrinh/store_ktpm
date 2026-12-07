@@ -1,37 +1,30 @@
 "use client";
 
 import { useEffect, useState } from "react";
-
+import {ORDER_STATUS_LABEL, } from "@/lib/order"
 import { Order, OrderStatus } from "@/lib/types/models";
 import adminApi from "@/features/admin/api/adminApi";
 import OrderStatusSelect from "@/features/admin/components/OrderStatusSelect";
+import { ApiRequestError } from "@/lib/http/client";
 
-const PAGE_SIZE = 10;
-
-const STATUS_LABELS: Record<OrderStatus, string> = {
-    PENDING: "Chờ xác nhận",
-    CONFIRMED: "Đã xác nhận",
-    SHIPPING: "Đang giao",
-    COMPLETED: "Hoàn thành",
-    CANCELLED: "Đã hủy"
-};
+const PAGE_SIZE = 5;
 
 export default function AdminOrdersPage() {
     const [orders, setOrders] = useState<Order[]>([]);
 
     // Filter
-    const [selectedStatus, setSelectedStatus] = useState<
-        OrderStatus | ""
-    >("");
+    const [selectedStatus, setSelectedStatus] = useState<OrderStatus | "">("");
     const [searchCode, setSearchCode] = useState<string>("");
+    const [isStatusOpen, setIsStatusOpen] = useState(false);
 
-    // Pagination
+    // phân trang
     const [currentPage, setCurrentPage] = useState<number>(0);
-    const [hasMore, setHasMore] = useState<boolean>(false);
+    const [totalPages, setTotalPages] = useState<number>(0);
+    const [pageInput, setPageInput] = useState("1");
 
     // Loading and error
     const [isLoadingOrders, setIsLoadingOrders] = useState<boolean>(true);
-    const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
+
     const [orderError, setOrderError] = useState<string | null>(null);
 
     // Updating status
@@ -42,7 +35,8 @@ export default function AdminOrdersPage() {
     // Load orders
     const loadOrders = async (
         status: OrderStatus | "" = selectedStatus,
-        code: string = searchCode
+        code: string = searchCode,
+        page: number = 0,
     ) => {
         setIsLoadingOrders(true);
         setOrderError(null);
@@ -50,20 +44,30 @@ export default function AdminOrdersPage() {
         try {
             const result = await adminApi.getOrders({
                 status: status || undefined,
-                code: code.trim() || undefined,
-                page: 0,
+                keyword: code.trim() || undefined,
+                page: page,
                 size: PAGE_SIZE
             });
 
             setOrders(result.items);
-            setCurrentPage(result.page + 1);
-            setHasMore(result.page + 1 < result.totalPages);
+            setCurrentPage(result.page);
+            setTotalPages(result.totalPages);
+            setPageInput(String(result.page + 1));
+
+
 
         } catch (error) {
             console.error("Lỗi tải danh sách đơn hàng:", error);
-            setOrderError("Không thể tải danh sách đơn hàng.");
+
+            if (error instanceof ApiRequestError) {
+                setOrderError(error.message);
+            } else {
+                setOrderError("Đã xảy ra lỗi không xác định.");
+            }
+
             setOrders([]);
-            setHasMore(false);
+            setTotalPages(0);
+            setCurrentPage(0);
 
         } finally {
             setIsLoadingOrders(false);
@@ -72,7 +76,7 @@ export default function AdminOrdersPage() {
 
     // Initial load
     useEffect(() => {
-        loadOrders("", "");
+        loadOrders();
     }, []);
 
     // Filter by status
@@ -87,38 +91,31 @@ export default function AdminOrdersPage() {
         loadOrders(selectedStatus, searchCode);
     };
 
-    // Load next page
-    const loadMoreOrders = async () => {
-        if (isLoadingMore || !hasMore) {
+    // Change page
+    const handlePageChange = (page: number) => {
+        if (
+            isLoadingOrders || page < 0 ||
+            page >= totalPages || page === currentPage
+        ) {
             return;
         }
 
-        setIsLoadingMore(true);
-        setOrderError(null);
+        loadOrders(selectedStatus, searchCode, page);
+    };
 
-        try {
-            const result = await adminApi.getOrders({
-                status: selectedStatus || undefined,
-                code: searchCode.trim() || undefined,
-                page: currentPage,
-                size: PAGE_SIZE
-            });
+    const handleGoToPage = () => {
+        const page = Number(pageInput);
 
-            setOrders((prev) => [
-                ...prev,
-                ...result.items
-            ]);
-
-            setCurrentPage(result.page + 1);
-            setHasMore(result.page + 1 < result.totalPages);
-
-        } catch (error) {
-            console.error("Lỗi tải thêm đơn hàng:", error);
-            setOrderError("Không thể tải thêm đơn hàng.");
-
-        } finally {
-            setIsLoadingMore(false);
+        if (
+            !Number.isInteger(page) ||
+            page < 1 ||
+            page > totalPages
+        ) {
+            alert(`Vui lòng nhập trang từ 1 đến ${totalPages}`);
+            return;
         }
+
+        handlePageChange(page - 1);
     };
 
     // Update order status
@@ -127,7 +124,7 @@ export default function AdminOrdersPage() {
         status: OrderStatus
     ) => {
         const confirmed = confirm(
-            `Bạn có chắc muốn chuyển trạng thái đơn hàng sang "${STATUS_LABELS[status]}" không?`
+            `Bạn có chắc muốn chuyển trạng thái đơn hàng sang "${ORDER_STATUS_LABEL[status]}" không?`
         );
 
         if (!confirmed) {
@@ -152,7 +149,12 @@ export default function AdminOrdersPage() {
 
         } catch (error) {
             console.error("Lỗi cập nhật trạng thái đơn hàng:", error);
-            alert("Không thể cập nhật trạng thái đơn hàng.");
+
+            if (error instanceof ApiRequestError) {
+                alert(error.message);
+            } else {
+                alert("Đã xảy ra lỗi không xác định.");
+            }
 
         } finally {
             setUpdatingOrderId(null);
@@ -200,29 +202,54 @@ export default function AdminOrdersPage() {
                         Lọc theo trạng thái
                     </label>
 
-                    <select
-                        id="orderStatusFilter"
-                        value={selectedStatus}
-                        onChange={(e) =>
-                            handleFilter(e.target.value as OrderStatus | "")
-                        }
-                    >
-                        <option value="">Tất cả trạng thái</option>
+                    <div className="status-dropdown">
+                        <button
+                            type="button"
+                            className="status-dropdown-button"
+                            onClick={() => setIsStatusOpen(!isStatusOpen)}
+                            aria-expanded={isStatusOpen}
+                        >
+                            {selectedStatus
+                                ? ORDER_STATUS_LABEL[selectedStatus]
+                                : "Tất cả trạng thái"}
+                            <span className="status-dropdown-arrow"></span>
+                        </button >
 
-                        {Object.entries(STATUS_LABELS).map(
-                            ([status, label]) => (
-                                <option key={status} value={status}>
-                                    {label}
-                                </option>
-                            )
+                        {isStatusOpen && (
+                            <div className="status-dropdown-menu">
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        handleFilter("");
+                                        setIsStatusOpen(false);
+                                    }}
+                                >
+                                    Tất cả trạng thái
+                                </button>
+
+                                {Object.entries(ORDER_STATUS_LABEL).map(
+                                    ([status, label]) => (
+                                        <button
+                                            key={status}
+                                            type="button"
+                                            onClick={() => {
+                                                handleFilter(status as OrderStatus);
+                                                setIsStatusOpen(false);
+                                            }}
+                                        >
+                                            {label}
+                                        </button>
+                                    )
+                                )}
+                            </div>
                         )}
-                    </select>
+                    </div>
                 </div>
             </form>
 
             {/* Order list */}
             {isLoadingOrders ? (
-                <p className="orders-message">
+                <p className="orders-loading">
                     Đang tải danh sách đơn hàng...
                 </p>
             ) : orderError && orders.length === 0 ? (
@@ -252,7 +279,7 @@ export default function AdminOrdersPage() {
                                     <span
                                         className={`order-status order-status-${order.status.toLowerCase()}`}
                                     >
-                                        {STATUS_LABELS[order.status]}
+                                        {ORDER_STATUS_LABEL[order.status]}
                                     </span>
                                 </div>
 
@@ -274,9 +301,9 @@ export default function AdminOrdersPage() {
 
                                     <p>
                                         <strong>Tổng tiền:</strong>{" "}
-                                        <span className="order-total">
+
                                             {formatCurrency(order.totalAmount)}
-                                        </span>
+
                                     </p>
                                 </div>
 
@@ -310,7 +337,6 @@ export default function AdminOrdersPage() {
 
                                         <OrderStatusSelect
                                             currentStatus={order.status}
-                                            disabled={updatingOrderId === order.id}
                                             onChange={(status) =>
                                                 handleUpdateStatus(
                                                     order.id,
@@ -336,19 +362,43 @@ export default function AdminOrdersPage() {
                         </p>
                     )}
 
-                    {hasMore && (
-                        <button
-                            className="orders-load-more"
-                            onClick={loadMoreOrders}
-                            disabled={isLoadingMore}
-                        >
-                            {isLoadingMore
-                                ? "Đang tải..."
-                                : "Xem thêm"}
-                        </button>
-                    )}
                 </>
             )}
+            <div className="orders-pagination">
+                <button
+                    onClick={() => handlePageChange(currentPage - 1)}
+                    disabled={currentPage === 0 || isLoadingOrders}
+                >
+                    Trước
+                </button>
+
+                <span className="order-page-info">
+                    Trang
+                <input
+                    type="number"
+                    min={1}
+                    max={totalPages}
+                    value={pageInput}
+                    disabled={totalPages === 0 || isLoadingOrders}
+                    onChange={(e) => setPageInput(e.target.value)}
+                    onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                            handleGoToPage();
+                        }
+                    }}
+                />
+                    / {totalPages}
+                </span>
+
+                <button
+                    onClick={() => handlePageChange(currentPage + 1)}
+                    disabled={
+                        currentPage >= totalPages - 1 || isLoadingOrders
+                    }
+                >
+                    Sau
+                </button>
+            </div>
         </div>
     );
 }
