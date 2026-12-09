@@ -9,7 +9,16 @@ import http from "@/lib/http/client";
 import {InventoryMovement, Order, OrderStatus, Paged, Product} from "@/lib/types/models";
 
 class AdminApi {
-     createProduct(data: CreateProductRequest) {
+    getDashboardSummary(): Promise<{
+        totalActiveProducts: number;
+        totalOrders: number;
+        pendingOrders: number;
+        completedRevenue: number;
+    }> {
+        return http.get("/api/admin/dashboard/summary");
+    }
+
+    createProduct(data: CreateProductRequest) {
         return  http.post<ProductResponse>("/api/products", data);
     }
 

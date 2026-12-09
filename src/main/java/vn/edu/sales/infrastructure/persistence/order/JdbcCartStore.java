@@ -25,17 +25,19 @@ public class JdbcCartStore implements CartStore {
 
     @Override
     public List<Line> findByUserForUpdate(Long userId) {
-        return jdbc.query(SELECT + " FOR UPDATE", MAPPER, userId);
+        // Lock only cart_items rows in deterministic product_id order so products are locked
+        // exclusively in OrderService.create() in ascending product ID order (no join lock-order inversion).
+        jdbc.query("SELECT product_id FROM cart_items WHERE user_id=? ORDER BY product_id FOR UPDATE",
+                (rs, rowNum) -> rs.getLong("product_id"), userId);
+        return jdbc.query(SELECT, MAPPER, userId);
     }
 
     @Override
     public void put(Long userId, Long productId, int quantity) {
-        int updated = jdbc.update("UPDATE cart_items SET quantity=?,updated_at=CURRENT_TIMESTAMP " +
-                "WHERE user_id=? AND product_id=?", quantity, userId, productId);
-        if (updated == 0) {
-            jdbc.update("INSERT INTO cart_items(user_id,product_id,quantity) VALUES(?,?,?)",
-                    userId, productId, quantity);
-        }
+        jdbc.update(
+                "INSERT INTO cart_items(user_id,product_id,quantity,updated_at) VALUES(?,?,?,CURRENT_TIMESTAMP) " +
+                "ON DUPLICATE KEY UPDATE quantity=VALUES(quantity), updated_at=CURRENT_TIMESTAMP",
+                userId, productId, quantity);
     }
 
     @Override

@@ -37,6 +37,12 @@ public class CartController {
         return service.put(authentication.getName(), productId, request.quantity());
     }
 
+    @PostMapping("/items/{productId}/increment")
+    public List<CartStore.Line> increment(Authentication authentication, @PathVariable Long productId,
+                                          @Valid @RequestBody QuantityRequest request) {
+        return service.increment(authentication.getName(), productId, request.quantity());
+    }
+
     @DeleteMapping("/items/{productId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void remove(Authentication authentication, @PathVariable Long productId) {

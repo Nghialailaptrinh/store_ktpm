@@ -41,70 +41,25 @@ export default function AdminDashboard() {
                 setIsLoading(true);
                 setError(null);
 
-                const [
-                    productsResponse,
-                    allOrdersResponse,
-                    pendingOrdersResponse,
-                    completedOrdersFirstPage,
-                ] = await Promise.all([
-                    // Endpoint hiện tại chỉ trả về sản phẩm ACTIVE.
-                    adminApi.getProducts(0, 1),
-
-                    // Lấy tổng số đơn và 5 đơn mới nhất.
+                const [summary, recentOrdersResponse] = await Promise.all([
+                    adminApi.getDashboardSummary(),
                     adminApi.getOrders({
                         page: 0,
                         size: 5,
                     }),
-
-                    // Lấy tổng số đơn PENDING.
-                    adminApi.getOrders({
-                        status: "PENDING",
-                        page: 0,
-                        size: 1,
-                    }),
-
-                    // Doanh thu được quy ước là tổng tiền đơn COMPLETED.
-                    adminApi.getOrders({
-                        status: "COMPLETED",
-                        page: 0,
-                        size: 100,
-                    }),
                 ]);
-
-                let revenue = completedOrdersFirstPage.items.reduce(
-                    (total, order) => total + order.totalAmount,
-                    0
-                );
-
-                // Đọc các trang COMPLETED còn lại để tính đủ doanh thu.
-                for (
-                    let page = 1;
-                    page < completedOrdersFirstPage.totalPages;
-                    page += 1
-                ) {
-                    const completedOrdersPage = await adminApi.getOrders({
-                        status: "COMPLETED",
-                        page,
-                        size: 100,
-                    });
-
-                    revenue += completedOrdersPage.items.reduce(
-                        (total, order) => total + order.totalAmount,
-                        0
-                    );
-                }
 
                 if (!isMounted) {
                     return;
                 }
 
-                setOrders(allOrdersResponse.items);
+                setOrders(recentOrdersResponse.items);
 
                 setStatistics({
-                    totalActiveProducts: productsResponse.totalElements,
-                    totalOrders: allOrdersResponse.totalElements,
-                    revenue,
-                    pendingOrders: pendingOrdersResponse.totalElements,
+                    totalActiveProducts: summary.totalActiveProducts,
+                    totalOrders: summary.totalOrders,
+                    revenue: summary.completedRevenue,
+                    pendingOrders: summary.pendingOrders,
                 });
             } catch (err) {
                 if (!isMounted) {

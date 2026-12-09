@@ -14,8 +14,8 @@ public class ApplicationBeanConfig {
 
     @Bean
     CartService cartService(CartStore carts, UserRepository users, ProductRepository products,
-                            OrderService orders, TransactionRunner transactions) {
-        return new CartService(carts, users, products, orders, transactions);
+                            OrderService orders, TransactionRunner transactions, CustomerCommandLock locks) {
+        return new CartService(carts, users, products, orders, transactions, locks);
     }
 
     @Bean
@@ -42,6 +42,11 @@ public class ApplicationBeanConfig {
     @Bean
     OrderQueryService orderQueryService(OrderReadStore orderReadStore) {
         return new OrderQueryService(orderReadStore);
+    }
+
+    @Bean
+    AdminDashboardQueryService adminDashboardQueryService(AdminDashboardReadStore readStore) {
+        return new AdminDashboardQueryService(readStore);
     }
 
     @Bean

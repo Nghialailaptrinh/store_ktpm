@@ -64,7 +64,7 @@ public class OrderCommandService {
         String requestHash = fingerprint.forCartCheckout(request);
         Long userId = resolveUserId(request.userId(), request.customerEmail());
         return executeOnce(userId, IdempotencyOperation.CHECKOUT_CART, key, requestHash, () ->
-                carts.checkout(request.customerEmail(), request.recipientName(),
+                carts.checkoutWithinUserLock(userId, request.customerEmail(), request.recipientName(),
                         request.recipientPhone(), request.shippingAddress())
         );
     }

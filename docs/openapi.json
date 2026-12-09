@@ -1600,6 +1600,112 @@
           }
         }
       }
+    },
+    "/api/cart/items/{productId}/increment": {
+      "post": {
+        "tags": [
+          "Cart"
+        ],
+        "operationId": "incrementCartItem",
+        "summary": "Cộng dồn số lượng sản phẩm trong giỏ hàng (nguyên tử)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "CUSTOMER"
+        ],
+        "parameters": [
+          {
+            "name": "productId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuantityRequest"
+              },
+              "example": {
+                "quantity": 1
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Giỏ hàng sau khi cộng dồn số lượng",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CartLine"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/admin/dashboard/summary": {
+      "get": {
+        "tags": [
+          "Admin Orders"
+        ],
+        "operationId": "getAdminDashboardSummary",
+        "summary": "Thống kê tổng quan quản trị tính bằng SQL aggregate tại database",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Số liệu tổng quan cửa hàng",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminDashboardSummary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2360,7 +2466,7 @@
             "type": "string",
             "enum": [
               "OPENING_BALANCE",
-            "PURCHASE",
+              "PURCHASE",
               "SALE",
               "SALE_REVERSAL",
               "ADJUSTMENT_IN",
@@ -2469,6 +2575,32 @@
           "stage": {
             "type": "string",
             "example": "base"
+          }
+        }
+      },
+      "AdminDashboardSummary": {
+        "type": "object",
+        "required": [
+          "totalActiveProducts",
+          "totalOrders",
+          "pendingOrders",
+          "completedRevenue"
+        ],
+        "properties": {
+          "totalActiveProducts": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalOrders": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "pendingOrders": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "completedRevenue": {
+            "type": "number"
           }
         }
       }

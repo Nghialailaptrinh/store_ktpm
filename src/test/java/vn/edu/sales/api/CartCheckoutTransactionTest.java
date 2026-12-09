@@ -19,6 +19,7 @@ import vn.edu.sales.application.port.out.*;
 import vn.edu.sales.application.service.CartService;
 import vn.edu.sales.domain.model.*;
 import vn.edu.sales.infrastructure.persistence.order.JdbcCartStore;
+import vn.edu.sales.infrastructure.persistence.order.JdbcCustomerCommandLock;
 import vn.edu.sales.infrastructure.persistence.product.JdbcInventoryStore;
 
 import java.math.BigDecimal;
@@ -228,23 +229,26 @@ class CartCheckoutTransactionTest {
     @TestConfiguration(proxyBeanMethods = false)
     static class ProbeConfig {
         @Bean @Primary
-        FaultProbe faultProbe(JdbcCartStore carts, JdbcInventoryStore inventory, JdbcTemplate jdbc) {
-            return new FaultProbe(carts, inventory, jdbc);
+        FaultProbe faultProbe(JdbcCartStore carts, JdbcInventoryStore inventory,
+                              JdbcCustomerCommandLock locks, JdbcTemplate jdbc) {
+            return new FaultProbe(carts, inventory, locks, jdbc);
         }
     }
 
     // Test-only decorators: delegate all SQL to real stores; production code is unchanged.
-    static class FaultProbe implements CartStore, InventoryStore {
+    static class FaultProbe implements CartStore, InventoryStore, CustomerCommandLock {
         final JdbcCartStore carts;
         final JdbcInventoryStore inventory;
+        final JdbcCustomerCommandLock locks;
         final JdbcTemplate jdbc;
         volatile boolean failAfterAudit;
         volatile boolean failAfterClear;
         volatile int observedOrders, observedAudits, observedStock, observedCartSize;
         volatile CountDownLatch contenders, auditReached, release;
 
-        FaultProbe(JdbcCartStore carts, JdbcInventoryStore inventory, JdbcTemplate jdbc) {
-            this.carts = carts; this.inventory = inventory; this.jdbc = jdbc;
+        FaultProbe(JdbcCartStore carts, JdbcInventoryStore inventory,
+                   JdbcCustomerCommandLock locks, JdbcTemplate jdbc) {
+            this.carts = carts; this.inventory = inventory; this.locks = locks; this.jdbc = jdbc;
         }
 
         void reset() {
@@ -257,9 +261,13 @@ class CartCheckoutTransactionTest {
             contenders = new CountDownLatch(2); auditReached = new CountDownLatch(1); release = new CountDownLatch(1);
         }
 
+        @Override public void lock(Long userId) {
+            if (contenders != null) contenders.countDown();
+            locks.lock(userId);
+        }
+
         @Override public List<Line> findByUser(Long userId) { return carts.findByUser(userId); }
         @Override public List<Line> findByUserForUpdate(Long userId) {
-            if (contenders != null) contenders.countDown();
             return carts.findByUserForUpdate(userId);
         }
         @Override public void put(Long userId, Long productId, int quantity) { carts.put(userId, productId, quantity); }
