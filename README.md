@@ -1,215 +1,116 @@
-# Single Store Service
+# Single Store E-Commerce System (Pha 2 Full-Stack)
 
-Phần đặc tả chi tiết của project ở trong [Đặc tả](https://docs.google.com/document/d/1xJSMMyIZH-bQcznc303Pgg2bISfpnnQMS04c3AmLzeQ/edit?tab=t.0#heading=h.bu5gafmtg044)
+Hệ thống thương mại điện tử một cửa hàng hoàn chỉnh gồm **Backend Modular Monolith (Spring Boot 3.5 / Java 21)** và **Frontend Khách hàng + Quản trị (Next.js 16 / React 19 / TypeScript)**, tập trung vào kiểm soát đồng thời tồn kho, chống đặt đơn trùng lặp (Idempotency), tối ưu truy vấn cơ sở dữ liệu, Cache sản phẩm và khả năng chịu tải cao.
 
-Backend một cửa hàng: công bố sản phẩm, đặt đơn và quản lý tồn kho.
+- Đặc tả bài toán gốc: [Đặc tả Google Docs](https://docs.google.com/document/d/1xJSMMyIZH-bQcznc303Pgg2bISfpnnQMS04c3AmLzeQ/edit?tab=t.0#heading=h.bu5gafmtg044)
+- Bộ tài liệu kỹ thuật Pha 2 đầy đủ: [`docs/phase2/`](docs/phase2/)
+  - [Kiểm toán & Tích hợp 3 nhánh](docs/phase2/integration-audit.md)
+  - [Kiến trúc hoàn chỉnh](docs/phase2/architecture.md) & [So sánh kiến trúc trước/sau](docs/phase2/architecture-comparison.md)
+  - [Kiểm soát đồng thời & Khóa dữ liệu](docs/phase2/concurrency-control.md)
+  - [Tối ưu Database & Truy vấn](docs/phase2/database-optimization.md) & [Thiết kế Cache](docs/phase2/cache-design.md)
+  - [Hướng dẫn Benchmark](docs/phase2/benchmark-guide.md) & [Kết quả Benchmark thực tế](docs/phase2/benchmark-results.md)
+  - [Báo cáo Kiểm thử](docs/phase2/test-report.md) & [Nghiệm thu 16 hạng mục](docs/phase2/final-audit.md)
 
-## 1. Bài toán và phạm vi
-- Cung cấp dịch vụ RESTful backend phục vụ web bán hàng tư nhân, bao gồm các phân hệ: Xác thực và người dùng, quản lý sản phẩm, giỏ hàng, đặt hàng và vòng đời đơn hàng. 
-- Cửa hàng cần công bố sản phẩm, tiếp nhận đơn của khách, kiểm soát tồn kho và theo dõi trạng thái đơn.
-- Phạm vi chỉ một cửa hàng và một nguồn tồn kho cho mỗi sản phẩm. Đơn lưu thông tin người nhận tại thời điểm mua.
+## 1. Công nghệ Sử dụng
 
-| Tác nhân | Chức năng |
-| --- | --- |
-| Public | Xem/tìm sản phẩm `ACTIVE`, đăng ký và đăng nhập |
-| CUSTOMER | Xem tài khoản, đổi mật khẩu, giỏ hàng, đặt/xem/tìm đơn của mình, hủy `PENDING` |
-| ADMIN | Đổi mật khẩu, quản lý sản phẩm/kho, xem đơn toàn hệ thống và đổi trạng thái |
-
-## 2. Nghiệp vụ
-### 2.1.  Nghiệp vụ quản lý định danh và tài khoản
-- Khách hàng: Đăng ký tài khoản mới, đăng nhập nhận JWT Token, tra cứu thông tin cá nhân (`/api/users/me`), đổi mật khẩu với các ràng buộc về độ an toàn.
-- Phân quyền:
-  * `PUBLIC`:  Xem thông tin sản phẩm, đăng ký, đăng nhập, kiểm tra hệ thống chạy thành công.
-  * `CUSTOMER`: Quản lý giỏ hàng cá nhân, đặt hàng, tra cứu lịch sử đơn hàng, hủy đơn hàng cá nhân.
-  * `ADMIN`: Quản trị danh mục sản phẩm, quản trị kho hàng, điều chỉnh số lượng tồn kho, quản lý và cập nhật trạng thái đơn hàng toàn hệ thống.
-### 2.2. Nghiệp vụ quản lý sản phẩm và tồn kho
-- Danh mục sản phẩm:
-  * Tra cứu, tìm kiếm sản phẩm theo từ khóa, xem chi tiết sản phẩm và trạng thái kinh doanh (`ACTIVE`, `INACTIVE`).
-  * Admin thực hiện thêm mới, cập nhật thông tin sản phẩm, cập nhật nhanh số lượng hàng tồn hoặc xóa sản phẩm.
-- Quản trị kho:
-  * Theo dõi chính xác lượng tồn kho của từng sản phẩm.
-  * Ghi lại chi tiết lịch sử xuất/nhập/điều chỉnh kho (loại giao dịch SALE, ADJUSTMENT, ghi chú, người thực hiện, thời gian, số lượng thay đổi).
-### 2.3. Nghiệp vụ giỏ hàng
-- Giỏ hàng gắn liền với từng khách hàng đăng nhập. 
-- Thêm mới sản phẩm vào giỏ, cập nhật số lượng, xóa từng món hoặc xóa toàn bộ giỏ. 
-- Thanh toán nhanh: Chuyển toàn bộ các mặt hàng hợp lệ trong giỏ hàng thành đơn hàng chính thức. 
-### 2.4. Nghiệp vụ đặt hàng và xử lý đơn hàng
-- Tạo đơn hàng:
-  * Hỗ trợ tạo đơn trực tiếp hoặc tạo đơn từ giỏ hàng.
-  * Kiểm tra tính khả dụng của sản phẩm và lượng tồn kho thực tế trước khi xác nhận đơn.
-- Theo dõi và tìm kiếm đơn hàng:
-  * Khách hàng: Xem chi tiết đơn hàng, danh sách các đơn hàng đã đặt, tìm kiếm theo mã đơn hoặc trạng thái đơn hàng (PENDING, CONFIRMED, SHIPPING, DELIVERED, CANCELLED).
-  * Khách hàng được quyền tự hủy đơn nếu đơn vẫn ở trạng thái `PENDING`.
-- Quản lý đơn hàng phía Admin: Quản trị viên duyệt và cập nhật tuần tự các trạng thái của đơn hàng từ lúc tiếp nhận đến khi giao hàng thành công hoặc hủy đơn.
-
-## 3. Công nghệ ử dụng
 | Thành phần | Lựa chọn |
-| :--- | :--- |
-| Ngôn ngữ | Java 17+ |
-| Framework | Spring boot 3.5, Spring security |
-| Truy cập dữ liệu | Spring Data JPA/Hibernate kết hợp Spring JDBC |
-| Cơ sở dữ liệu | MySql 8.4 khi chạy Docker, H2 trong bộ nhớ khi chạy mặc định. |
-| Build | Maven Wrapper |
-| Đóng gói | Docker, Docker Compose |
-## 4. Kiến trúc
-`HTTP + JWT filter → Controller → Service → Repository/port → Adapter JPA/JDBC → database`
+|---|---|
+| **Backend** | Java 21+, Spring Boot 3.5, Spring Security (Stateless JWT + Rate Limiter) |
+| **Truy cập dữ liệu & Cache** | Spring Data JPA/Hibernate + Spring JDBC Batch Projection + Bounded Single-Flight Cache |
+| **Frontend** | Next.js 16 (App Router), React 19, TypeScript 5.9 (Customer Storefront + Admin Portal) |
+| **Cơ sở dữ liệu** | MySQL 8.4 (Flyway V1–V4 khi chạy Docker/Production), H2 MySQL-mode khi dev/test nhanh |
+| **Đóng gói & CI/CD** | Maven Wrapper, Docker Multi-stage, Docker Compose 3-service, GitHub Actions |
 
-- Đơn, trừ/hoàn kho và audit dùng cùng transaction, checkout thành công mới xóa giỏ. 
-- Giá lấy từ database và lưu snapshot tên/giá trong đơn.
-- `POST /api/orders` và `POST /api/cart/checkout` hỗ trợ header tùy chọn `Idempotency-Key` (tối đa 120 ký tự). Cùng khách hàng, endpoint, key và nội dung sẽ trả lại đơn đã tạo, không tạo đơn/trừ kho lần nữa; dùng lại key với nội dung khác trả `409 IDEMPOTENCY_CONFLICT`. Thiếu header vẫn giữ tương thích và xử lý như yêu cầu mới; header có nhưng rỗng sẽ bị từ chối.
-- Xóa mềm sản phẩm `INACTIVE`.
-- Đơn đi theo `PENDING → CONFIRMED → SHIPPING → COMPLETED`; hủy `CANCELLED`.
+## 2. Điểm nổi bật Kỹ thuật Pha 2
 
-## 5. Sơ dồ ER
-![Sơ đồ kiến trúc](images/ER.png)
+- **Chống bán vượt tồn kho & chống Deadlock**: Khóa bi quan `PESSIMISTIC_WRITE` theo thứ tự `productId` tăng dần kết hợp ràng buộc `CHECK` mức DB.
+- **Chống đặt đơn trùng lặp (`Idempotency-Key`)**: Khóa dòng khách hàng `FOR UPDATE` + bảng `order_idempotency` đối chiếu chữ ký SHA-256 (`OrderRequestFingerprint`), an toàn khi nhấn đúp hoặc mất mạng gửi lại.
+- **Khử N+1 Query & Composite Indexes (`V4`)**: `JdbcOrderReadStore` nạp danh sách đơn hàng phân trang + mặt hàng chỉ với **3 câu SQL cố định** (giảm P95 lịch sử đơn hàng **-76.5%**).
+- **Cache sản phẩm chống Cache Stampede**: `CaffeineProductCache` khóa Single-Flight trên từng khóa, giới hạn bộ nhớ, TTL đơn điệu và vô hiệu hóa hai pha (`immediate + afterCommit`) khi phát sinh thay đổi sản phẩm/tồn kho/đơn hàng.
+- **Giao diện hợp nhất**: Đầy đủ luồng mua hàng của khách (`/`, `/products`, `/cart`, `/checkout`, `/orders`) và cổng quản trị (`/admin`, `/admin/products`, `/admin/inventory`, `/admin/orders`) dùng chung `ApiClient` & lưu phiên `localStorage`.
 
-## 6. API
+## 3. Sơ đồ ER
 
-### 6.1. Tài khoản và sản phầm
-| Method | Đường dẫn | Quyền | Mục đích |
-| :--- | :--- | :--- | :--- |
-| POST | `/api/auth/register` | Public | Đăng ký tài khoản người dùng mới |
-| POST | `/api/auth/login` | Public | Đăng nhập hệ thống bằng email và mật khẩu, trả về JWT Access Token |
-| GET | `/api/user/me` | authenticated | Lấy thông tin cá nhân của tài khoản đang đăng nhập (id, email, họ tên, danh sách roles) |
-| POST | `/api/user/me/password` | authenticated | Đổi mật khẩu cá nhân |
-| GET | `/api/products` | public | Lấy danh sách sản phẩm có phân trang |
-| GET | `/api/products/search` | public | Tìm kiếm sản phẩm theo từ khoá kết hợp phân trang |
-| GET | `/api/products/{id}` | public | Lấy chi tiết thông tin của 1 sản phẩm theo ID |
-| POST | `/api/products` | ADMIN | Tạo mới 1 sản phẩm (SKU, tên, mô tả, giá, tồn kho) |
-| PUT | `/api/products/{id}` | ADMIN | Cập nhật toàn bộ thông tin sản phẩm (tên, mô tả, giá, số lượng tồn) |
-| PATCH | `/api/products/{id}/stock` | ADMIN | Cập nhật nhanh số lượng tồn kho của sản phẩm |
-| DELETE | `/api/products/{id}` | ADMIN | Xoá 1 sản phẩm |
+![Sơ đồ ER](images/ER.png)
 
-### 6.2. Giả hàng, đơn hàng và kho
-| Method | Đường dẫn | Quyền | Mục đích |
-| :--- | :--- | :--- | :--- |
-| GET | `/api/cart` | CUSTOMER | Lấy danh sách các sản phẩm và số lượng hiện có trong giỏ hàng của user đăng nhập |
-| PUT | `/api/cart/items/{productId}` | CUSTOMER | Thêm sản phẩm vào giỏ hoặc cập nhật số lượng 1 sản phẩm trong giỏ |
-| DELETE | `/api/cart/items/{productId}` | CUSTOMER | Xoá 1 sản phẩm cụ thể ra khỏi giỏ hàng |
-| DELETE | `/api/cart` | CUSTOMER | Xoá sạch toàn bộ sản phẩm trong giỏ hàng |
-| POST | `/api/cart/checkout` | CUSTOMER | Đặt hàng nhanh từ toàn bộ các mặt hàng đang có trong giỏ ( tự động tạo đơn hàng và làm trống giỏ ) |
-| POST | `/api/orders` | CUSTOMER | Tạo đơn hàng trực tiếp bằng cách truyền danh sách sản phẩm và địa chỉ đặt hàng |
-| GET | `/api/orders/me` | CUSTOMER | Lấy danh sách lịch sử đơn hàng của chính tài khoản đang đăng nhập |
-| GET | `/api/orders/me/search` | CUSTOMER | Tìm kiếm / lọc đơn hàng của chính user theo mã hàng hoặc trạng thái |
-| GET | `/api/orders/{id}` | CUSTOMER | Xem chi tiết thông tin đơn hàng cụ thể thuộc quyền sở hữu của user |
-| PATCH | `/api/orders/{id}/cancel` | CUSTOMER | Huỷ đơn hàng của chính mình (chỉ cho phép khi đơn ở trạng thái hợp lệ để huỷ) |
-| GET | `/api/admin/orders` | ADMIN | Lấy toàn bộ đơn hàng của tất cả khách hàng trong hệ thống (hỗ trợ lọc theo trạng thái và phân trang) |
-| GET | `/api/admin/orders/search` | ADMIN | tìm kiếm đơn hàng toàn hệ thống theo mã đơn hoặc trạng thái |
-| GET | `/api/admin/orders/{id}` | ADMIN | Xem chi tiết thông tin bất kì đơn hàng nào theo ID |
-| PATCH | `/api/admin/orders/{id}/status` | ADMIN | Cập nhật tiến trình trạng thái đơn hàng (CONFIRMED, SHIPPING, DELIVERED, CANCELED) |
-| GET | `/api/admin/products/{productId}/inventory` | ADMIN | Xem lịch sử biến động / xuất nhập tồn kho của 1 sản phẩm cụ thể |
-| POST | `/api/admin/products/{productId}/inventory/adjustments` | ADMIN | Tạo phiếu điều chỉnh số lượng tồn kho ( tăng / giảm số lượng và ghi chú lý do ) |
+*(Pha 2 bổ sung bảng `order_idempotency` ở migration `V3` và bộ 8 chỉ mục truy vấn ở migration `V4`).*
 
-## 7. Cài đặt và chạy
+## 4. Cài đặt và Khởi chạy Nhanh
 
-PowerShell tại thư mục có `pom.xml` và `compose.yaml`.
-Cần Git; JDK 21 nếu chạy Maven; Docker Desktop Linux Engine nếu chạy MySQL.
-Python khi cần chạy các kiểm thử ngoài.
+### Cách 1: Chạy Local Nhanh (H2 In-Memory + Next.js Dev)
 
+Yêu cầu: **JDK 21+** và **Node.js 20/22+**.
+
+**Bước 1 – Khởi động Backend (cổng `18080`):**
 ```powershell
-git clone https://github.com/khoizz247/store_ktpm.git
-cd store_ktpm
-```
-
-### Cách 1 H2 local
-
-```powershell
-.\mvnw.cmd -version
-.\mvnw.cmd clean verify
 .\mvnw.cmd spring-boot:run
 ```
+- Swagger UI: http://localhost:18080/swagger-ui.html
+- Tài khoản ADMIN mẫu trên H2: `admin@example.com` / `Admin@123` (dữ liệu RAM tự xóa khi tắt JVM).
 
-Chờ log `Started`; mở [Swagger H2](http://localhost:18080/swagger-ui.html).
-ADMIN local: `admin@example.com` / `Admin@123`. IntelliJ: chọn SDK/Maven Runner
-JDK 21, Run `SalesServiceApplication`, không bật profile `mysql`.
-H2 RAM mất dữ liệu khi JVM dừng. Linux dùng `bash mvnw`.
+**Bước 2 – Khởi động Frontend (cổng `3000`, mở cửa sổ terminal thứ hai):**
+```powershell
+cd frontend
+if (-not (Test-Path .env.local)) { Copy-Item .env.example .env.local }
+npm install
+npm run dev
+```
+- Giao diện Khách hàng: http://localhost:3000
+- Giao diện Quản trị (đăng nhập bằng tài khoản ADMIN): http://localhost:3000/admin
 
-### Cách 2 Docker MySQL
+### Cách 2: Khởi động Toàn Hệ thống bằng Docker Compose (`mysql` + `api` + `frontend`)
 
-Mở Docker Desktop, chờ Engine running. Tạo `.env` nếu chưa có:
+Yêu cầu: **Docker Desktop** đang chạy.
 
 ```powershell
-docker info --format '{{.ServerVersion}} {{.OSType}}'
 if (-not (Test-Path -LiteralPath .env)) {
     Copy-Item -LiteralPath .env.example -Destination .env
 }
-notepad .env
+```
+Mở `.env` và điền các giá trị riêng tư:
+- `MYSQL_PASSWORD` và `MYSQL_ROOT_PASSWORD`
+- `BOOTSTRAP_ADMIN_EMAIL` và `BOOTSTRAP_ADMIN_PASSWORD` (tối thiểu 12 ký tự, đủ chữ hoa, chữ thường, chữ số và ký tự đặc biệt; chỉ khởi tạo khi bảng `users` còn trống)
+- `JWT_SECRET` (chuỗi Base64 tối thiểu 32 byte ngẫu nhiên, sinh nhanh trên cả Windows PowerShell 5.1 và PowerShell 7):
+```powershell
+$rng = [System.Security.Cryptography.RandomNumberGenerator]::Create(); $b = New-Object byte[] 48; $rng.GetBytes($b); [Convert]::ToBase64String($b)
 ```
 
-Giữ `MYSQL_USER=single_store_team_user`; tự điền `MYSQL_PASSWORD`,
-`MYSQL_ROOT_PASSWORD`, `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_PASSWORD`.
-ADMIN cần mật khẩu ít nhất 12 ký tự, đủ hoa/thường/số/ký tự đặc biệt, tối đa 72 byte UTF-8.
-Tạo `JWT_SECRET` rồi copy kết quả Base64 vào `.env`:
-
+Khởi chạy cả 3 container (`mysql`, `api`, `frontend`):
 ```powershell
-$jwtBytes = New-Object byte[] 48
-$rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
-$rng.GetBytes($jwtBytes)
-[Convert]::ToBase64String($jwtBytes)
-$rng.Dispose()
 docker compose config --quiet
-docker compose up --build -d --wait --wait-timeout 240
+docker compose up --build -d --wait --wait-timeout 300
 docker compose ps
 ```
+- **Frontend (Customer & Admin)**: http://localhost:3000
+- **Backend API & Swagger**: http://localhost:18081/swagger-ui.html
+- **MySQL 8.4**: `127.0.0.1:3309` (schema `single_store_team`)
 
-Mặc định API `18081`, MySQL host `3309`; đổi `API_HOST_PORT`/`MYSQL_HOST_PORT`
-nếu cổng bận rồi thay URL tương ứng. Mở [Swagger Docker](http://localhost:18081/swagger-ui.html).
-ADMIN dùng tài khoản bootstrap, không dùng ADMIN seed H2. Bootstrap chỉ tạo ADMIN
-khi `users` còn trống, nên đặt trước khi đăng ký CUSTOMER. Đổi `.env` không đổi mật khẩu
-đã lưu trong database.
+## 5. Danh mục 28 API Endpoints Chuẩn
 
-Workbench: Standard TCP/IP, host `127.0.0.1`, port `3309`, username/password theo
-`MYSQL_USER`/`MYSQL_PASSWORD`, schema `single_store_team`. Không phải MySQL Windows
-cổng `3306`; mật khẩu database cũng không phải mật khẩu đăng nhập API.
+Đặc tả đầy đủ nằm tại [docs/openapi.json](docs/openapi.json) và bản xem offline [docs/api-preview.html](docs/api-preview.html):
+- **Xác thực & Tài khoản**: `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/users/me`, `POST /api/users/me/password`
+- **Sản phẩm & Tồn kho**: `GET /api/products`, `GET /api/products/search`, `GET /api/products/{id}`, `POST /api/products`, `PUT /api/products/{id}`, `PATCH /api/products/{id}/stock`, `DELETE /api/products/{id}`, `GET /api/admin/products/{productId}/inventory`, `POST /api/admin/products/{productId}/inventory/adjustments`
+- **Giỏ hàng & Đơn hàng**: `GET /api/cart`, `PUT /api/cart/items/{productId}`, `DELETE /api/cart/items/{productId}`, `DELETE /api/cart`, `POST /api/cart/checkout` (hỗ trợ header `Idempotency-Key`), `POST /api/orders` (hỗ trợ header `Idempotency-Key`), `GET /api/orders/me`, `GET /api/orders/me/search`, `GET /api/orders/{id}`, `PATCH /api/orders/{id}/cancel`
+- **Quản trị Đơn hàng & Hệ thống**: `GET /api/admin/orders`, `GET /api/admin/orders/search`, `GET /api/admin/orders/{id}`, `PATCH /api/admin/orders/{id}/status`, `GET /api/health`
 
-## 8. Dùng thử tính năng và xem đặc tả API
-
-- File chuẩn OpenAPI: [docs/openapi.json](docs/openapi.json), có request/response,
-  tham số, validation, JWT, quyền và lỗi cho đủ 28 thao tác API.
-- Preview không gửi request: [docs/api-preview.html](docs/api-preview.html).
-  Mở file HTML rồi chọn `openapi.json.
-  Hoặc mở [Swagger Editor](https://editor.swagger.io/) và import/dán JSON.
-- Swagger của ứng dụng dùng để gọi API thật. JSON sinh từ app đang chạy:
-  [H2](http://localhost:18080/v3/api-docs) / [Docker](http://localhost:18081/v3/api-docs).
-  Đối chiếu lại khi thay API.
-- Trong Swagger: `Try it out → Execute`. Login qua `POST /api/auth/login`, copy
-  riêng `accessToken` vào `Authorize` (không thêm chữ Bearer); thay token khi đổi role.
-
-Luồng demo trên database thử, dùng SKU/email mới và ID thực trả về:
-
-1. ADMIN tạo sản phẩm bằng `POST /api/products` với
-   `{"sku":"DEMO-001","name":"Demo","price":120000,"stockQuantity":10}`.
-2. Public đăng ký `POST /api/auth/register` với
-   `{"fullName":"Khách demo","email":"demo-001@example.test","password":"DemoCustomer@123"}`.
-   Thay token trong Authorize bằng token CUSTOMER; `GET /api/users/me` để xác nhận.
-3. CUSTOMER `POST /api/orders` với body sau; thay `productId=1` bằng ID thực:
-   `{"recipientName":"Khách demo","recipientPhone":"0901234567","shippingAddress":"123 Demo","items":[{"productId":1,"quantity":2}]}`.
-4. Mong đợi `201/PENDING`, tiền `240000`; `GET /api/products/{id}` thấy kho `10 → 8`.
-   `PATCH /api/orders/{id}/cancel` không body trả `200/CANCELLED`, kho về `10`.
-5. Thử giỏ: `PUT /api/cart/items/{productId}` với `{"quantity":2}`, rồi
-   `POST /api/cart/checkout` với ba trường người nhận/điện thoại/địa chỉ như trên,
-   không truyền `items`; có thể gửi header `Idempotency-Key: demo-checkout-001`
-   để nếu gửi lại cùng request sẽ nhận lại cùng đơn. Checkout thành công thì kho giảm
-   và `GET /api/cart` trả giỏ rỗng.
-   Thêm giỏ chưa giữ chỗ tồn kho; checkout không có bước thanh toán online.
-
-Các thao tác sửa/xóa sản phẩm, điều chỉnh kho, đổi mật khẩu, tìm đơn và quản lý
-trạng thái: xem nhóm tương ứng trong OpenAPI/Swagger. ADMIN không dùng API đặt đơn CUSTOMER.
-Có thể chạy [demo đặt đơn](docs/order-demo.http) hoặc [demo giỏ](docs/checkout-demo.http)
-bằng IntelliJ HTTP Client; dùng môi trường `h2` hoặc khai báo môi trường Docker riêng.
-
-## 9. Kiểm thử và xử lý lỗi
+## 6. Chạy Kiểm thử và Thực nghiệm Benchmark
 
 ```powershell
+# 1. Chạy toàn bộ 156 bài test Backend (Unit, Architecture, Persistence, Concurrency, E2E)
 .\mvnw.cmd clean verify
+
+# 2. Kiểm tra build & TypeScript strict cho Frontend (13 routes)
+cd frontend
+npm run build
+cd ..
+
+# 3. Chạy 29 bài kiểm thử hợp đồng OpenAPI, HTTP demo và trình xuất báo cáo tải
 python -m unittest discover -s scripts -p "test_*.py"
 python -m unittest performance.test_report
-python scripts/verify_mysql.py --base-url http://localhost:18081
-```
 
-JUnit mặc định dùng H2; báo cáo ở `target/surefire-reports` và `target/failsafe-reports`.
-Script Python cuối kiểm tra Docker MySQL đang chạy; không thay JUnit.
-Có thể thêm `--exercise-orders`, `--exercise-cart` hoặc `--exercise-cart-concurrently`
-để thử luồng thật: **tạo dữ liệu, trừ kho và giữ đơn/audit**, chỉ dùng DB demo.
-Kaggle CPU: import `performance/kaggle_load_test.ipynb`, bật Internet, nhập SHA đã push,
-chạy đủ cell và tải ZIP kết quả; [hướng dẫn chạy](performance/README.md).
+# 4. Chạy bộ Benchmark thực nghiệm đối chiếu Baseline A / Baseline B / Optimized C (BM01 - BM12)
+python performance/run_phase2_benchmarks.py
+
+# 5. (Khi đang bật Docker MySQL) Kiểm chứng Flyway & tranh chấp giỏ hàng trực tiếp trên MySQL
+python scripts/verify_mysql.py --base-url http://localhost:18081 --exercise-cart-concurrently
+```
