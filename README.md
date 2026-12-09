@@ -3,13 +3,10 @@
 Hệ thống thương mại điện tử một cửa hàng hoàn chỉnh gồm **Backend Modular Monolith (Spring Boot 3.5 / Java 21)** và **Frontend Khách hàng + Quản trị (Next.js 16 / React 19 / TypeScript)**, tập trung vào kiểm soát đồng thời tồn kho, chống đặt đơn trùng lặp (Idempotency), tối ưu truy vấn cơ sở dữ liệu, Cache sản phẩm và khả năng chịu tải cao.
 
 - Đặc tả bài toán gốc: [Đặc tả Google Docs](https://docs.google.com/document/d/1xJSMMyIZH-bQcznc303Pgg2bISfpnnQMS04c3AmLzeQ/edit?tab=t.0#heading=h.bu5gafmtg044)
-- Bộ tài liệu kỹ thuật Pha 2 đầy đủ: [`docs/phase2/`](docs/phase2/)
-  - [Kiểm toán & Tích hợp 3 nhánh](docs/phase2/integration-audit.md)
-  - [Kiến trúc hoàn chỉnh](docs/phase2/architecture.md) & [So sánh kiến trúc trước/sau](docs/phase2/architecture-comparison.md)
-  - [Kiểm soát đồng thời & Khóa dữ liệu](docs/phase2/concurrency-control.md)
-  - [Tối ưu Database & Truy vấn](docs/phase2/database-optimization.md) & [Thiết kế Cache](docs/phase2/cache-design.md)
-  - [Hướng dẫn Benchmark](docs/phase2/benchmark-guide.md) & [Kết quả Benchmark thực tế](docs/phase2/benchmark-results.md)
-  - [Báo cáo Kiểm thử](docs/phase2/test-report.md) & [Nghiệm thu 16 hạng mục](docs/phase2/final-audit.md)
+- Bảng phân công công việc nhóm Pha 2:
+  - [Danh sách 16 hạng mục & phân cụm](docs/cong_viec_can_lam.md)
+  - [Phân công Tuần 1](docs/Cong_viec_tuan_1.md)
+  - [Phân công Tuần 2](docs/Cong_viec_tuan_2.md)
 
 ## 1. Công nghệ Sử dụng
 
@@ -26,7 +23,8 @@ Hệ thống thương mại điện tử một cửa hàng hoàn chỉnh gồm *
 - **Chống bán vượt tồn kho & chống Deadlock**: Khóa bi quan `PESSIMISTIC_WRITE` theo thứ tự `productId` tăng dần kết hợp ràng buộc `CHECK` mức DB.
 - **Chống đặt đơn trùng lặp (`Idempotency-Key`)**: Khóa dòng khách hàng `FOR UPDATE` + bảng `order_idempotency` đối chiếu chữ ký SHA-256 (`OrderRequestFingerprint`), an toàn khi nhấn đúp hoặc mất mạng gửi lại.
 - **Khử N+1 Query & Composite Indexes (`V4`)**: `JdbcOrderReadStore` nạp danh sách đơn hàng phân trang + mặt hàng chỉ với **3 câu SQL cố định** (giảm P95 lịch sử đơn hàng **-76.5%**).
-- **Cache sản phẩm chống Cache Stampede**: `CaffeineProductCache` khóa Single-Flight trên từng khóa, giới hạn bộ nhớ, TTL đơn điệu và vô hiệu hóa hai pha (`immediate + afterCommit`) khi phát sinh thay đổi sản phẩm/tồn kho/đơn hàng.
+- **Cache sản phẩm chống Cache Stampede**: `InMemoryProductCache` khóa Single-Flight trên từng khóa, giới hạn bộ nhớ, TTL đơn điệu và vô hiệu hóa hai pha (`immediate + afterCommit`) khi phát sinh thay đổi sản phẩm/tồn kho/đơn hàng.
+- **Mẫu kiến trúc phân tán & Đám mây**: Nginx **Gatekeeper + API Gateway** (`:8080`, cô lập mạng `db_net` `internal: true`), **Customer BFF & Admin BFF** trên Next.js Server, cụm **MySQL 8.4 Primary–Replica** tách Đọc/Ghi (`ReadWriteRoutingDataSource`) và **Telemetry Sidecar**.
 - **Giao diện hợp nhất**: Đầy đủ luồng mua hàng của khách (`/`, `/products`, `/cart`, `/checkout`, `/orders`) và cổng quản trị (`/admin`, `/admin/products`, `/admin/inventory`, `/admin/orders`) dùng chung `ApiClient` & lưu phiên `localStorage`.
 
 ## 3. Sơ đồ ER
