@@ -7,7 +7,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import vn.edu.sales.application.port.out.*;
 import vn.edu.sales.domain.exception.ResourceNotFoundException;
 import vn.edu.sales.domain.model.*;
-import vn.edu.sales.infrastructure.cache.CaffeineProductCache;
+import vn.edu.sales.infrastructure.cache.InMemoryProductCache;
 
 import java.math.BigDecimal;
 import java.time.Duration;
@@ -24,14 +24,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class ProductCacheTest {
 
     private CountingProductRepository repository;
-    private CaffeineProductCache cache;
+    private InMemoryProductCache cache;
     private ProductService productService;
     private TransactionRunner txRunner;
 
     @BeforeEach
     void setUp() {
         repository = new CountingProductRepository();
-        cache = new CaffeineProductCache(true, 1000, Duration.ofSeconds(60), 100, Duration.ofSeconds(30));
+        cache = new InMemoryProductCache(true, 1000, Duration.ofSeconds(60), 100, Duration.ofSeconds(30));
         txRunner = new SimulatedSpringTxRunner();
         UserRepository adminUsers = new UserRepository() {
             @Override
@@ -132,6 +132,50 @@ class ProductCacheTest {
         assertThatThrownBy(() -> productService.getById(created.id()))
                 .isInstanceOf(ResourceNotFoundException.class);
         assertThat(productService.search("", 0, 20).items()).isEmpty();
+    }
+
+    @Test
+    void rolledBackTransactionDoesNotLeaveUncommittedValueInCache() {
+        Product created = productService.create("admin@example.com", "ROLLBACK-1", "Keyboard", "Mech", new BigDecimal("900000"), 10);
+        assertThat(productService.getById(created.id()).stockQuantity()).isEqualTo(10);
+
+        assertThatThrownBy(() -> txRunner.execute(() -> {
+            cache.evict(created.id());
+            throw new IllegalStateException("Simulated DB rollback");
+        })).isInstanceOf(IllegalStateException.class);
+
+        // Next read reloads committed value (10) cleanly from repository
+        assertThat(productService.getById(created.id()).stockQuantity()).isEqualTo(10);
+    }
+
+    @Test
+    void concurrentReadsAndAdminWritesNeverExposeStaleFinalPrice() throws Exception {
+        Product created = productService.create("admin@example.com", "CONC-RW-1", "Headset", "ANC", new BigDecimal("1000000"), 20);
+        ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor();
+        try {
+            List<Future<?>> readers = new ArrayList<>();
+            for (int i = 0; i < 16; i++) {
+                readers.add(pool.submit(() -> {
+                    for (int k = 0; k < 25; k++) {
+                        Product p = productService.getById(created.id());
+                        assertThat(p.sku()).isEqualTo("CONC-RW-1");
+                    }
+                }));
+            }
+            for (int step = 1; step <= 10; step++) {
+                productService.update("admin@example.com", created.id(), "Headset", "ANC",
+                        new BigDecimal(1_000_000 + step * 50_000), 20 - step);
+            }
+            for (Future<?> f : readers) {
+                f.get(10, TimeUnit.SECONDS);
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+
+        Product finalProduct = productService.getById(created.id());
+        assertThat(finalProduct.price()).isEqualByComparingTo("1500000");
+        assertThat(finalProduct.stockQuantity()).isEqualTo(10);
     }
 
     private static class SimulatedSpringTxRunner implements TransactionRunner {

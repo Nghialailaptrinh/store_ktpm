@@ -27,18 +27,18 @@ import java.util.function.Supplier;
  * per-key single-flight stampede protection, LRU-approximate eviction, and
  * Spring post-commit invalidation.
  */
-public class CaffeineProductCache implements ProductReadCache {
-    private static final Logger log = LoggerFactory.getLogger(CaffeineProductCache.class);
+public class InMemoryProductCache implements ProductReadCache {
+    private static final Logger log = LoggerFactory.getLogger(InMemoryProductCache.class);
 
     private final BoundedTtlSegment<Long, Product> productById;
     private final BoundedTtlSegment<String, ProductPage> productPages;
     private final boolean enabled;
 
-    public CaffeineProductCache() {
+    public InMemoryProductCache() {
         this(true, 5_000, Duration.ofSeconds(60), 500, Duration.ofSeconds(30));
     }
 
-    public CaffeineProductCache(boolean enabled, long maxItems, Duration itemTtl,
+    public InMemoryProductCache(boolean enabled, long maxItems, Duration itemTtl,
                                 long maxPages, Duration pageTtl) {
         this.enabled = enabled;
         this.productById = new BoundedTtlSegment<>((int) Math.max(16, maxItems), itemTtl.toNanos());

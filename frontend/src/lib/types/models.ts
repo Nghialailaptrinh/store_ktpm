@@ -1,7 +1,6 @@
-
 export type Role = 'ADMIN' | 'CUSTOMER';
 
-export type ProductStatus = "ACTIVE" | "INACTIVE";
+export type ProductStatus = 'ACTIVE' | 'INACTIVE';
 
 export interface Product {
   id: number;
@@ -10,7 +9,7 @@ export interface Product {
   description: string;
   price: number;
   stockQuantity: number;
-  status: string;
+  status: ProductStatus;
   version: number;
 }
 
@@ -23,6 +22,7 @@ export interface Paged<T> {
 }
 
 export type PagedProducts = Paged<Product>;
+export type PagedOrders = Paged<Order>;
 
 export interface CartLine {
   productId: number;
@@ -30,7 +30,7 @@ export interface CartLine {
   name: string;
   unitPrice: number;
   stockQuantity: number;
-  productStatus: string;
+  productStatus: ProductStatus;
   quantity: number;
 }
 
@@ -59,17 +59,11 @@ export interface Order {
   items: OrderItem[];
 }
 
-export interface PagedOrders {
-  items: Order[];
-  page: number;
-  size: number;
-  totalElements: number;
-  totalPages: number;
-}
+export type TokenType = 'Bearer';
 
 export interface AuthResult {
   accessToken: string;
-  tokenType: string;
+  tokenType: TokenType | string;
   email: string;
   role: Role;
 }
@@ -81,22 +75,25 @@ export interface CurrentUser {
   roles: string[];
 }
 
-/** Dữ liệu gửi khi đặt hàng trực tiếp (POST /api/orders). */
-export interface CheckoutPayload {
-  recipientName: string;
-  recipientPhone: string;
-  shippingAddress: string;
-  items: { productId: number; quantity: number }[];
-}
-
 /** Dữ liệu gửi khi thanh toán từ giỏ hàng (POST /api/cart/checkout). */
 export interface CartCheckoutPayload {
   recipientName: string;
   recipientPhone: string;
   shippingAddress: string;
 }
-export type InventoryMovementType = "OPENING_BALANCE" | "PURCHASE" |
-    "SALE" | "SALE_REVERSAL" | "ADJUSTMENT_IN" | "ADJUSTMENT_OUT";
+
+/** Dữ liệu gửi khi đặt hàng trực tiếp (POST /api/orders). */
+export interface CheckoutPayload extends CartCheckoutPayload {
+  items: { productId: number; quantity: number }[];
+}
+
+export type InventoryMovementType =
+  | 'OPENING_BALANCE'
+  | 'PURCHASE'
+  | 'SALE'
+  | 'SALE_REVERSAL'
+  | 'ADJUSTMENT_IN'
+  | 'ADJUSTMENT_OUT';
 
 export interface InventoryMovement {
   id: number;
@@ -112,8 +109,9 @@ export interface InventoryMovement {
   createdAt: string;
 }
 
-export interface CartCheckoutPayload {
-  recipientName: string;
-  recipientPhone: string;
-  shippingAddress: string;
+export interface AdminDashboardSummary {
+  totalActiveProducts: number;
+  totalOrders: number;
+  pendingOrders: number;
+  completedRevenue: number;
 }

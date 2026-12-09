@@ -68,7 +68,8 @@ app:
       max-pages: ${PRODUCT_CACHE_MAX_PAGES:500}
       page-ttl-seconds: ${PRODUCT_CACHE_PAGE_TTL_SECONDS:30}
   security:
-    auth-rate-limit-per-minute: ${AUTH_RATE_LIMIT_PER_MINUTE:300}
+    rate-limit:
+      max-requests-per-minute: ${AUTH_RATE_LIMIT_PER_MINUTE:300}
 
 springdoc:
   swagger-ui:

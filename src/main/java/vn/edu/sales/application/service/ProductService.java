@@ -23,18 +23,24 @@ public class ProductService {
 
     public ProductService(ProductRepository productRepository, InventoryStore inventory,
                           TransactionRunner transactions, UserRepository users) {
-        this(productRepository, inventory, transactions, users, null);
+        this(productRepository, inventory, transactions, users, null, new ProductQueryService(productRepository, null));
     }
 
     public ProductService(ProductRepository productRepository, InventoryStore inventory,
                           TransactionRunner transactions, UserRepository users,
                           ProductReadCache cache) {
+        this(productRepository, inventory, transactions, users, cache, new ProductQueryService(productRepository, cache));
+    }
+
+    public ProductService(ProductRepository productRepository, InventoryStore inventory,
+                          TransactionRunner transactions, UserRepository users,
+                          ProductReadCache cache, ProductQueryService queryService) {
         this.productRepository = productRepository;
         this.inventory = inventory;
         this.transactions = transactions;
         this.users = users;
         this.cache = cache;
-        this.queryService = new ProductQueryService(productRepository, cache);
+        this.queryService = queryService;
     }
 
     public List<Product> getAllActive() {
