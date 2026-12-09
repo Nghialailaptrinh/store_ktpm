@@ -75,15 +75,20 @@ Mở `.env` và điền các giá trị riêng tư:
 $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create(); $b = New-Object byte[] 48; $rng.GetBytes($b); [Convert]::ToBase64String($b)
 ```
 
-Khởi chạy cả 3 container (`mysql`, `api`, `frontend`):
+Khởi chạy cụm chuẩn (`mysql` + `api` + `frontend` + `gatekeeper`):
 ```powershell
 docker compose config --quiet
 docker compose up --build -d --wait --wait-timeout 300
 docker compose ps
 ```
-- **Frontend (Customer & Admin)**: http://localhost:3000
+Hoặc khởi chạy **đầy đủ chế độ Database Cluster Primary–Replica + Telemetry Sidecar**:
+```powershell
+docker compose --profile cluster up --build -d --wait --wait-timeout 300
+```
+- **Cổng thống nhất qua Nginx Gatekeeper & API Gateway**: http://localhost:8080 (chặn `/h2-console`, định tuyến cả UI, `/bff/*` và `/api/*` trên cùng một origin)
+- **Frontend & BFF trực tiếp (Customer & Admin)**: http://localhost:3000
 - **Backend API & Swagger**: http://localhost:18081/swagger-ui.html
-- **MySQL 8.4**: `127.0.0.1:3309` (schema `single_store_team`)
+- **MySQL 8.4 Primary**: `127.0.0.1:3309` (schema `single_store_team`, kèm `mysql-replica` ở mạng nội bộ `db_net` khi bật `--profile cluster`)
 
 ## 5. Danh mục 28 API Endpoints Chuẩn
 

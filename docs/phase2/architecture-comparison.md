@@ -2,53 +2,21 @@
 
 ## 1. Bảng Đối chiếu Kiến trúc Tổng thể
 
-| Thành phần | Trước Pha 2 (Baseline A – `c9cc47a`) | Sau tích hợp thành viên (Baseline B – `a56f42a`) | Sau tối ưu Pha 2 (Optimized C – `f60a7bb`) |
+| Thành phần | Trước Pha 2 (Baseline A – `c9cc47a`) | Sau tích hợp cơ sở (Baseline B – `01c069b`) | Kiến trúc Hoàn thiện Pha 2 (Hardened + Cloud Patterns) |
 |---|---|---|---|
-| **Giao diện người dùng** | Chỉ có REST API & Swagger preview tĩnh. | Đầy đủ Next.js 16 cho Khách hàng (`(shop)`) và Quản trị (`admin`), dùng chung `ApiClient` & `AuthContext`. | Giữ nguyên giao diện thống nhất, bổ sung đóng gói `standalone` Docker & healthcheck tự động. |
-| **Xử lý đặt hàng trùng lặp** | Không có Idempotency; gửi lặp 5 lần tạo ra **5 đơn hàng trùng** (BM09: 40 đơn thừa/50 request). | Có `OrderCommandService` + `CustomerCommandLock` + bảng `order_idempotency` (`V3`), khử 100% đơn trùng. | Giữ nguyên cơ chế khóa + `FOR UPDATE` trên `order_idempotency` đảm bảo an toàn trong `REPEATABLE READ`. |
-| **Đọc danh sách & chi tiết sản phẩm** | Mọi request truy vấn trực tiếp DB; `searchByStatus` luôn ghép biểu thức `OR LOWER(...) LIKE ...` kể cả khi không có từ khóa. | Chưa có cache; khi tải cao (200 users) tranh chấp kết nối với luồng đặt hàng. | Tách truy vấn chuẩn theo chỉ mục `idx_products_status_id` + tầng **Cache-Aside (`CaffeineProductCache`)** có khóa Single-Flight chống Cache Stampede & vô hiệu hóa sau commit. |
-| **Đọc danh sách / lịch sử đơn hàng** | **N+1 Query**: 1 câu đếm + 1 câu lấy ID (với `(? IS NULL OR ...)` phá index) + **N câu JPA `findById`** (22+ câu SQL cho trang 20 đơn). | Vẫn còn N+1 Query trong `OrderService.search()` (P95 ở BM05 = `102.66 ms`). | **`JdbcOrderReadStore` + `OrderQueryService`**: SQL động SARGable + nạp lô `orders` & `order_items` bằng `WHERE order_id IN (...)` — cố định **3 câu SQL/trang** (P95 giảm còn **`24.09 ms`**, `-76.5%`). |
-| **Quản lý kết nối, luồng & timeout** | Cấu hình mặc định Spring Boot (Hikari pool 10, không đặt lock/tx timeout tường minh). | Mặc định Spring Boot (tụt thông lượng ở 200 user từ `1.635` xuống `908 RPS`). | Cấu hình rõ HikariCP (`max=20`, `connTimeout=5s`, MySQL prepStmt cache & batch rewrite), Tomcat (`maxThreads=200`), `txTimeout=10s`, `lockTimeout=5s` (đạt **`2.256,27 RPS`** ở 200 user, `+148.5%`). |
-| **Bảo mật & Quan sát thực thi** | JWT + RBAC cơ bản; chưa có rate-limit chống brute-force `/api/auth/**`; không đo được số câu SQL và tỷ lệ trúng cache. | Đã cấu hình CORS đa cổng và sửa phân quyền giao diện. | Bổ sung `IpWindowRateLimiter` (`429 RATE_LIMITED`), security headers (`nosniff`, `Referrer-Policy`) và `DataSourceTelemetryRecorder` xuất chỉ số SQL/Pool/Cache qua header `/api/health`. |
+| **Tầng Biên & Định tuyến** | Gọi thẳng cổng Backend; không có lớp chắn biên. | Trình duyệt gọi chéo cổng `:3000` → `:18081` qua CORS. | **Gatekeeper + API Gateway (Nginx `:8080`)**: một điểm vào duy nhất, mạng `db_net` cô lập `internal: true`, lọc URI nhạy cảm (`/h2-console`, `/actuator`), giới hạn body `64 KB` và rate-limit biên. |
+| **Giao diện & BFF** | Chỉ có REST API & tài liệu tĩnh. | Next.js 16 cho Customer & Admin; Dashboard gọi lặp `O(N/100)` trang đơn hàng về cộng tiền bằng JS. | **Customer BFF** (`/bff/customer/storefront`) & **Admin BFF** (`/bff/admin/overview`) kết hợp SQL Aggregate `O(1)` tại DB (`GET /api/admin/dashboard/summary`). |
+| **Đồng thời Giỏ hàng & Đặt đơn** | Không có Idempotency; gửi lặp tạo đơn trùng. | `OrderCommandService` khóa khách hàng khi có `Idempotency-Key`, nhưng `CartService` (`put`/`remove`/`clear`) chưa đồng bộ khóa và `addItemToCart` dùng `GET → PUT` dễ mất cập nhật. | Đồng bộ `CustomerCommandLock` cho **mọi** thao tác ghi giỏ & checkout, atomic upsert `ON DUPLICATE KEY UPDATE`, cộng dồn nguyên tử `POST /api/cart/items/{id}/increment`, tách khóa `cart_items` khỏi `JOIN products`. |
+| **Cơ sở dữ liệu & Cụm Đọc/Ghi** | 1 DB đơn; danh sách đơn bị **N+1 Query** (22+ câu SQL/trang). | 1 DB đơn; vẫn còn N+1 ở đơn hàng và tranh chấp pool giữa luồng đọc và luồng đặt hàng. | Khử N+1 xuống **3 câu SQL/trang** (`JdbcOrderReadStore` + Index `V4`) + **MySQL 8.4 Primary–Replica Cluster** (`LazyConnectionDataSourceProxy` + `ReadWriteRoutingDataSource` tách `@Transactional(readOnly=true)` sang Replica). |
+| **Hệ thống Cache** | Không có cache. | Không có cache. | **`InMemoryProductCache`** (Cache-Aside, giới hạn kích thước, TTL đơn điệu, khóa Single-Flight chống Cache Stampede, xóa cache 2 pha `immediate + afterCommit`). |
+| **Quan sát & Bảo mật** | JWT + RBAC cơ bản, không có telemetry hay rate-limit. | Thêm `IpWindowRateLimiter` nhưng lệch tên property YAML và chưa dọn bộ nhớ IP cũ. | Thống nhất cấu hình Rate Limit + tự động dọn IP hết hạn; bổ sung **Telemetry Sidecar** (`network_mode: service:api`) thu thập chỉ số SQL/Cache/HikariCP độc lập. |
 
-## 2. Sơ đồ Luồng Truy vấn Đơn hàng & Sản phẩm: Trước vs Sau
+## 2. Đánh giá Lựa chọn Mẫu Đám mây (Vì sao Chọn 4 Mẫu và Từ chối Ambassador)
 
-```mermaid
-sequenceDiagram
-    participant C as Client
-    participant API as Controller / Service
-    participant Cache as ProductReadCache
-    participant DB as MySQL / H2
-
-    Note over C,DB: TRƯỚC TỐI ƯU (Baseline A/B): Đọc lịch sử 20 đơn hàng = 22+ câu SQL (N+1)
-    C->>API: GET /api/orders/me?page=0&size=20
-    API->>DB: SELECT user (1) + COUNT orders (2) + SELECT 20 order IDs (3)
-    loop 20 lần (N+1)
-        API->>DB: SELECT orders LEFT JOIN order_items WHERE o.id = ?
-    end
-    API-->>C: 200 OK (P95 ~ 102 - 175 ms)
-
-    Note over C,DB: SAU TỐI ƯU (Optimized C): Batch Read + Product Cache-Aside
-    C->>API: GET /api/orders/me?page=0&size=20
-    API->>DB: SELECT user (1) + COUNT orders [idx] (2) + SELECT 20 orders [idx] (3) + SELECT order_items IN (...) (4)
-    API-->>C: 200 OK (P95 = 24.09 ms, giảm 76.5%)
-
-    C->>API: GET /api/products/{id}
-    API->>Cache: getOrLoad(id) [Single-Flight]
-    alt Cache Hit (99.8% - 100%)
-        Cache-->>API: Product (0 SQL query)
-    else Cache Miss
-        Cache->>DB: SELECT product WHERE id = ? (1 SQL query duy nhất)
-        Cache-->>API: Product
-    end
-    API-->>C: 200 OK (RPS = 2,926.38, P95 = 23.4 - 30.6 ms)
-```
-
-## 3. Lý do Lựa chọn các Quyết định Kiến trúc Trọng tâm
-
-1. **Giữ kiến trúc Modular Monolith thay vì tách Microservices**:
-   - Phạm vi dự án là một cửa hàng duy nhất cần đảm bảo tính nguyên tử tuyệt đối (ACID) giữa **Đơn hàng – Tồn kho – Lịch sử kho – Xóa giỏ hàng – Idempotency**. Trong Modular Monolith, một giao dịch cơ sở dữ liệu cục bộ (`SpringTransactionRunner`) giải quyết triệt để bài toán nhất quán mà không phát sinh độ trễ mạng nội bộ hay phức tạp của Saga / 2PC.
-2. **Kết hợp CQRS nhẹ ở tầng Persistence (JPA cho Command, Spring JDBC cho Read/Batch)**:
-   - Ghi đơn hàng/sản phẩm tận dụng JPA Entity & `@Lock(PESSIMISTIC_WRITE)` để kiểm soát vòng đời thực thể rõ ràng; trong khi đọc danh sách phân trang lớn (`JdbcOrderReadStore`) dùng Spring JDBC chiếu thẳng sang Domain `record` giúp loại bỏ hoàn toàn overhead quản lý trạng thái Persistence Context của Hibernate và khử triệt để N+1.
-3. **Chọn In-Memory Bounded Cache thay vì bổ sung Redis container**:
-   - Backend chạy mô hình một instance phục vụ một cửa hàng; cache nội bộ trong JVM có độ trễ nano-giây (~0 mạng nội bộ), không thêm điểm lỗi hạ tầng (SPOF), hỗ trợ khóa Single-Flight chống Cache Stampede trực tiếp qua `ConcurrentHashMap.compute`, và đồng bộ tức thời với vòng đời giao dịch Spring (`afterCommit`).
+| Mẫu kiến trúc | Quyết định | Lý do Kỹ thuật & Thực nghiệm |
+|---|:---:|---|
+| **Gatekeeper + API Gateway** | **Áp dụng** | Giảm tải xác thực/lọc request độc hại ngay ở tầng C (Nginx) trước khi chạm tới JVM Tomcat threads; giấu hoàn toàn mạng cơ sở dữ liệu (`internal: true`) và thống nhất origin cho trình duyệt. |
+| **Database Cluster (Primary–Replica)** | **Áp dụng** | Tải thương mại điện tử thiên về đọc (`85%+` ở `BM10`). Đẩy truy vấn danh mục, tìm kiếm và lịch sử đơn sang Replica giúp giải phóng kết nối và lock cho giao dịch đặt hàng trên Primary. Toàn bộ luồng `CartService`, `FOR UPDATE` và `IdempotencyStore` giữ chặt trên Primary nên **không bao giờ bị oversell do Replication Lag** (đã kiểm chứng bằng `ReadWriteRoutingDataSourceIT`). |
+| **Backend for Frontend (BFF)** | **Áp dụng** | Màn hình Admin cần tổng hợp `summary + recentOrders + lowStockAlerts`, trong khi trang chủ Khách hàng cần `featuredProducts + cartSummary`. Đặt 2 BFF ngay trên Next.js Server tận dụng hạ tầng sẵn có mà không sinh thêm container trung gian dư thừa. |
+| **Observability Sidecar** | **Áp dụng (profile `cluster`)** | Tách tiến trình thu thập/ghi log telemetry khỏi JVM chính nhưng vẫn đọc qua loopback `127.0.0.1` với độ trễ bằng 0 nhờ dùng chung network namespace. |
+| **Ambassador (Outbound Proxy)** | **Không áp dụng** | Ambassador chỉ phát huy giá trị khi ứng dụng gọi ra nhiều dịch vụ bên ngoài không tin cậy (cổng thanh toán VNPay/Stripe, SMS gateway, external microservices) cần bọc retry/circuit-breaker/mTLS độc lập ngôn ngữ. Hiện `store_ktpm` là Modular Monolith tự chủ chưa gọi API bên thứ 3; chèn Ambassador vào giữa `api` và `mysql` chỉ làm tăng thêm 1 chặng proxy TCP kéo dài thời gian giữ khóa `FOR UPDATE`. |

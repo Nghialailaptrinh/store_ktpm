@@ -45,3 +45,6 @@ spring:
 app:
   seed:
     enabled: false
+  datasource:
+    replica:
+      url: ${REPLICA_DB_URL:}

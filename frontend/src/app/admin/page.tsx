@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import adminApi from "@/features/admin/api/adminApi";
-import type { OrderResponse } from "@/lib/types/api";
+import { getStoredToken } from "@/lib/http/client";
+import type { OrderResponse, ProductResponse } from "@/lib/types/api";
+import type { AdminOverviewBffResponse } from "@/app/bff/admin/overview/route";
 
 interface DashboardStatistics {
     totalActiveProducts: number;
@@ -28,6 +29,7 @@ function formatCurrency(amount: number): string {
 
 export default function AdminDashboard() {
     const [orders, setOrders] = useState<OrderResponse[]>([]);
+    const [lowStockProducts, setLowStockProducts] = useState<ProductResponse[]>([]);
     const [statistics, setStatistics] =
         useState<DashboardStatistics>(initialStatistics);
     const [isLoading, setIsLoading] = useState(true);
@@ -41,25 +43,29 @@ export default function AdminDashboard() {
                 setIsLoading(true);
                 setError(null);
 
-                const [summary, recentOrdersResponse] = await Promise.all([
-                    adminApi.getDashboardSummary(),
-                    adminApi.getOrders({
-                        page: 0,
-                        size: 5,
-                    }),
-                ]);
+                const token = getStoredToken();
+                const res = await fetch("/bff/admin/overview", {
+                    headers: token ? { Authorization: `Bearer ${token}` } : {},
+                    cache: "no-store",
+                });
+                const body = await res.json();
+                if (!res.ok) {
+                    throw new Error(body?.message || "Không thể tải dữ liệu Admin BFF");
+                }
+                const overview = body as AdminOverviewBffResponse;
 
                 if (!isMounted) {
                     return;
                 }
 
-                setOrders(recentOrdersResponse.items);
+                setOrders(overview.recentOrders);
+                setLowStockProducts(overview.lowStockProducts);
 
                 setStatistics({
-                    totalActiveProducts: summary.totalActiveProducts,
-                    totalOrders: summary.totalOrders,
-                    revenue: summary.completedRevenue,
-                    pendingOrders: summary.pendingOrders,
+                    totalActiveProducts: overview.summary.totalActiveProducts,
+                    totalOrders: overview.summary.totalOrders,
+                    revenue: overview.summary.completedRevenue,
+                    pendingOrders: overview.summary.pendingOrders,
                 });
             } catch (err) {
                 if (!isMounted) {
@@ -207,11 +213,43 @@ export default function AdminDashboard() {
         );
     }
 
+    function renderLowStockAlerts() {
+        if (isLoading || error || lowStockProducts.length === 0) {
+            return null;
+        }
+        return (
+            <section className="dashboardSection">
+                <h2 className="sectionTitle">Cảnh báo sắp hết hàng (≤ 5)</h2>
+                <div className="recentOrdersTable">
+                    <table>
+                        <thead>
+                        <tr>
+                            <th>SKU</th>
+                            <th>Tên sản phẩm</th>
+                            <th>Tồn kho còn lại</th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        {lowStockProducts.map((p) => (
+                            <tr key={p.id}>
+                                <td>{p.sku}</td>
+                                <td>{p.name}</td>
+                                <td>{p.stockQuantity}</td>
+                            </tr>
+                        ))}
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        );
+    }
+
     return (
         <main className="adminDashboard">
             <h1 className="dashboardTitle">Admin Dashboard</h1>
 
             {renderStatistics()}
+            {renderLowStockAlerts()}
             {renderRecentOrders()}
         </main>
     );

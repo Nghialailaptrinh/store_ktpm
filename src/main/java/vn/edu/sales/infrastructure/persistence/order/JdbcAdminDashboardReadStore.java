@@ -2,6 +2,7 @@ package vn.edu.sales.infrastructure.persistence.order;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 import vn.edu.sales.application.port.out.AdminDashboardReadStore;
 
 import java.math.BigDecimal;
@@ -24,6 +25,7 @@ public class JdbcAdminDashboardReadStore implements AdminDashboardReadStore {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public Summary loadSummary() {
         return jdbc.queryForObject(SUMMARY_SQL, (rs, rowNum) -> {
             BigDecimal revenue = rs.getBigDecimal("completed_revenue");

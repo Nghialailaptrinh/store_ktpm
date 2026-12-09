@@ -4,28 +4,45 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/features/auth/context/auth';
-import { listProducts } from '@/features/catalog/api/catalogApi';
 import { addItemToCart } from '@/features/cart/api/cartApi';
 import ProductGrid from '@/features/catalog/components/ProductGrid';
+import { formatVND } from '@/lib/format';
+import { getStoredToken } from '@/lib/http/client';
 import type { Product } from '@/lib/types/models';
+import type { CustomerStorefrontBffResponse } from '@/app/bff/customer/storefront/route';
 
 export default function HomePage() {
   const [featured, setFeatured] = useState<Product[]>([]);
+  const [cartSummary, setCartSummary] = useState<CustomerStorefrontBffResponse['cartSummary']>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const { isAuthenticated } = useAuth();
   const router = useRouter();
 
+  const loadStorefront = useCallback(async () => {
+    const token = getStoredToken();
+    const res = await fetch('/bff/customer/storefront', {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      cache: 'no-store',
+    });
+    const body = await res.json();
+    if (!res.ok) {
+      throw new Error(body?.message || 'Không tải được dữ liệu cửa hàng.');
+    }
+    const data = body as CustomerStorefrontBffResponse;
+    setFeatured(data.featuredProducts);
+    setCartSummary(data.cartSummary);
+  }, []);
+
   useEffect(() => {
-    listProducts(0, 8)
-      .then((page) => setFeatured(page.items))
+    loadStorefront()
       .catch((e: Error) => {
         setFeatured([]);
         setError(e.message || 'Không tải được danh sách sản phẩm.');
       })
       .finally(() => setLoading(false));
-  }, []);
+  }, [isAuthenticated, loadStorefront]);
 
   const handleAddToCart = useCallback(
     async (productId: number) => {
@@ -37,12 +54,13 @@ export default function HomePage() {
       setNotice('');
       try {
         await addItemToCart(productId, 1);
+        await loadStorefront();
         setNotice('Đã thêm sản phẩm vào giỏ hàng.');
       } catch (e) {
         setError(e instanceof Error ? e.message : 'Không thể thêm vào giỏ hàng.');
       }
     },
-    [isAuthenticated, router],
+    [isAuthenticated, loadStorefront, router],
   );
 
   function renderBanners() {
@@ -50,6 +68,12 @@ export default function HomePage() {
       <div className="hero">
         <h1>Chào mừng đến Single Store</h1>
         <p>Sản phẩm chất lượng, giao nhanh tận nơi.</p>
+        {cartSummary && cartSummary.totalQuantity > 0 ? (
+          <p className="muted">
+            Giỏ hàng hiện có <strong>{cartSummary.totalQuantity}</strong> sản phẩm ({formatVND(cartSummary.estimatedSubtotal)}) —{' '}
+            <Link href="/cart">Xem giỏ hàng</Link>
+          </p>
+        ) : null}
         <Link className="btn btn-primary" href="/products">
           Xem sản phẩm
         </Link>

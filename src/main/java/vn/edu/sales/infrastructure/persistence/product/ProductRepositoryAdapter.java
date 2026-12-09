@@ -2,6 +2,7 @@ package vn.edu.sales.infrastructure.persistence.product;
 
 import org.springframework.stereotype.Repository;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.transaction.annotation.Transactional;
 import vn.edu.sales.application.port.out.ProductPage;
 import vn.edu.sales.application.port.out.ProductRepository;
 import vn.edu.sales.domain.model.Product;
@@ -28,6 +29,7 @@ public class ProductRepositoryAdapter implements ProductRepository {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<Product> findAllActive() {
         return repository.findAllByStatusOrderByIdDesc(ProductStatus.ACTIVE).stream()
                 .map(this::toDomain)
@@ -35,6 +37,7 @@ public class ProductRepositoryAdapter implements ProductRepository {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public ProductPage searchActive(String query, int page, int size) {
         String normalized = query == null ? "" : query.trim();
         var pageable = PageRequest.of(page, size);
@@ -46,6 +49,7 @@ public class ProductRepositoryAdapter implements ProductRepository {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public Optional<Product> findById(Long id) {
         return repository.findById(id).map(this::toDomain);
     }
