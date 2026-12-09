@@ -47,7 +47,15 @@ jobs:
 
       - name: Install frontend dependencies
         working-directory: frontend
-        run: npm install
+        run: npm ci
+
+      - name: Run frontend checkout regression tests
+        working-directory: frontend
+        run: node --test tests/checkoutKey.test.mjs
+
+      - name: Lint frontend
+        working-directory: frontend
+        run: npm run lint
 
       - name: Build frontend
         working-directory: frontend

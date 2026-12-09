@@ -12,19 +12,24 @@ import { formatVND } from '@/lib/format';
 import { ApiRequestError } from '@/lib/http/client';
 import type { CartLine } from '@/lib/types/models';
 
-function createIdempotencyKey(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID();
-  }
-  return `checkout-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
-}
+import {
+  createCheckoutKey,
+  isAmbiguousNetworkError,
+  resolveAttemptKey,
+  serializeCheckoutPayload,
+  type CheckoutAttemptState,
+} from '@/lib/checkoutKey';
 
 function CheckoutInner() {
   const [items, setItems] = useState<CartLine[]>([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-  const idempotencyKeyRef = useRef<string>(createIdempotencyKey());
+  const submittingRef = useRef(false);
+  const attemptRef = useRef<CheckoutAttemptState>({
+    key: createCheckoutKey(),
+    payloadSignature: null,
+  });
   const router = useRouter();
 
   useEffect(() => {
@@ -46,32 +51,50 @@ function CheckoutInner() {
 
   const handleSubmitOrder = useCallback(
     async (data: CheckoutFormValue) => {
-      if (submitting) return;
+      if (submittingRef.current || submitting) return;
       if (items.length === 0) {
         setError('Giỏ hàng trống.');
         return;
       }
+      submittingRef.current = true;
       setSubmitting(true);
       setError('');
+
+      const normalized = {
+        recipientName: data.recipientName.trim(),
+        recipientPhone: data.recipientPhone.trim(),
+        shippingAddress: data.shippingAddress.trim(),
+      };
+      const signature = serializeCheckoutPayload(normalized);
+      attemptRef.current = resolveAttemptKey(attemptRef.current, signature);
+
       try {
-        const order = await checkoutCart(
-          {
-            recipientName: data.recipientName.trim(),
-            recipientPhone: data.recipientPhone.trim(),
-            shippingAddress: data.shippingAddress.trim(),
-          },
-          idempotencyKeyRef.current,
-        );
+        const order = await checkoutCart(normalized, attemptRef.current.key);
+        attemptRef.current = { key: createCheckoutKey(), payloadSignature: null };
         router.push(`/orders/${order.id}`);
       } catch (e) {
-        if (e instanceof ApiRequestError && e.status === 409) {
-          setError(
-            e.message ||
-              'Sản phẩm trong giỏ không đủ tồn kho hoặc yêu cầu bị xung đột. Vui lòng kiểm tra lại giỏ hàng.',
-          );
+        if (e instanceof ApiRequestError) {
+          if (isAmbiguousNetworkError(e, e.status)) {
+            setError(
+              'Kết nối bị gián đoạn hoặc quá thời gian chờ. Hệ thống chưa rõ đơn đã được tạo hay chưa — hãy bấm Đặt hàng lại (tự dùng lại cùng khóa chống trùng đơn) hoặc kiểm tra Lịch sử đơn hàng.',
+            );
+          } else if (e.status === 409) {
+            if (e.code === 'IDEMPOTENCY_CONFLICT') {
+              attemptRef.current = { key: createCheckoutKey(), payloadSignature: null };
+            }
+            setError(
+              e.message ||
+                'Sản phẩm trong giỏ không đủ tồn kho hoặc yêu cầu bị xung đột. Vui lòng kiểm tra lại giỏ hàng.',
+            );
+          } else {
+            setError(e.message || 'Không thể đặt hàng.');
+          }
         } else {
-          setError(e instanceof Error ? e.message : 'Không thể đặt hàng.');
+          setError(
+            'Không nhận được phản hồi từ máy chủ (lỗi mạng hoặc timeout). Hãy bấm Đặt hàng lại (cùng khóa chống trùng đơn) hoặc kiểm tra Lịch sử đơn hàng.',
+          );
         }
+        submittingRef.current = false;
         setSubmitting(false);
       }
     },

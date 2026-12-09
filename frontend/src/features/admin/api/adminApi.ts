@@ -1,12 +1,12 @@
 import {
     AdjustmentRequest,
-    CreateProductRequest, OrderResponse,
+    CreateProductRequest,
     PagedOrders, PagedProducts, ProductResponse,
     UpdateProductRequest,
     UpdateStockRequest
 } from "@/lib/types/api";
 import http from "@/lib/http/client";
-import {InventoryMovement, Order, OrderStatus, Paged, Product} from "@/lib/types/models";
+import {InventoryMovement, Order, OrderStatus, Paged} from "@/lib/types/models";
 
 class AdminApi {
     getDashboardSummary(): Promise<{
