@@ -37,10 +37,16 @@ REPO = Path(__file__).resolve().parent.parent
 PORT = 18095
 BASE_URL = f"http://127.0.0.1:{PORT}"
 
+def resolve_short_sha(ref: str) -> str:
+    return subprocess.check_output(
+        ["git", "rev-parse", "--short", ref], cwd=REPO, text=True
+    ).strip()
+
+
 VERSIONS = [
     ("baseline_a", "c9cc47a", "Baseline A – main trước tích hợp Pha 2", False),
     ("baseline_b", "01c069b", "Baseline B – sau tích hợp 3 thành viên Tuần 1, trước tối ưu", True),
-    ("optimized_c", "HEAD", "Optimized C – bản tổng hợp hoàn chỉnh Pha 2 (DB, Index, Cache, Pool & Security)", True),
+    ("optimized_c", resolve_short_sha("HEAD"), "Optimized C – bản tổng hợp hoàn chỉnh Pha 2 (DB, Index, Cache, Pool & Security)", True),
 ]
 
 SCENARIO_META = [

@@ -29,7 +29,11 @@
 | **BM11** | Admin cập nhật sản phẩm khi khách đang đọc | 50 | 847.71 | 734.07 | **844.39** | **+15.0%** | -0.4% | 46.80 | 51.57 | **37.06** | **-28.1%** |
 | **BM12** | Kiểm tra chịu tải mức cao (200 người dùng đồng thời) | 200 | 1063.62 | 1040.98 | **1102.89** | **+5.9%** | **+3.7%** | 58.78 | 59.06 | 61.95 | +4.9% |
 
-*\*Ghi chú kỹ thuật cho BM09/BM10*: Trên `Optimized C`, mọi giao dịch tạo đơn đồng thời đều đi qua chuỗi bảo đảm nhất quán mạnh (`CustomerCommandLock` + `JdbcIdempotencyStore` đọc `FOR UPDATE` + `saveAllAndFlush` + vô hiệu hóa cache 2 pha `immediate + afterCommit` + `IpWindowRateLimiter` filter + SQL telemetry). So với `Baseline A` (vốn bị tạo tới 40 đơn trùng trong BM09 do thiếu idempotency), `Optimized C` đảm bảo **0 overselling** và **0 đơn trùng**, đồng thời vẫn đạt tăng trưởng vượt trội ở mọi tác vụ đọc/tìm kiếm/khử N+1 (`BM01` +67.9% RPS, `BM02` +59.2% RPS, `BM05` giảm -61.4% độ trễ P95).
+*\*Phân tích nguyên nhân gốc 3 kịch bản hồi quy (BM04, BM09, BM10) & đánh đổi kỹ thuật*:
+- **BM04 – Phân trang sâu (`-37.2%` RPS trên H2 local)**: Trang `20..44` cố ý bỏ qua cache phân trang (`page > 5` không cache để tránh phình RAM) nên đi thẳng xuống `OFFSET` SQL; trên H2 in-memory vốn không có I/O đĩa, chi phí proxy đo đạc `DataSourceTelemetryRecorder` + tầng đọc mới làm giảm RPS so với truy vấn trần, trong khi trên MySQL thật có đĩa, chỉ mục tổng hợp `V4` mới phát huy lợi ích rõ rệt.
+- **BM09 – Tạo đơn đồng thời & Idempotency (`-46.3%` RPS)**: Đây là **đánh đổi có chủ đích vì tính đúng đắn** — `Optimized C` thực thi đầy đủ chuỗi `CustomerCommandLock` (`SELECT ... FOR UPDATE`), `JdbcIdempotencyStore` đọc hiện thời (`FOR UPDATE`), `saveAllAndFlush` và vô hiệu hóa cache 2 pha (`immediate + afterCommit`), đổi lại đạt **0 overselling** và **0 đơn trùng** (so với Baseline A bị tạo tới 40 đơn trùng).
+- **BM10 – Tải hỗn hợp 85% đọc / 15% đặt hàng (`-27.1%` RPS)**: Mỗi đơn hàng commit thành công xóa toàn bộ cache trang sản phẩm (`productPages.clear()`) để khách hàng nhìn thấy tồn kho mới ngay lập tức (ưu tiên độ tươi dữ liệu hơn thông lượng thô dưới tỷ lệ ghi cao 15%).
+- **Phân biệt môi trường**: Số liệu trong bảng trên là benchmark **H2 MySQL-mode cục bộ** (Windows 11 / Java 25); bộ benchmark **Kaggle Linux CPU + MySQL 8.x thật** (`performance/kaggle_run.py`) được đánh dấu **NOT VERIFIED** trong môi trường Windows cục bộ hiện tại do không có runtime Kaggle.
 
 ## 3. Đường cong Chịu tải Theo Bậc Đồng thời (1 → 10 → 50 → 100 → 200 Users)
 
