@@ -563,9 +563,12 @@ def verify_contention_and_db_invariants(
     _, _, _, hot_movements = http_req(base_url, f"/api/admin/products/{hot_product_id}/inventory", headers=admin_hdr)
     _, _, _, idem_movements = http_req(base_url, f"/api/admin/products/{idem_product_id}/inventory", headers=admin_hdr)
 
-    hot_sales = [m for m in (hot_movements or []) if m.get("movementType") == "SALE"]
-    hot_restocks = [m for m in (hot_movements or []) if m.get("movementType") in ("PURCHASE", "ADJUSTMENT_IN")]
-    hot_restores = [m for m in (hot_movements or []) if m.get("movementType") == "SALE_REVERSAL"]
+    def _mtype(entry: dict) -> str:
+        return str(entry.get("type") or entry.get("movementType") or "")
+
+    hot_sales = [m for m in (hot_movements or []) if _mtype(m) == "SALE"]
+    hot_restocks = [m for m in (hot_movements or []) if _mtype(m) in ("PURCHASE", "ADJUSTMENT_IN")]
+    hot_restores = [m for m in (hot_movements or []) if _mtype(m) == "SALE_REVERSAL"]
 
     purchased_qty = sum(-int(m["quantityChange"]) for m in hot_sales)
     valid_restock_qty = sum(int(m["quantityChange"]) for m in hot_restocks)
@@ -574,7 +577,7 @@ def verify_contention_and_db_invariants(
     expected_final_stock = initial_hot_stock + valid_restock_qty - purchased_qty + valid_restored_qty
     stock_conservation_ok = (expected_final_stock == final_hot_stock) and (final_hot_stock == 0)
 
-    idem_sales = [m for m in (idem_movements or []) if m.get("movementType") == "SALE"]
+    idem_sales = [m for m in (idem_movements or []) if _mtype(m) == "SALE"]
     idem_final_stock = int(idem_after["stockQuantity"])
     idem_stock_deducted = initial_idem_stock - idem_final_stock
 
