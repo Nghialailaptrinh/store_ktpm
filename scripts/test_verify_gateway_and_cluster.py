@@ -1,8 +1,14 @@
-"""Offline unit tests for scripts/verify_gateway_and_cluster.py orchestration logic."""
+"""Offline unit tests for scripts/verify_gateway_and_cluster.py and deploy/nginx/gatekeeper.conf (H01)."""
+from pathlib import Path
+import re
 import unittest
 from unittest.mock import patch
 
 import verify_gateway_and_cluster as verifier
+
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+GATEKEEPER_CONF = REPO_ROOT / "deploy" / "nginx" / "gatekeeper.conf"
 
 
 class VerifyGatewayAndClusterScriptTest(unittest.TestCase):
@@ -33,12 +39,58 @@ class VerifyGatewayAndClusterScriptTest(unittest.TestCase):
             if path == "/gatekeeper/health":
                 return 200, {}, {"status": "UP"}
             if path == "/h2-console":
-                return 200, {}, {}  # simulated security misconfiguration
+                return 200, {}, {}
             return 403, {}, {"code": "BLOCKED_BY_GATEKEEPER"}
 
         with patch.object(verifier, "http_call", side_effect=fake_http):
             with self.assertRaisesRegex(RuntimeError, "Gatekeeper failed to block /h2-console"):
                 verifier.verify_gateway_flows("http://127.0.0.1:8080", "a@b.c", "pw")
+
+    def test_gateway_verifier_rejects_html_413_error_page_regression(self):
+        """Regression test for H01: Nginx returning text/html 413 on /api/auth/login must fail verification."""
+        def fake_http(_base, path, method="GET", body=None, headers=None, timeout=10):
+            corr = (headers or {}).get("X-Request-Id", "req-1")
+            json_hdrs = {
+                "Content-Type": "application/json",
+                "X-Request-Id": corr,
+                "X-Content-Type-Options": "nosniff",
+            }
+            if path == "/gatekeeper/health":
+                return 200, json_hdrs, {"status": "UP"}
+            if path in ("/h2-console", "/actuator", "/swagger-ui/index.html", "/v3/api-docs", "/.env", "/api/internal/telemetry"):
+                return 403, json_hdrs, {"timestamp": "2026-12-10T07:00:00+00:00", "code": "BLOCKED_BY_GATEKEEPER"}
+            if path == "/api/health":
+                return 200, json_hdrs, {"status": "UP"}
+            if path == "/api/auth/login" and isinstance(body, (bytes, bytearray)) and len(body) > 256_000:
+                return 413, {"Content-Type": "text/html", "X-Request-Id": corr}, {"raw": "<html>413 Request Entity Too Large</html>"}
+            return 200, json_hdrs, {}
+
+        with patch.object(verifier, "http_call", side_effect=fake_http):
+            with self.assertRaisesRegex(RuntimeError, "Expected 413 PAYLOAD_TOO_LARGE JSON on /api/auth/login"):
+                verifier.verify_gateway_flows("http://127.0.0.1:8080", "a@b.c", "pw")
+
+    def test_gatekeeper_nginx_conf_declares_error_pages_only_at_server_scope_without_epoch_timestamps(self):
+        """Prevents Nginx child-location error_page inheritance override bug (H01)."""
+        conf = GATEKEEPER_CONF.read_text(encoding="utf-8")
+        self.assertNotIn("1970-01-01T00:00:00Z", conf)
+        self.assertIn("proxy_intercept_errors off;", conf)
+        for code, target in (
+            ("413", "@payload_too_large_json"),
+            ("429", "@rate_limited_json"),
+            ("502", "@bad_gateway_json"),
+            ("504", "@gateway_timeout_json"),
+        ):
+            self.assertRegex(conf, re.compile(rf"^\s{{4}}error_page\s+{code}\s+=\s+{re.escape(target)};", re.MULTILINE))
+            # Ensure every named error handler preserves security headers and X-Request-Id
+            block_match = re.search(rf"location\s+{re.escape(target)}\s*\{{([^}}]+)\}}", conf)
+            self.assertIsNotNone(block_match, f"Missing location {target}")
+            block_body = block_match.group(1)
+            self.assertIn("X-Request-Id $corr_id always;", block_body)
+            self.assertIn('X-Content-Type-Options "nosniff" always;', block_body)
+
+        # No `error_page` may appear inside a `location` block (8+ leading spaces)
+        nested_error_pages = re.findall(r"^\s{8,}error_page\b.*$", conf, flags=re.MULTILINE)
+        self.assertEqual(nested_error_pages, [], f"Child location error_page overrides server handlers: {nested_error_pages}")
 
 
 if __name__ == "__main__":

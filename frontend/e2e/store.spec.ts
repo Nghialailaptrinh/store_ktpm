@@ -1,21 +1,47 @@
 /**
- * Deterministic Playwright E2E specification covering all 10 required Phase 2 flows.
- * Run with: npx playwright test (requires running backend on API_URL and frontend on BASE_URL).
+ * Deterministic Playwright E2E specification routed through Nginx Gatekeeper/Gateway (H08.10.4).
+ * Covers: Registration/Login, Catalog, Search, Cart, Checkout, Retry Checkout (Idempotency),
+ * Order History, Cancellation, Admin Dashboard + Low-Stock BFF, Product Management,
+ * Order Status Management, and Customer/Admin RBAC enforcement.
  */
 import { test, expect } from '@playwright/test';
 
-const BASE_URL = process.env.E2E_BASE_URL ?? 'http://localhost:3000';
-const API_URL = process.env.E2E_API_URL ?? 'http://localhost:18080';
+const BASE_URL = process.env.E2E_BASE_URL ?? 'http://127.0.0.1:18080';
+const API_URL = process.env.E2E_API_URL ?? BASE_URL;
 const ADMIN_EMAIL = process.env.E2E_ADMIN_EMAIL ?? 'admin@example.com';
 const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD ?? 'Admin@123';
 
-test.describe('Store KTPM Phase 2 E2E', () => {
-  test('full customer + admin journey and RBAC protection', async ({ page, request }) => {
+test.describe('Store KTPM Gateway + BFF + End-to-End Flows', () => {
+  test('full customer + admin journey, idempotent retry, cancellation, low-stock BFF, and RBAC', async ({
+    page,
+    request,
+  }) => {
     const suffix = Date.now();
     const customerEmail = `e2e-${suffix}@example.test`;
     const customerPassword = `E2ePass@${suffix}`;
 
-    // 1. Customer register & login
+    // Pre-seed a dedicated E2E low-stock product via Admin API through Gateway so search & low-stock BFF are deterministic
+    const adminLoginApi = await request.post(`${API_URL}/api/auth/login`, {
+      data: { email: ADMIN_EMAIL, password: ADMIN_PASSWORD },
+    });
+    expect(adminLoginApi.status()).toBe(200);
+    const { accessToken: adminToken } = await adminLoginApi.json();
+
+    const e2eSku = `E2E-LOW-${suffix}`;
+    const createProdRes = await request.post(`${API_URL}/api/products`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+      data: {
+        sku: e2eSku,
+        name: `Bàn phím cơ E2E ${suffix}`,
+        description: 'Sản phẩm kiểm thử E2E qua Gateway',
+        price: 450000,
+        stockQuantity: 4,
+      },
+    });
+    expect(createProdRes.status()).toBe(201);
+    const seededProduct = await createProdRes.json();
+
+    // 1. Customer Registration & Session
     await page.goto(`${BASE_URL}/register`);
     await page.fill('input[name="fullName"], input[type="text"]', 'E2E Buyer');
     await page.fill('input[type="email"]', customerEmail);
@@ -23,53 +49,98 @@ test.describe('Store KTPM Phase 2 E2E', () => {
     await page.click('button[type="submit"]');
     await expect(page).toHaveURL(/\/(products)?$/);
 
-    // 2. Browse & search products
-    await page.goto(`${BASE_URL}/products`);
-    await expect(page.locator('body')).toContainText(/sản phẩm|KB-001|MS-001/i);
+    // 2. Catalog & Search through Gateway
+    await page.goto(`${BASE_URL}/products?q=${encodeURIComponent(e2eSku)}`);
+    await expect(page.locator('body')).toContainText(seededProduct.name);
 
-    // 3. Add to cart & edit quantity
-    const firstProductLink = page.locator('a[href^="/products/"]').first();
-    await firstProductLink.click();
+    // 3. Product detail -> Add to Cart -> Verify Cart
+    await page.goto(`${BASE_URL}/products/${seededProduct.id}`);
     await page.click('button:has-text("Thêm vào giỏ")');
     await page.goto(`${BASE_URL}/cart`);
-    await expect(page.locator('body')).not.toContainText('Giỏ hàng của bạn đang trống');
+    await expect(page.locator('body')).toContainText(seededProduct.name);
 
-    // 4. Checkout & no duplicate order
+    // 4. UI Checkout -> Order Detail + Order History
     await page.goto(`${BASE_URL}/checkout`);
     await page.fill('input[name="recipientName"]', 'E2E Buyer');
     await page.fill('input[name="recipientPhone"]', '0901234567');
     await page.fill('textarea[name="shippingAddress"], input[name="shippingAddress"]', '144 Xuan Thuy, Hanoi');
     await page.click('button[type="submit"]');
     await expect(page).toHaveURL(/\/orders\/\d+/);
-    const orderUrl = page.url();
+    const uiOrderUrl = page.url();
 
-    // 5. View order & cancel PENDING order
-    await page.goto(orderUrl);
+    await page.goto(`${BASE_URL}/orders`);
+    await expect(page.locator('body')).toContainText(/ORD-/);
+
+    // 5. Customer Cancellation via UI (PENDING -> CANCELLED)
+    await page.goto(uiOrderUrl);
     await expect(page.locator('body')).toContainText(/Chờ xác nhận|PENDING/i);
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.click('button:has-text("Hủy đơn")');
+    await expect(page.locator('body')).toContainText(/Đã hủy|CANCELLED/i);
 
-    // 6. RBAC: Customer token cannot access Admin summary API (403)
-    const loginRes = await request.post(`${API_URL}/api/auth/login`, {
+    // 6. Retry Checkout with identical Idempotency-Key + RBAC enforcement through Gateway
+    const custLoginRes = await request.post(`${API_URL}/api/auth/login`, {
       data: { email: customerEmail, password: customerPassword },
     });
-    expect(loginRes.status()).toBe(200);
-    const { accessToken: customerToken } = await loginRes.json();
-    const forbiddenRes = await request.get(`${API_URL}/api/admin/dashboard/summary`, {
+    expect(custLoginRes.status()).toBe(200);
+    const { accessToken: customerToken } = await custLoginRes.json();
+
+    await request.post(`${API_URL}/api/cart/items/${seededProduct.id}/increment`, {
+      headers: { Authorization: `Bearer ${customerToken}` },
+      data: { quantity: 1 },
+    });
+
+    const retryKey = `e2e-retry-${suffix}`;
+    const checkoutPayload = {
+      recipientName: 'E2E Retry Buyer',
+      recipientPhone: '0909888777',
+      shippingAddress: '144 Xuan Thuy, Hanoi',
+    };
+    const attempt1 = await request.post(`${API_URL}/api/cart/checkout`, {
+      headers: { Authorization: `Bearer ${customerToken}`, 'Idempotency-Key': retryKey },
+      data: checkoutPayload,
+    });
+    const attempt2 = await request.post(`${API_URL}/api/cart/checkout`, {
+      headers: { Authorization: `Bearer ${customerToken}`, 'Idempotency-Key': retryKey },
+      data: checkoutPayload,
+    });
+    expect(attempt1.status()).toBe(201);
+    expect(attempt2.status()).toBe(201);
+    const orderAttempt1 = await attempt1.json();
+    const orderAttempt2 = await attempt2.json();
+    expect(orderAttempt1.id).toBe(orderAttempt2.id);
+
+    // RBAC: Customer token denied on Admin API and Admin BFF (403)
+    const forbiddenApi = await request.get(`${API_URL}/api/admin/dashboard/summary`, {
       headers: { Authorization: `Bearer ${customerToken}` },
     });
-    expect(forbiddenRes.status()).toBe(403);
+    expect(forbiddenApi.status()).toBe(403);
+    const forbiddenBff = await request.get(`${API_URL}/bff/admin/overview`, {
+      headers: { Authorization: `Bearer ${customerToken}` },
+    });
+    expect(forbiddenBff.status()).toBe(403);
 
-    // 7. Admin login, dashboard SQL summary, products & orders
+    // 7. Admin Login, Admin Dashboard + Low-Stock warning, Product Management, and Order Status Update
     await page.goto(`${BASE_URL}/login`);
     await page.fill('input[type="email"]', ADMIN_EMAIL);
     await page.fill('input[type="password"]', ADMIN_PASSWORD);
     await page.click('button[type="submit"]');
+
     await page.goto(`${BASE_URL}/admin`);
     await expect(page.locator('body')).toContainText(/Thống kê|Doanh thu/i);
+    await expect(page.locator('body')).toContainText(new RegExp(e2eSku));
 
     await page.goto(`${BASE_URL}/admin/products`);
     await expect(page.locator('body')).toContainText(/Sản phẩm/i);
 
+    // Admin advances orderAttempt1 status (PENDING -> CONFIRMED) via Gateway and verifies Admin Orders UI
+    const statusUpdateRes = await request.patch(`${API_URL}/api/admin/orders/${orderAttempt1.id}/status`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+      data: { status: 'CONFIRMED' },
+    });
+    expect(statusUpdateRes.status()).toBe(200);
+
     await page.goto(`${BASE_URL}/admin/orders`);
-    await expect(page.locator('body')).toContainText(/Đơn hàng/i);
+    await expect(page.locator('body')).toContainText(orderAttempt1.orderCode);
   });
 });

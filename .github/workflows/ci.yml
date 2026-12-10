@@ -8,11 +8,19 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  DOCKER_BUILDKIT: '1'
+  MAVEN_RETRY_OPTS: >-
+    -Dhttp.keepAlive=false
+    -Daether.connector.http.retryHandler.count=6
+    -Daether.connector.http.retryHandler.interval=2000
+    -Daether.connector.http.retryHandler.intervalMax=15000
+
 jobs:
-  # Job A - Backend Quality (Maven verify, ArchUnit, OpenAPI & script contracts)
+  # Job 1 - Backend Quality (Maven verify, ArchUnit, OpenAPI & script contracts, builds commit-pinned Boot JAR)
   backend-quality:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 14
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -20,12 +28,19 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
-      - name: Verify unit, architecture and integration tests
-        run: bash mvnw -B --no-transfer-progress verify
+      - name: Verify unit, architecture and integration tests & package executable JAR
+        run: bash mvnw -B --no-transfer-progress $MAVEN_RETRY_OPTS verify
       - name: Verify OpenAPI, MySQL init scripts, telemetry sidecar, and verifier unit tests
         run: python3 -m unittest discover -s scripts -p 'test_*.py'
-      - name: Verify load report generator
-        run: python3 -m unittest performance.test_report
+      - name: Verify benchmark & load report unit tests
+        run: python3 -m unittest discover -s performance -p 'test_*.py'
+      - name: Upload commit-pinned Spring Boot JAR for integration jobs (avoids duplicate Maven Central 429s)
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-boot-jar-${{ github.sha }}
+          path: target/single-store-service-0.0.1-SNAPSHOT.jar
+          retention-days: 1
+          if-no-files-found: error
       - name: Save Java test reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -36,7 +51,7 @@ jobs:
             target/failsafe-reports/
           if-no-files-found: warn
 
-  # Job B - Frontend Quality (npm ci, TypeScript, ESLint, BFF/Checkout unit tests, Next.js build)
+  # Job 2 - Frontend Quality (npm ci, TypeScript including E2E, ESLint, BFF/Checkout unit tests, Next.js build)
   frontend-quality:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -51,7 +66,7 @@ jobs:
       - name: Install frontend dependencies cleanly
         working-directory: frontend
         run: npm ci
-      - name: Run TypeScript check
+      - name: Run TypeScript check (app + BFF + Playwright E2E)
         working-directory: frontend
         run: npx tsc --noEmit
       - name: Run frontend checkout & BFF regression tests
@@ -64,13 +79,14 @@ jobs:
         working-directory: frontend
         run: npm run build
 
-  # Job C - Single Database Integration (Flyway, Bootstrap Admin, Competing Checkout & MySQL Concurrency ITs)
+  # Job 3 - Single Database Integration (Flyway, Bootstrap Admin, Competing Checkout & MySQL Concurrency ITs)
   single-db-integration:
     needs: backend-quality
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
       COMPOSE_PROJECT_NAME: single-store-db-${{ github.run_id }}-${{ github.run_attempt }}
+      APP_BUILD_STAGE: prebuilt-jar
       MYSQL_USER: single_store_ci_user
       MYSQL_HOST_PORT: '13309'
       API_HOST_PORT: '18091'
@@ -82,6 +98,11 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
+      - name: Download commit-pinned Spring Boot JAR
+        uses: actions/download-artifact@v4
+        with:
+          name: api-boot-jar-${{ github.sha }}
+          path: target
       - name: Generate disposable credentials
         shell: bash
         run: |
@@ -110,7 +131,7 @@ jobs:
           DB_URL: jdbc:mysql://127.0.0.1:13309/single_store_team?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Bangkok
           DB_USERNAME: ${{ env.MYSQL_USER }}
           DB_PASSWORD: ${{ env.MYSQL_PASSWORD }}
-        run: bash mvnw -B --no-transfer-progress test-compile failsafe:integration-test failsafe:verify -Dmysql.it.enabled=true -Dit.test=MySqlConcurrencyIT,MySqlCheckoutConcurrencyIT
+        run: bash mvnw -B --no-transfer-progress $MAVEN_RETRY_OPTS test-compile failsafe:integration-test failsafe:verify -Dmysql.it.enabled=true -Dit.test=MySqlConcurrencyIT,MySqlCheckoutConcurrencyIT
       - name: Show logs on failure
         if: failure()
         run: |
@@ -120,13 +141,14 @@ jobs:
         if: always()
         run: docker compose --project-name "$COMPOSE_PROJECT_NAME" -f compose.yaml -f compose.debug.yaml down --volumes --remove-orphans
 
-  # Job D - Gateway / Gatekeeper / BFF / Playwright E2E Integration (No backend/DB host ports exposed)
+  # Job 4 - Gateway / Gatekeeper / BFF / Playwright E2E Integration (No backend/DB host ports exposed)
   gateway-bff-e2e:
     needs: [backend-quality, frontend-quality]
     runs-on: ubuntu-latest
     timeout-minutes: 18
     env:
       COMPOSE_PROJECT_NAME: single-store-gw-${{ github.run_id }}-${{ github.run_attempt }}
+      APP_BUILD_STAGE: prebuilt-jar
       MYSQL_USER: single_store_gw_user
       GATEWAY_HOST_PORT: '18080'
       BOOTSTRAP_ADMIN_EMAIL: gw-admin@example.test
@@ -135,6 +157,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Download commit-pinned Spring Boot JAR
+        uses: actions/download-artifact@v4
+        with:
+          name: api-boot-jar-${{ github.sha }}
+          path: target
       - name: Generate disposable credentials
         shell: bash
         run: |
@@ -154,9 +183,9 @@ jobs:
           PY
       - name: Build and start Deployment Gateway Stack (only Gatekeeper port published)
         run: docker compose --project-name "$COMPOSE_PROJECT_NAME" -f compose.yaml up --build -d --wait --wait-timeout 300
-      - name: Verify Gatekeeper blocking, Customer/Admin BFFs (>50 low-stock), and Idempotent Checkout
+      - name: Verify Gatekeeper 403/413/429 JSON contracts, Customer/Admin BFFs (>50 low-stock), and Idempotent Checkout
         run: python3 scripts/verify_gateway_and_cluster.py --mode gateway --gateway-url "http://127.0.0.1:$GATEWAY_HOST_PORT"
-      - name: Run Playwright browser E2E through Gateway URL
+      - name: Run locked Playwright browser E2E suite through Gateway URL
         working-directory: frontend
         env:
           E2E_BASE_URL: http://127.0.0.1:18080
@@ -165,8 +194,8 @@ jobs:
           E2E_ADMIN_PASSWORD: ${{ env.BOOTSTRAP_ADMIN_PASSWORD }}
         run: |
           npm ci
-          npx --yes @playwright/test@1.51.0 install --with-deps chromium
-          npx --yes @playwright/test@1.51.0 test e2e/store.spec.ts
+          npx playwright install --with-deps chromium
+          npm run test:e2e
       - name: Show logs on failure
         if: failure()
         run: |
@@ -176,18 +205,24 @@ jobs:
         if: always()
         run: docker compose --project-name "$COMPOSE_PROJECT_NAME" -f compose.yaml down --volumes --remove-orphans
 
-  # Job E - Primary-Replica Database Cluster & Telemetry Sidecar Integration
+  # Job 5 - Primary-Replica Database Cluster & Telemetry Sidecar Integration
   db-cluster-integration:
-    needs: [single-db-integration]
+    needs: [backend-quality, frontend-quality]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
       COMPOSE_PROJECT_NAME: single-store-cluster-${{ github.run_id }}-${{ github.run_attempt }}
+      APP_BUILD_STAGE: prebuilt-jar
       MYSQL_USER: single_store_cluster_user
       GATEWAY_HOST_PORT: '18088'
       BOOTSTRAP_ADMIN_EMAIL: cluster-admin@example.test
     steps:
       - uses: actions/checkout@v4
+      - name: Download commit-pinned Spring Boot JAR
+        uses: actions/download-artifact@v4
+        with:
+          name: api-boot-jar-${{ github.sha }}
+          path: target
       - name: Generate disposable cluster & replication credentials
         shell: bash
         run: |
@@ -210,7 +245,7 @@ jobs:
         run: docker compose --project-name "$COMPOSE_PROJECT_NAME" -f compose.yaml -f compose.cluster.yaml config --quiet
       - name: Start Primary-Replica Cluster, API, BFF, Gatekeeper, and Telemetry Sidecar
         run: docker compose --project-name "$COMPOSE_PROJECT_NAME" -f compose.yaml -f compose.cluster.yaml up --build -d --wait --wait-timeout 300
-      - name: Verify GTID Replication, Read-Only Replica, Per-Pool Telemetry, Sidecar, and Outage Fail-Safe
+      - name: Verify GTID Replication, Existing-Primary Upgrade Provisioning, Read-Only Replica, Sidecar, and Outage Fail-Safe
         run: python3 scripts/verify_gateway_and_cluster.py --mode cluster --gateway-url "http://127.0.0.1:$GATEWAY_HOST_PORT"
       - name: Show cluster logs on failure
         if: failure()

@@ -1,12 +1,34 @@
-FROM maven:3.9.11-eclipse-temurin-21 AS build
+# syntax=docker/dockerfile:1.7
+ARG APP_BUILD_STAGE=maven-build
+
+FROM maven:3.9.11-eclipse-temurin-21 AS maven-build
 WORKDIR /workspace
 COPY pom.xml .
+RUN --mount=type=cache,target=/root/.m2 \
+    mvn -B --no-transfer-progress \
+    -Dhttp.keepAlive=false \
+    -Daether.connector.http.retryHandler.count=6 \
+    -Daether.connector.http.retryHandler.interval=2000 \
+    -Daether.connector.http.retryHandler.intervalMax=15000 \
+    dependency:go-offline
 COPY src src
-RUN mvn -B clean package -DskipTests
+RUN --mount=type=cache,target=/root/.m2 \
+    mvn -B --no-transfer-progress \
+    -Dhttp.keepAlive=false \
+    -Daether.connector.http.retryHandler.count=6 \
+    -Daether.connector.http.retryHandler.interval=2000 \
+    -Daether.connector.http.retryHandler.intervalMax=15000 \
+    package -DskipTests
+
+FROM eclipse-temurin:21-jre-alpine AS prebuilt-jar
+WORKDIR /workspace
+COPY target/single-store-service-*.jar /workspace/target/single-store-service-0.0.1-SNAPSHOT.jar
+
+FROM ${APP_BUILD_STAGE} AS artifact
 
 FROM eclipse-temurin:21-jre-alpine
 RUN apk add --no-cache curl
 WORKDIR /app
-COPY --from=build /workspace/target/single-store-service-0.0.1-SNAPSHOT.jar app.jar
+COPY --from=artifact /workspace/target/single-store-service-0.0.1-SNAPSHOT.jar app.jar
 EXPOSE 8080
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]

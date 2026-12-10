@@ -93,25 +93,61 @@ def verify_gateway_flows(gateway_url: str, admin_email: str, admin_password: str
     if status != 200 or body.get("status") != "UP":
         raise RuntimeError(f"Gatekeeper health failed: {status} {body}")
 
-    # 2. Gatekeeper blocks internal/sensitive paths with 403 JSON
+    # 2. Gatekeeper blocks internal/sensitive paths with 403 JSON + correlation ID + real timestamp
     for forbidden_path in ("/h2-console", "/actuator", "/swagger-ui/index.html", "/v3/api-docs", "/.env", "/api/internal/telemetry"):
-        st, _, err_body = http_call(gateway_url, forbidden_path)
-        if st != 403 or not isinstance(err_body, dict) or err_body.get("code") != "BLOCKED_BY_GATEKEEPER":
-            raise RuntimeError(f"Gatekeeper failed to block {forbidden_path}: status={st} body={err_body}")
+        st, f_hdrs, err_body = http_call(gateway_url, forbidden_path, headers={"X-Request-Id": corr_id})
+        low_fh = {k.lower(): v for k, v in f_hdrs.items()}
+        if (
+            st != 403
+            or "application/json" not in low_fh.get("content-type", "").lower()
+            or not isinstance(err_body, dict)
+            or err_body.get("code") != "BLOCKED_BY_GATEKEEPER"
+            or err_body.get("timestamp") in (None, "", "1970-01-01T00:00:00Z")
+            or low_fh.get("x-request-id") != corr_id
+        ):
+            raise RuntimeError(f"Gatekeeper failed to block {forbidden_path} with valid JSON contract: status={st} hdrs={low_fh} body={err_body}")
 
-    # 3. Public /api/health strips internal SQL/Pool telemetry headers
+    # 3. Public /api/health returns minimal status without any internal telemetry headers
     st, health_hdrs, _ = http_call(gateway_url, "/api/health", headers={"X-Request-Id": corr_id})
     lowered_hdrs = {k.lower(): v for k, v in health_hdrs.items()}
-    if st != 200 or "x-sql-queries" in lowered_hdrs or "x-pool-active" in lowered_hdrs:
-        raise RuntimeError(f"Public /api/health leaked internal telemetry headers: {lowered_hdrs}")
+    leaked = [k for k in lowered_hdrs if k.startswith(("x-sql-", "x-primary-", "x-replica-", "x-pool-", "x-cache-", "x-cluster-"))]
+    if st != 200 or leaked:
+        raise RuntimeError(f"Public /api/health leaked internal telemetry headers {leaked}: {lowered_hdrs}")
     if lowered_hdrs.get("x-request-id") != corr_id:
         raise RuntimeError(f"X-Request-Id not preserved through Gateway/API: {lowered_hdrs}")
 
-    # 4. Oversized payload (>256 KB) rejected with 413 PAYLOAD_TOO_LARGE at edge
+    # 4. Oversized payload (>256 KB) on BOTH /api/auth/login and /api/products rejected with 413 JSON + correlation ID
     big_blob = b'{"email":"a@b.c","password":"' + (b"x" * 300_000) + b'"}'
-    st, _, big_body = http_call(gateway_url, "/api/auth/login", method="POST", body=big_blob, headers={"Content-Type": "application/json"})
-    if st != 413 or (isinstance(big_body, dict) and big_body.get("code") != "PAYLOAD_TOO_LARGE"):
-        raise RuntimeError(f"Expected 413 PAYLOAD_TOO_LARGE from Gatekeeper, got {st} {big_body}")
+    for oversized_path in ("/api/auth/login", "/api/products"):
+        st, b_hdrs, big_body = http_call(
+            gateway_url,
+            oversized_path,
+            method="POST",
+            body=big_blob,
+            headers={"Content-Type": "application/json", "X-Request-Id": corr_id},
+        )
+        low_bh = {k.lower(): v for k, v in b_hdrs.items()}
+        if (
+            st != 413
+            or "application/json" not in low_bh.get("content-type", "").lower()
+            or not isinstance(big_body, dict)
+            or big_body.get("code") != "PAYLOAD_TOO_LARGE"
+            or big_body.get("timestamp") in (None, "", "1970-01-01T00:00:00Z")
+            or low_bh.get("x-request-id") != corr_id
+            or low_bh.get("x-content-type-options") != "nosniff"
+        ):
+            raise RuntimeError(f"Expected 413 PAYLOAD_TOO_LARGE JSON on {oversized_path}, got {st} hdrs={low_bh} body={big_body}")
+
+    # 4b. Backend authentication failure passes through untouched (not intercepted/replaced by Nginx)
+    st_bad, bad_hdrs, bad_auth = http_call(
+        gateway_url,
+        "/api/auth/login",
+        method="POST",
+        body={"email": "nonexistent@example.test", "password": "WrongPassword123!"},
+        headers={"X-Request-Id": corr_id},
+    )
+    if st_bad not in (400, 401) or not isinstance(bad_auth, dict) or "code" not in bad_auth or "message" not in bad_auth:
+        raise RuntimeError(f"Backend auth error response was corrupted by Gateway: {st_bad} {bad_hdrs} {bad_auth}")
 
     # 5. Admin login through Gateway & seed >50 products + 1 critical low-stock product (#55)
     st, _, admin_login = http_call(gateway_url, "/api/auth/login", method="POST", body={"email": admin_email, "password": admin_password})
@@ -188,6 +224,33 @@ def verify_gateway_flows(gateway_url: str, admin_email: str, admin_password: str
     st, _, my_orders = http_call(gateway_url, "/api/orders/me", headers=cust_auth)
     if st != 200 or not any(o["id"] == ord1["id"] for o in my_orders.get("items", [])):
         raise RuntimeError("Newly created order missing from /api/orders/me")
+
+    # 8. Edge rate-limiting burst on /api/auth/* returns 429 RATE_LIMITED JSON + Retry-After + X-Request-Id
+    saw_429 = False
+    for _ in range(30):
+        st_rl, rl_hdrs, rl_body = http_call(
+            gateway_url,
+            "/api/auth/rate-limit-probe",
+            method="GET",
+            headers={"X-Request-Id": corr_id},
+        )
+        if st_rl == 429:
+            low_rl = {k.lower(): v for k, v in rl_hdrs.items()}
+            if (
+                "application/json" not in low_rl.get("content-type", "").lower()
+                or not isinstance(rl_body, dict)
+                or rl_body.get("code") != "RATE_LIMITED"
+                or rl_body.get("timestamp") in (None, "", "1970-01-01T00:00:00Z")
+                or low_rl.get("x-request-id") != corr_id
+                or low_rl.get("retry-after") != "60"
+            ):
+                raise RuntimeError(f"429 response violated Gatekeeper JSON contract: hdrs={low_rl} body={rl_body}")
+            saw_429 = True
+            break
+    if not saw_429:
+        raise RuntimeError("Gatekeeper /api/auth/ rate limiter did not trigger 429 after 30 burst requests")
+    # Allow 30r/m token bucket to replenish >=2 tokens before subsequent cluster/Playwright logins
+    time.sleep(4.5)
 
     print("PASS Gateway + Gatekeeper + Customer/Admin BFF + Idempotent Checkout verification.")
 
