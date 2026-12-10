@@ -28,6 +28,7 @@ import java.math.BigDecimal;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Verifies F04 Consistency-Aware Read/Write Splitting & Replica Fail-Safe Logic
@@ -175,11 +176,15 @@ class ReadWriteRoutingDataSourceIT {
                 VALUES (?, 'PRIMARY-SKU-1', 'Stale Replica Laptop', 'Stale', 500000.00, 99, 'ACTIVE', 0)
                 """, created.id());
 
-        // Admin updates price on PRIMARY (evicts cache after commit) -> next getById MUST load fresh PRIMARY price (1,200,000), NOT stale REPLICA (500,000)!
+        // Admin updates price on PRIMARY (evicts cache after commit) -> next getById AND Admin searchStrong MUST load fresh PRIMARY price (1,200,000), NOT stale REPLICA (500,000)!
         productService.update("admin-p@example.test", created.id(), "Laptop V2 Fresh", "Updated", new BigDecimal("1200000.00"), 10);
         Product detailAfterUpdate = productQueryService.getById(created.id());
         assertThat(detailAfterUpdate.name()).isEqualTo("Laptop V2 Fresh");
         assertThat(detailAfterUpdate.price()).isEqualByComparingTo("1200000.00");
+
+        var adminStrongList = productQueryService.searchStrong("PRIMARY-SKU-1", 0, 10);
+        assertThat(adminStrongList.items()).extracting(Product::name).containsExactly("Laptop V2 Fresh");
+        assertThat(adminStrongList.items().get(0).price()).isEqualByComparingTo("1200000.00");
 
         // Customer places order -> immediately opens Order History -> MUST see new order from PRIMARY despite Replica lag!
         cartService.put("buyer-p@example.test", created.id(), 2);
@@ -188,26 +193,33 @@ class ReadWriteRoutingDataSourceIT {
         var myHistory = orderQueryService.findMine(buyer.id(), 0, 10);
         assertThat(myHistory.items()).extracting(Order::orderCode).containsExactly(order.orderCode());
 
-        // 3. Reads inside an active write transaction NEVER switch to Replica
+        // 3. Reads inside an active write transaction — even when wrapped inside an outer EVENTUAL scope — NEVER switch to Replica (H07.9.3)
         productCache.clear();
-        var insideWriteTxPage = transactionRunner.execute(() -> productQueryService.search("PRIMARY-SKU-1", 0, 10));
-        assertThat(insideWriteTxPage.items()).extracting(Product::name).containsExactly("Laptop V2 Fresh");
+        var insideNestedWriteTxPage = ReadWriteRoutingDataSource.withEventualConsistency(() ->
+                transactionRunner.execute(() -> productQueryService.search("PRIMARY-SKU-1", 0, 10)));
+        assertThat(insideNestedWriteTxPage.items()).extracting(Product::name).containsExactly("Laptop V2 Fresh");
     }
 
     @Test
-    void replicaUnavailableFailsSafeEventualReadsToPrimaryWithoutDisruptingWrites() {
+    void replicaUnavailableFailsSafeEventualReadsToPrimaryWhileBadSqlGrammarPropagatesWithoutMasking() {
         users.save(new User(null, "admin-fs@example.test", "hash", "Admin", Role.ADMIN, UserStatus.ACTIVE, null));
         users.save(new User(null, "buyer-fs@example.test", "hash", "Buyer", Role.CUSTOMER, UserStatus.ACTIVE, null));
         Product p = productService.create("admin-fs@example.test", "FAILSAFE-01", "Resilient Mouse", "", new BigDecimal("300000.00"), 5);
         productCache.clear();
 
-        // Simulate Replica outage by dropping products table on Replica
+        // H03: When Replica is marked healthy, a bad SQL / missing-table grammar error MUST NOT be masked by silent fallback!
         replicaJdbc.execute("DROP TABLE products CASCADE");
+        assertThatThrownBy(() -> productQueryService.search("", 0, 10))
+                .isInstanceOf(org.springframework.dao.InvalidDataAccessResourceUsageException.class);
+        assertThat(replicaHealthMonitor.isReplicaHealthy()).isTrue();
 
-        // Eventual-consistency catalog search fails safe to PRIMARY and marks replicaHealthy = false
+        // H02: Health probe runs `SELECT id FROM products LIMIT 1`, detects Replica schema unavailability, and marks replicaHealthy = false
+        assertThat(replicaHealthMonitor.probeNow()).isFalse();
+        assertThat(telemetry.snapshot().replicaHealthy()).isFalse();
+
+        // Once marked unhealthy (or on connection failure), eventual-consistency catalog search fails safe to PRIMARY
         var page = productQueryService.search("", 0, 10);
         assertThat(page.items()).extracting(Product::sku).containsExactly("FAILSAFE-01");
-        assertThat(telemetry.snapshot().replicaHealthy()).isFalse();
 
         // Checkout & writes on PRIMARY continue operating without error
         cartService.put("buyer-fs@example.test", p.id(), 2);

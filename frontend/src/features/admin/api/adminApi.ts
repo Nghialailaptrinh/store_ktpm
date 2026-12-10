@@ -38,17 +38,13 @@ class AdminApi {
          const params = new URLSearchParams();
          const trimmedKeyword = keyword?.trim();
          if (trimmedKeyword) {
-            params.set("q", trimmedKeyword) ;
+            params.set("q", trimmedKeyword);
          }
-
-         const endpoint = trimmedKeyword
-            ? "/api/products/search" : "/api/products";
-
          params.set("page", String(page));
          params.set("size", String(size));
 
          return http.get<PagedProducts>(
-             endpoint+ "?" + params.toString()
+             "/api/admin/products?" + params.toString()
          );
     }
 

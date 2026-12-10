@@ -1707,6 +1707,59 @@
         }
       }
     },
+    "/api/admin/products": {
+      "get": {
+        "tags": [
+          "Products"
+        ],
+        "operationId": "listAdminProductsStrong",
+        "summary": "Tìm kiếm và phân trang sản phẩm dành cho Admin với tính nhất quán mạnh (Primary)",
+        "description": "Quyền: ADMIN. Luôn đọc từ Primary (STRONG consistency) để Admin thấy ngay sản phẩm vừa tạo hoặc sửa mà không bị ảnh hưởng bởi độ trễ Read Replica hoặc page cache.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProductQuery"
+          },
+          {
+            "$ref": "#/components/parameters/Page"
+          },
+          {
+            "$ref": "#/components/parameters/Size"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedProducts"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/DatabaseError"
+          }
+        }
+      }
+    },
     "/api/admin/products/low-stock": {
       "get": {
         "tags": [

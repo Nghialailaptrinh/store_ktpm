@@ -4,8 +4,10 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import vn.edu.sales.api.product.ProductController.PagedProducts;
 import vn.edu.sales.api.product.ProductController.ProductResponse;
 import vn.edu.sales.application.port.out.AdminDashboardReadStore;
+import vn.edu.sales.application.port.out.ProductPage;
 import vn.edu.sales.application.service.AdminDashboardQueryService;
 import vn.edu.sales.application.service.ProductQueryService;
 
@@ -34,6 +36,22 @@ public class AdminDashboardController {
                 summary.totalOrders(),
                 summary.pendingOrders(),
                 summary.completedRevenue()
+        );
+    }
+
+    @GetMapping("/products")
+    public PagedProducts adminProducts(
+            @RequestParam(defaultValue = "") String q,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size
+    ) {
+        ProductPage result = productQueryService.searchStrong(q, page, size);
+        return new PagedProducts(
+                result.items().stream().map(ProductResponse::from).toList(),
+                result.page(),
+                result.size(),
+                result.totalElements(),
+                result.totalPages()
         );
     }
 

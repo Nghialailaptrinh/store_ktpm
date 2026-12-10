@@ -48,15 +48,27 @@ public class ProductRepositoryAdapter implements ProductRepository {
 
     @Override
     public ProductPage searchActive(String query, int page, int size) {
+        return runEventualRead(() -> queryActivePage(query, page, size));
+    }
+
+    /**
+     * Strong consistency (PRIMARY): used by Admin product management UI immediately after
+     * creating/editing products so lagged Replica data never hides Admin's own writes (H07.9.4).
+     */
+    @Override
+    public ProductPage searchActiveStrong(String query, int page, int size) {
+        return vn.edu.sales.infrastructure.persistence.ReadWriteRoutingDataSource
+                .withStrongConsistency(() -> queryActivePage(query, page, size));
+    }
+
+    private ProductPage queryActivePage(String query, int page, int size) {
         String normalized = query == null ? "" : query.trim();
         var pageable = PageRequest.of(page, size);
-        return runEventualRead(() -> {
-            var result = normalized.isEmpty()
-                    ? repository.findByStatusOrderByIdDesc(ProductStatus.ACTIVE, pageable)
-                    : repository.searchByStatus(ProductStatus.ACTIVE, normalized, pageable);
-            return new ProductPage(result.getContent().stream().map(this::toDomain).toList(),
-                    page, size, result.getTotalElements(), result.getTotalPages());
-        });
+        var result = normalized.isEmpty()
+                ? repository.findByStatusOrderByIdDesc(ProductStatus.ACTIVE, pageable)
+                : repository.searchByStatus(ProductStatus.ACTIVE, normalized, pageable);
+        return new ProductPage(result.getContent().stream().map(this::toDomain).toList(),
+                page, size, result.getTotalElements(), result.getTotalPages());
     }
 
     /**

@@ -7,6 +7,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.flyway.FlywayDataSource;
 import org.springframework.boot.autoconfigure.jdbc.DataSourceProperties;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -21,10 +22,12 @@ import javax.sql.DataSource;
 import java.util.Map;
 
 /**
- * Primary-Replica Database Cluster configuration (F03 & F04):
+ * Primary-Replica Database Cluster configuration (F03, F04, H02, H07):
  * - Single-DB mode: when REPLICA_DB_URL is blank and DB_CLUSTER_REQUIRED=false, uses a single Primary pool.
  * - Cluster mode: fails fast on startup if DB_CLUSTER_REQUIRED=true without a valid REPLICA_DB_URL;
- *   instruments Primary and Replica Hikari pools separately for accurate per-node telemetry (F05).
+ *   binds Flyway strictly to Primary (@FlywayDataSource) and instruments Primary/Replica Hikari pools
+ *   separately while running ReplicaHealthMonitor probes on the unwrapped replica pool so internal probes
+ *   never inflate application SQL counters (H05).
  */
 @Configuration
 public class DataSourceClusterConfig {
@@ -47,6 +50,7 @@ public class DataSourceClusterConfig {
     static class ClusterRoutingBeans {
 
         @Bean("primaryDataSource")
+        @FlywayDataSource
         @ConfigurationProperties("spring.datasource.hikari")
         public HikariDataSource primaryDataSource(DataSourceProperties properties) {
             HikariDataSource ds = properties.initializeDataSourceBuilder()
@@ -79,9 +83,11 @@ public class DataSourceClusterConfig {
 
         @Bean
         public ReplicaHealthMonitor replicaHealthMonitor(
-                @Qualifier("replicaDataSource") DataSource replicaDataSource
+                @Qualifier("replicaDataSource") DataSource replicaDataSource,
+                @Value("${app.datasource.replica.max-lag-seconds:10}") long maxLagSeconds,
+                @Value("${app.datasource.replica.probe-interval-ms:5000}") long probeIntervalMillis
         ) {
-            return new ReplicaHealthMonitor(replicaDataSource);
+            return new ReplicaHealthMonitor(replicaDataSource, maxLagSeconds, probeIntervalMillis, null);
         }
 
         @Bean("routingDataSource")

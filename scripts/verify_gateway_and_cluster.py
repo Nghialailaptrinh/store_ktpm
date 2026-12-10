@@ -266,7 +266,14 @@ def read_internal_telemetry(project: str | None, compose_files: list[str]) -> di
     return json.loads(raw)
 
 
-def verify_cluster_flows(project: str | None, compose_files: list[str], gateway_url: str, admin_email: str, admin_password: str) -> None:
+def verify_cluster_flows(
+    project: str | None,
+    compose_files: list[str],
+    gateway_url: str,
+    admin_email: str,
+    admin_password: str,
+    expect_preexisting_sku: str | None = None,
+) -> None:
     # 1. Verify Replica IO & SQL threads running + super_read_only=1 + all 7 Flyway tables replicated
     def replica_schema_ready():
         status_out = mysql_exec(project, compose_files, "mysql-replica", "SHOW REPLICA STATUS\\G")
@@ -282,6 +289,18 @@ def verify_cluster_flows(project: str | None, compose_files: list[str], gateway_
         return EXPECTED_TABLES.issubset(present)
 
     poll_until("MySQL Replica GTID sync & Flyway schema replication", replica_schema_ready, timeout_sec=60.0)
+
+    if expect_preexisting_sku:
+        pre_cnt = mysql_exec(
+            project,
+            compose_files,
+            "mysql-replica",
+            f"SELECT COUNT(*) FROM single_store_team.products WHERE sku='{expect_preexisting_sku}'",
+        )
+        if pre_cnt != "1":
+            raise RuntimeError(
+                f"Existing-Primary upgrade failure (H06): pre-cluster SKU {expect_preexisting_sku} missing on mysql-replica (count={pre_cnt})"
+            )
 
     ro_flags = mysql_exec(project, compose_files, "mysql-replica", "SELECT CONCAT(@@GLOBAL.read_only, ':', @@GLOBAL.super_read_only)")
     if ro_flags != "1:1":
@@ -402,6 +421,7 @@ def main() -> None:
     parser.add_argument("--project-name", default=os.environ.get("COMPOSE_PROJECT_NAME"))
     parser.add_argument("--admin-email", default=os.environ.get("BOOTSTRAP_ADMIN_EMAIL", "admin@singlestore.local"))
     parser.add_argument("--admin-password", default=os.environ.get("BOOTSTRAP_ADMIN_PASSWORD", "Admin@Local2026!"))
+    parser.add_argument("--expect-preexisting-sku", default=None, help="Verify pre-cluster SKU survived Existing-Primary -> Cluster upgrade (H06)")
     args = parser.parse_args()
 
     if args.mode == "gateway":
@@ -409,7 +429,14 @@ def main() -> None:
     else:
         files = ["compose.yaml", "compose.cluster.yaml"]
         verify_gateway_flows(args.gateway_url, args.admin_email, args.admin_password)
-        verify_cluster_flows(args.project_name, files, args.gateway_url, args.admin_email, args.admin_password)
+        verify_cluster_flows(
+            args.project_name,
+            files,
+            args.gateway_url,
+            args.admin_email,
+            args.admin_password,
+            expect_preexisting_sku=args.expect_preexisting_sku,
+        )
 
 
 if __name__ == "__main__":

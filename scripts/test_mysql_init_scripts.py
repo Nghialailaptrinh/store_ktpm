@@ -66,6 +66,17 @@ class MysqlInitScriptsTest(unittest.TestCase):
             self.assertEqual(res.returncode, 0, f"{script.name} failed when sourced: {res.stderr}")
             self.assertIn("Unset access ok:", res.stdout)
 
+    def test_provision_cluster_enforces_primary_guardrails_idempotent_users_and_gtid_snapshot(self):
+        provision = (MYSQL_DIR / "provision-cluster.sh").read_text(encoding="utf-8")
+        self.assertIn('if [ "$local_server_id" = "1" ]; then', provision)
+        self.assertIn("CREATE USER IF NOT EXISTS 'replicator'@'%'", provision)
+        self.assertIn("CREATE USER IF NOT EXISTS 'replica_monitor'@'%'", provision)
+        self.assertNotIn("ALTER USER 'replicator'", provision)
+        self.assertIn("--single-transaction", provision)
+        self.assertIn("--set-gtid-purged=ON", provision)
+        self.assertIn("SET PERSIST read_only = ON;", provision)
+        self.assertIn("SET PERSIST super_read_only = ON;", provision)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -12,6 +12,10 @@ public interface ProductRepository {
 
     ProductPage searchActive(String query, int page, int size);
 
+    default ProductPage searchActiveStrong(String query, int page, int size) {
+        return searchActive(query, page, size);
+    }
+
     Optional<Product> findById(Long id);
 
     List<Product> findAllByIdsForUpdate(List<Long> ids);
