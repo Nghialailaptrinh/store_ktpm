@@ -45,7 +45,7 @@ async function simulatedFetchBackendJson(baseUrl, path, timeoutMs = 300) {
 }
 
 test('F06: hung upstream request is aborted deterministically with 504 BFF_UPSTREAM_TIMEOUT', async () => {
-  const upstream = await startMockUpstream((_req, _res) => {
+  const upstream = await startMockUpstream(() => {
     // intentionally never respond
   });
   try {
@@ -59,7 +59,8 @@ test('F06: hung upstream request is aborted deterministically with 504 BFF_UPSTR
 });
 
 test('F06: non-JSON HTML error from upstream returns sanitized 502 without leaking stack trace', async () => {
-  const upstream = await startMockUpstream((_req, res) => {
+  const upstream = await startMockUpstream((req, res) => {
+    void req;
     res.writeHead(200, { 'Content-Type': 'text/html' });
     res.end('<html>Bad Proxy</html>');
   });

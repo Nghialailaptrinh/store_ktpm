@@ -114,9 +114,12 @@ def write_bounded_jsonl(log_path: str | Path, payload: dict, max_bytes: int = MA
         handle.write(encoded)
 
 
+DIRECT_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
 def collect_once(target_url: str = TARGET_URL) -> dict:
     req = urllib.request.Request(target_url, method="GET")
-    with urllib.request.urlopen(req, timeout=3) as resp:
+    with DIRECT_OPENER.open(req, timeout=3) as resp:
         return parse_telemetry_response(dict(resp.headers.items()), resp.read())
 
 

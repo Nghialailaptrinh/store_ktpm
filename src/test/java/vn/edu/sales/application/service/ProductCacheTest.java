@@ -178,6 +178,56 @@ class ProductCacheTest {
         assertThat(finalProduct.stockQuantity()).isEqualTo(10);
     }
 
+    @Test
+    void pageLoaderWaitingOnExhaustedConnectionPoolNeverDeadlocksWithTransactionEvictAndRefusesStaleWrite() throws Exception {
+        Product created = productService.create("admin@example.com", "POOL-LOCK-1", "SSD NVMe", "Gen4", new BigDecimal("2000000"), 10);
+        cache.clear();
+
+        // Simulate a 1-connection pool already held by a write transaction while a page cache loader blocks waiting for it
+        Semaphore singleDbConnection = new Semaphore(1);
+        singleDbConnection.acquire();
+
+        CountDownLatch loaderEntered = new CountDownLatch(1);
+        ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor();
+        try {
+            Future<ProductPage> reader = pool.submit(() -> cache.getOrLoadPage("", 0, 20, () -> {
+                loaderEntered.countDown();
+                try {
+                    if (!singleDbConnection.tryAcquire(3, TimeUnit.SECONDS)) {
+                        throw new IllegalStateException("Deadlock: cache eviction blocked connection release");
+                    }
+                    try {
+                        // Return pre-update snapshot (stock=10) loaded right as connection rotated
+                        return new ProductPage(List.of(created), 0, 20, 1, 1);
+                    } finally {
+                        singleDbConnection.release();
+                    }
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                    throw new RuntimeException(ex);
+                }
+            }));
+
+            assertThat(loaderEntered.await(2, TimeUnit.SECONDS)).isTrue();
+
+            // Write transaction updates stock to 4 and calls cache.evict() -> productPages.invalidateAll() BEFORE releasing DB connection
+            Product updated = new Product(created.id(), created.sku(), created.name(), created.description(),
+                    created.price(), 4, ProductStatus.ACTIVE, 1L);
+            repository.save(updated);
+            cache.evict(created.id());
+            singleDbConnection.release();
+
+            ProductPage readerResult = reader.get(3, TimeUnit.SECONDS);
+            assertThat(readerResult.items()).hasSize(1);
+
+            // Generation fence ensures the pre-eviction loader did NOT poison the page cache with stale stock=10
+            ProductPage freshPage = productService.search("", 0, 20);
+            assertThat(freshPage.items().get(0).stockQuantity()).isEqualTo(4);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
     private static class SimulatedSpringTxRunner implements TransactionRunner {
         @Override
         public <T> T execute(Supplier<T> work) {

@@ -29,6 +29,9 @@ EXPECTED_TABLES = {
 }
 
 
+DIRECT_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
 def http_call(base_url: str, path: str, method: str = "GET", body=None, headers: dict | None = None, timeout: int = 10):
     req_headers = dict(headers or {})
     data = None
@@ -40,7 +43,7 @@ def http_call(base_url: str, path: str, method: str = "GET", body=None, headers:
             req_headers.setdefault("Content-Type", "application/json")
     req = urllib.request.Request(f"{base_url.rstrip('/')}{path}", data=data, headers=req_headers, method=method)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with DIRECT_OPENER.open(req, timeout=timeout) as resp:
             raw = resp.read().decode("utf-8")
             parsed = json.loads(raw) if raw else None
             return resp.status, dict(resp.headers.items()), parsed

@@ -16,8 +16,11 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -178,6 +181,8 @@ public class InMemoryProductCache implements ProductReadCache {
 
     private static final class BoundedTtlSegment<K, V> {
         private final ConcurrentHashMap<K, Entry<V>> map = new ConcurrentHashMap<>();
+        private final ConcurrentHashMap<K, CompletableFuture<V>> inFlight = new ConcurrentHashMap<>();
+        private final AtomicLong generation = new AtomicLong();
         private final int maxSize;
         private final long ttlNanos;
         private final LongAdder hitCount = new LongAdder();
@@ -218,34 +223,58 @@ public class InMemoryProductCache implements ProductReadCache {
                 return fast.value;
             }
 
-            AtomicBoolean loaded = new AtomicBoolean(false);
-            Entry<V> computed = map.compute(key, (k, existing) -> {
-                long checkTime = System.nanoTime();
-                if (existing != null && (checkTime - existing.writtenAtNanos) <= ttlNanos) {
-                    existing.lastAccessNanos = checkTime;
-                    return existing;
+            // Non-blocking single-flight: never hold a ConcurrentHashMap bucket monitor across JDBC I/O,
+            // otherwise map.clear()/remove() inside an active DB transaction can deadlock with a loader
+            // waiting for a HikariCP connection from an exhausted pool.
+            CompletableFuture<V> created = new CompletableFuture<>();
+            CompletableFuture<V> existingFlight = inFlight.putIfAbsent(key, created);
+            if (existingFlight != null) {
+                try {
+                    V shared = existingFlight.join();
+                    if (shared != null) {
+                        hitCount.increment();
+                    } else {
+                        missCount.increment();
+                    }
+                    return shared;
+                } catch (CompletionException ex) {
+                    if (ex.getCause() instanceof RuntimeException runtimeEx) {
+                        throw runtimeEx;
+                    }
+                    throw ex;
                 }
-                loaded.set(true);
-                V value = loader.apply(k);
-                if (value == null) {
-                    return null;
-                }
-                long writeTime = System.nanoTime();
-                return new Entry<>(value, writeTime, writeTime);
-            });
-
-            if (loaded.get()) {
-                missCount.increment();
-                evictIfOverCapacity();
-            } else if (computed != null) {
-                hitCount.increment();
-            } else {
-                missCount.increment();
             }
-            return computed == null ? null : computed.value;
+
+            long genBeforeLoad = generation.get();
+            try {
+                long checkTime = System.nanoTime();
+                Entry<V> recheck = map.get(key);
+                if (recheck != null && (checkTime - recheck.writtenAtNanos) <= ttlNanos) {
+                    recheck.lastAccessNanos = checkTime;
+                    hitCount.increment();
+                    created.complete(recheck.value);
+                    return recheck.value;
+                }
+
+                V value = loader.apply(key);
+                missCount.increment();
+                if (value != null && generation.get() == genBeforeLoad) {
+                    long writeTime = System.nanoTime();
+                    map.put(key, new Entry<>(value, writeTime, writeTime));
+                    evictIfOverCapacity();
+                }
+                created.complete(value);
+                return value;
+            } catch (RuntimeException | Error ex) {
+                created.completeExceptionally(ex);
+                throw ex;
+            } finally {
+                inFlight.remove(key, created);
+            }
         }
 
         void put(K key, V value) {
+            generation.incrementAndGet();
             if (value == null) {
                 map.remove(key);
                 return;
@@ -256,16 +285,19 @@ public class InMemoryProductCache implements ProductReadCache {
         }
 
         void invalidate(K key) {
+            generation.incrementAndGet();
             map.remove(key);
         }
 
         void invalidateAll(Collection<K> keys) {
+            generation.incrementAndGet();
             for (K key : keys) {
                 map.remove(key);
             }
         }
 
         void invalidateAll() {
+            generation.incrementAndGet();
             map.clear();
         }
 
