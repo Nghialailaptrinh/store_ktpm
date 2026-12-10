@@ -72,6 +72,9 @@ def poll_until(description: str, predicate, timeout_sec: float = 45.0, interval_
 
 def compose_cmd(project: str | None, compose_files: list[str], args: list[str]) -> list[str]:
     cmd = ["docker", "compose"]
+    env_file = os.environ.get("COMPOSE_ENV_FILE")
+    if env_file:
+        cmd.extend(["--env-file", env_file])
     if project:
         cmd.extend(["--project-name", project])
     for f in compose_files:
