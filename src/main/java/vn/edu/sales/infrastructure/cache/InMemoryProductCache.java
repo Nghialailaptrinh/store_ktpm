@@ -17,35 +17,48 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
- * High-concurrency bounded in-memory Cache-Aside adapter with monotonic TTL,
- * per-key single-flight stampede protection, LRU-approximate eviction, and
- * Spring post-commit invalidation.
+ * Bounded in-memory Cache-Aside adapter with monotonic TTL, lock-free JDBC single-flight
+ * stampede protection, atomic generation-fenced publication, and Spring post-commit invalidation (H04).
+ *
+ * Consistency contract (H04.6.5):
+ * - Single-item segment (`productById`, default TTL 60s) is loaded exclusively from PRIMARY (`STRONG`).
+ * - Public catalog page segment (`productPages`, pages 0..9, default TTL 30s) is `EVENTUAL` (may load from
+ *   healthy Read Replica within lag policy); Admin management queries (`searchStrong`) bypass this cache.
+ * - Order creation, cart checkout, pricing, and stock deduction NEVER consult this cache.
  */
 public class InMemoryProductCache implements ProductReadCache {
     private static final Logger log = LoggerFactory.getLogger(InMemoryProductCache.class);
+    private static final Duration DEFAULT_FLIGHT_WAIT_TIMEOUT = Duration.ofSeconds(12);
 
     private final BoundedTtlSegment<Long, Product> productById;
     private final BoundedTtlSegment<String, ProductPage> productPages;
     private final boolean enabled;
 
     public InMemoryProductCache() {
-        this(true, 5_000, Duration.ofSeconds(60), 500, Duration.ofSeconds(30));
+        this(true, 5_000, Duration.ofSeconds(60), 500, Duration.ofSeconds(30), DEFAULT_FLIGHT_WAIT_TIMEOUT);
     }
 
     public InMemoryProductCache(boolean enabled, long maxItems, Duration itemTtl,
                                 long maxPages, Duration pageTtl) {
+        this(enabled, maxItems, itemTtl, maxPages, pageTtl, DEFAULT_FLIGHT_WAIT_TIMEOUT);
+    }
+
+    public InMemoryProductCache(boolean enabled, long maxItems, Duration itemTtl,
+                                long maxPages, Duration pageTtl, Duration flightWaitTimeout) {
         this.enabled = enabled;
-        this.productById = new BoundedTtlSegment<>((int) Math.max(16, maxItems), itemTtl.toNanos());
-        this.productPages = new BoundedTtlSegment<>((int) Math.max(16, maxPages), pageTtl.toNanos());
+        long waitNanos = Math.max(TimeUnit.MILLISECONDS.toNanos(50), flightWaitTimeout.toNanos());
+        this.productById = new BoundedTtlSegment<>((int) Math.max(16, maxItems), itemTtl.toNanos(), waitNanos);
+        this.productPages = new BoundedTtlSegment<>((int) Math.max(16, maxPages), pageTtl.toNanos(), waitNanos);
     }
 
     @Override
@@ -66,15 +79,10 @@ public class InMemoryProductCache implements ProductReadCache {
         if (!enabled || productId == null) {
             return loader.apply(productId);
         }
-        try {
-            Product cached = productById.getOrCompute(productId, id -> loader.apply(id)
-                    .filter(p -> p.status() == ProductStatus.ACTIVE)
-                    .orElse(null));
-            return Optional.ofNullable(cached);
-        } catch (RuntimeException ex) {
-            log.warn("Product cache getOrLoad failed for id={}, falling back to DB", productId, ex);
-            return loader.apply(productId);
-        }
+        Product cached = productById.getOrCompute(productId, id -> loader.apply(id)
+                .filter(p -> p.status() == ProductStatus.ACTIVE)
+                .orElse(null));
+        return Optional.ofNullable(cached);
     }
 
     @Override
@@ -84,12 +92,7 @@ public class InMemoryProductCache implements ProductReadCache {
             return loader.get();
         }
         String key = normalized + "|" + page + "|" + size;
-        try {
-            return productPages.getOrCompute(key, k -> loader.get());
-        } catch (RuntimeException ex) {
-            log.warn("Product page cache failed for key={}, falling back to DB", key, ex);
-            return loader.get();
-        }
+        return productPages.getOrCompute(key, k -> loader.get());
     }
 
     @Override
@@ -146,6 +149,10 @@ public class InMemoryProductCache implements ProductReadCache {
         runNowAndAfterCommit(invalidateAll, invalidateAll);
     }
 
+    public int inFlightCount() {
+        return productById.inFlightSize() + productPages.inFlightSize();
+    }
+
     @Override
     public CacheStats stats() {
         long hits = productById.hitCount.sum() + productPages.hitCount.sum();
@@ -180,19 +187,25 @@ public class InMemoryProductCache implements ProductReadCache {
     }
 
     private static final class BoundedTtlSegment<K, V> {
+        private static final class Flight<V> {
+            final CompletableFuture<V> future = new CompletableFuture<>();
+        }
+
+        private final Object publishMonitor = new Object();
         private final ConcurrentHashMap<K, Entry<V>> map = new ConcurrentHashMap<>();
-        private final ConcurrentHashMap<K, CompletableFuture<V>> inFlight = new ConcurrentHashMap<>();
-        private final AtomicLong generation = new AtomicLong();
+        private final ConcurrentHashMap<K, Flight<V>> inFlight = new ConcurrentHashMap<>();
         private final int maxSize;
         private final long ttlNanos;
+        private final long flightWaitNanos;
         private final LongAdder hitCount = new LongAdder();
         private final LongAdder missCount = new LongAdder();
         private final LongAdder evictionCount = new LongAdder();
         private final AtomicBoolean evicting = new AtomicBoolean(false);
 
-        BoundedTtlSegment(int maxSize, long ttlNanos) {
+        BoundedTtlSegment(int maxSize, long ttlNanos, long flightWaitNanos) {
             this.maxSize = maxSize;
             this.ttlNanos = ttlNanos;
+            this.flightWaitNanos = flightWaitNanos;
         }
 
         V getIfPresent(K key) {
@@ -203,8 +216,10 @@ public class InMemoryProductCache implements ProductReadCache {
                 return null;
             }
             if (now - entry.writtenAtNanos > ttlNanos) {
-                if (map.remove(key, entry)) {
-                    evictionCount.increment();
+                synchronized (publishMonitor) {
+                    if (map.remove(key, entry)) {
+                        evictionCount.increment();
+                    }
                 }
                 missCount.increment();
                 return null;
@@ -223,86 +238,138 @@ public class InMemoryProductCache implements ProductReadCache {
                 return fast.value;
             }
 
-            // Non-blocking single-flight: never hold a ConcurrentHashMap bucket monitor across JDBC I/O,
-            // otherwise map.clear()/remove() inside an active DB transaction can deadlock with a loader
-            // waiting for a HikariCP connection from an exhausted pool.
-            CompletableFuture<V> created = new CompletableFuture<>();
-            CompletableFuture<V> existingFlight = inFlight.putIfAbsent(key, created);
-            if (existingFlight != null) {
-                try {
-                    V shared = existingFlight.join();
-                    if (shared != null) {
-                        hitCount.increment();
-                    } else {
-                        missCount.increment();
-                    }
-                    return shared;
-                } catch (CompletionException ex) {
-                    if (ex.getCause() instanceof RuntimeException runtimeEx) {
-                        throw runtimeEx;
-                    }
-                    throw ex;
-                }
-            }
-
-            long genBeforeLoad = generation.get();
-            try {
+            Flight<V> existingFlight = null;
+            Flight<V> myFlight = null;
+            // Short memory-only critical section: NEVER performs JDBC or waits on futures inside publishMonitor!
+            synchronized (publishMonitor) {
                 long checkTime = System.nanoTime();
                 Entry<V> recheck = map.get(key);
                 if (recheck != null && (checkTime - recheck.writtenAtNanos) <= ttlNanos) {
                     recheck.lastAccessNanos = checkTime;
                     hitCount.increment();
-                    created.complete(recheck.value);
                     return recheck.value;
                 }
+                existingFlight = inFlight.get(key);
+                if (existingFlight == null) {
+                    myFlight = new Flight<>();
+                    inFlight.put(key, myFlight);
+                }
+            }
 
+            if (existingFlight != null) {
+                return awaitSharedFlight(key, existingFlight, loader);
+            }
+
+            try {
+                // Execute JDBC / repository loader completely OUTSIDE publishMonitor (H04 Invariant 1)
                 V value = loader.apply(key);
                 missCount.increment();
-                if (value != null && generation.get() == genBeforeLoad) {
-                    long writeTime = System.nanoTime();
-                    map.put(key, new Entry<>(value, writeTime, writeTime));
+                boolean shouldEvictCapacity = false;
+                synchronized (publishMonitor) {
+                    // Atomic check-and-publish (H04 Invariant 2):
+                    // `inFlight.remove(key, myFlight)` returns true IF AND ONLY IF no invalidation or newer put
+                    // detached `myFlight` while `loader.apply(key)` was executing.
+                    boolean stillValidGeneration = inFlight.remove(key, myFlight);
+                    if (stillValidGeneration && value != null) {
+                        long writeTime = System.nanoTime();
+                        map.put(key, new Entry<>(value, writeTime, writeTime));
+                        shouldEvictCapacity = map.size() > maxSize;
+                    }
+                }
+                if (shouldEvictCapacity) {
                     evictIfOverCapacity();
                 }
-                created.complete(value);
+                myFlight.future.complete(value);
                 return value;
-            } catch (RuntimeException | Error ex) {
-                created.completeExceptionally(ex);
-                throw ex;
-            } finally {
-                inFlight.remove(key, created);
+            } catch (Throwable ex) {
+                synchronized (publishMonitor) {
+                    inFlight.remove(key, myFlight);
+                }
+                myFlight.future.completeExceptionally(ex);
+                if (ex instanceof RuntimeException runtimeEx) {
+                    throw runtimeEx;
+                }
+                if (ex instanceof Error err) {
+                    throw err;
+                }
+                throw new RuntimeException(ex);
+            }
+        }
+
+        private V awaitSharedFlight(K key, Flight<V> flight, Function<K, V> loader) {
+            try {
+                V shared = flight.future.get(flightWaitNanos, TimeUnit.NANOSECONDS);
+                if (shared != null) {
+                    hitCount.increment();
+                } else {
+                    missCount.increment();
+                }
+                return shared;
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("Interrupted while waiting for in-flight product cache load", ex);
+            } catch (TimeoutException ex) {
+                log.warn("Timed out waiting for shared cache flight on key={}, executing direct DB load", key);
+                missCount.increment();
+                return loader.apply(key);
+            } catch (ExecutionException ex) {
+                Throwable cause = ex.getCause();
+                if (cause instanceof RuntimeException runtimeEx) {
+                    throw runtimeEx;
+                }
+                if (cause instanceof Error err) {
+                    throw err;
+                }
+                throw new RuntimeException(cause);
             }
         }
 
         void put(K key, V value) {
-            generation.incrementAndGet();
-            if (value == null) {
-                map.remove(key);
-                return;
+            boolean shouldEvictCapacity = false;
+            synchronized (publishMonitor) {
+                inFlight.remove(key);
+                if (value == null) {
+                    map.remove(key);
+                } else {
+                    long now = System.nanoTime();
+                    map.put(key, new Entry<>(value, now, now));
+                    shouldEvictCapacity = map.size() > maxSize;
+                }
             }
-            long now = System.nanoTime();
-            map.put(key, new Entry<>(value, now, now));
-            evictIfOverCapacity();
+            if (shouldEvictCapacity) {
+                evictIfOverCapacity();
+            }
         }
 
         void invalidate(K key) {
-            generation.incrementAndGet();
-            map.remove(key);
+            synchronized (publishMonitor) {
+                inFlight.remove(key);
+                map.remove(key);
+            }
         }
 
         void invalidateAll(Collection<K> keys) {
-            generation.incrementAndGet();
-            for (K key : keys) {
-                map.remove(key);
+            synchronized (publishMonitor) {
+                for (K key : keys) {
+                    inFlight.remove(key);
+                    map.remove(key);
+                }
             }
         }
 
         void invalidateAll() {
-            generation.incrementAndGet();
-            map.clear();
+            synchronized (publishMonitor) {
+                inFlight.clear();
+                map.clear();
+            }
         }
 
         long estimatedSize() {
             return map.size();
+        }
+
+        int inFlightSize() {
+            return inFlight.size();
         }
 
         private void evictIfOverCapacity() {
@@ -313,8 +380,10 @@ public class InMemoryProductCache implements ProductReadCache {
                 long now = System.nanoTime();
                 for (Map.Entry<K, Entry<V>> item : map.entrySet()) {
                     if (now - item.getValue().writtenAtNanos > ttlNanos) {
-                        if (map.remove(item.getKey(), item.getValue())) {
-                            evictionCount.increment();
+                        synchronized (publishMonitor) {
+                            if (map.remove(item.getKey(), item.getValue())) {
+                                evictionCount.increment();
+                            }
                         }
                     }
                 }
@@ -325,8 +394,10 @@ public class InMemoryProductCache implements ProductReadCache {
                             .sorted(Comparator.comparingLong(e -> e.getValue().lastAccessNanos))
                             .limit(toEvict)
                             .forEach(e -> {
-                                if (map.remove(e.getKey(), e.getValue())) {
-                                    evictionCount.increment();
+                                synchronized (publishMonitor) {
+                                    if (map.remove(e.getKey(), e.getValue())) {
+                                        evictionCount.increment();
+                                    }
                                 }
                             });
                 }

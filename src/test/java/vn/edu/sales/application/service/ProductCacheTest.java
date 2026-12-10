@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
@@ -79,33 +80,192 @@ class ProductCacheTest {
     }
 
     @Test
-    void concurrentColdReadsTriggerSingleFlightDatabaseQueryAvoidingCacheStampede() throws Exception {
+    void concurrentReadersShouldShareValidLoader() throws Exception {
         Product created = productService.create("admin@example.com", "STAMPEDE-01", "Monitor 4K", "IPS", new BigDecimal("8500000"), 15);
         cache.clear();
         repository.resetReads();
-        repository.readDelayMs = 25;
+
+        CountDownLatch loaderEntered = new CountDownLatch(1);
+        CountDownLatch releaseLoader = new CountDownLatch(1);
 
         int threads = 40;
         ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor();
-        CountDownLatch ready = new CountDownLatch(threads);
-        CountDownLatch start = new CountDownLatch(1);
-        List<Future<Product>> futures = new ArrayList<>(threads);
+        CountDownLatch allSubmitted = new CountDownLatch(threads);
+        CountDownLatch go = new CountDownLatch(1);
+        List<Future<Optional<Product>>> futures = new ArrayList<>(threads);
 
         try {
             for (int i = 0; i < threads; i++) {
                 futures.add(pool.submit(() -> {
-                    ready.countDown();
-                    start.await(5, TimeUnit.SECONDS);
-                    return productService.getById(created.id());
+                    allSubmitted.countDown();
+                    go.await(5, TimeUnit.SECONDS);
+                    return cache.getOrLoad(created.id(), id -> {
+                        loaderEntered.countDown();
+                        try {
+                            assertThat(releaseLoader.await(5, TimeUnit.SECONDS)).isTrue();
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                        }
+                        return repository.findById(id);
+                    });
                 }));
             }
-            assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
-            start.countDown();
+            assertThat(allSubmitted.await(5, TimeUnit.SECONDS)).isTrue();
+            go.countDown();
+            assertThat(loaderEntered.await(5, TimeUnit.SECONDS)).isTrue();
+            releaseLoader.countDown();
 
-            for (Future<Product> f : futures) {
-                assertThat(f.get(10, TimeUnit.SECONDS).sku()).isEqualTo("STAMPEDE-01");
+            for (Future<Optional<Product>> f : futures) {
+                assertThat(f.get(5, TimeUnit.SECONDS)).isPresent();
+                assertThat(f.get(5, TimeUnit.SECONDS).orElseThrow().sku()).isEqualTo("STAMPEDE-01");
             }
             assertThat(repository.findByIdCount.get()).isEqualTo(1);
+            assertThat(cache.inFlightCount()).isZero();
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void invalidationDuringCacheLoadMustNotPublishStaleEntry() throws Exception {
+        Product v1 = productService.create("admin@example.com", "RACE-H04-1", "Phone V1", "Old", new BigDecimal("10000000"), 10);
+        cache.clear();
+
+        CountDownLatch staleSnapshotRead = new CountDownLatch(1);
+        CountDownLatch allowLoaderPublishAttempt = new CountDownLatch(1);
+        ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor();
+        try {
+            Future<Optional<Product>> staleReader = pool.submit(() -> cache.getOrLoad(v1.id(), id -> {
+                Optional<Product> snapshot = repository.findById(id); // reads Phone V1 (stock=10)
+                staleSnapshotRead.countDown();
+                try {
+                    assertThat(allowLoaderPublishAttempt.await(5, TimeUnit.SECONDS)).isTrue();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                return snapshot;
+            }));
+
+            assertThat(staleSnapshotRead.await(5, TimeUnit.SECONDS)).isTrue();
+
+            // Concurrent writer commits V2 and invalidates cache BEFORE Thread A attempts publication
+            Product v2 = new Product(v1.id(), v1.sku(), "Phone V2", "New", new BigDecimal("12000000"), 6, ProductStatus.ACTIVE, 1L);
+            repository.save(v2);
+            cache.evict(v1.id());
+
+            // Let Thread A finish and attempt atomic check-and-publish
+            allowLoaderPublishAttempt.countDown();
+            assertThat(staleReader.get(5, TimeUnit.SECONDS)).isPresent();
+
+            // Stale V1 MUST NOT have been published into the cache after invalidation!
+            assertThat(cache.get(v1.id())).isEmpty();
+            Product nextRead = productService.getById(v1.id());
+            assertThat(nextRead.name()).isEqualTo("Phone V2");
+            assertThat(nextRead.stockQuantity()).isEqualTo(6);
+            assertThat(cache.inFlightCount()).isZero();
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void newRequestAfterInvalidationMustRespectNewGeneration() throws Exception {
+        Product v1 = productService.create("admin@example.com", "GEN-H04-2", "Tablet V1", "Old", new BigDecimal("7000000"), 8);
+        cache.clear();
+
+        CountDownLatch gen1LoaderPaused = new CountDownLatch(1);
+        CountDownLatch releaseGen1Loader = new CountDownLatch(1);
+        ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor();
+        try {
+            // Loader 1 (generation 1) starts and pauses mid-flight holding V1
+            Future<Optional<Product>> oldGenCall = pool.submit(() -> cache.getOrLoad(v1.id(), id -> {
+                Optional<Product> oldVal = repository.findById(id);
+                gen1LoaderPaused.countDown();
+                try {
+                    assertThat(releaseGen1Loader.await(5, TimeUnit.SECONDS)).isTrue();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                return oldVal;
+            }));
+
+            assertThat(gen1LoaderPaused.await(5, TimeUnit.SECONDS)).isTrue();
+
+            // Writer updates DB to V2 and invalidates key while Loader 1 is STILL running
+            Product v2 = new Product(v1.id(), v1.sku(), "Tablet V2 Fresh", "New", new BigDecimal("7500000"), 3, ProductStatus.ACTIVE, 1L);
+            repository.save(v2);
+            cache.evict(v1.id());
+
+            // New request arriving AFTER invalidation MUST NOT join old generation's future — it must load V2 immediately!
+            Product postInvalidationRead = productService.getById(v1.id());
+            assertThat(postInvalidationRead.name()).isEqualTo("Tablet V2 Fresh");
+            assertThat(postInvalidationRead.stockQuantity()).isEqualTo(3);
+
+            // Now release old Loader 1 -> must neither overwrite V2 in cache nor leave dangling in-flight state
+            releaseGen1Loader.countDown();
+            oldGenCall.get(5, TimeUnit.SECONDS);
+
+            assertThat(cache.get(v1.id())).isPresent();
+            assertThat(cache.get(v1.id()).orElseThrow().name()).isEqualTo("Tablet V2 Fresh");
+            assertThat(cache.get(v1.id()).orElseThrow().stockQuantity()).isEqualTo(3);
+            assertThat(cache.inFlightCount()).isZero();
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void loaderExceptionMustReleaseInFlightEntry() {
+        Product created = productService.create("admin@example.com", "ERR-H04-3", "Router WiFi 7", "AX", new BigDecimal("3200000"), 5);
+        cache.clear();
+
+        AtomicBoolean failOnce = new AtomicBoolean(true);
+        assertThatThrownBy(() -> cache.getOrLoad(created.id(), id -> {
+            if (failOnce.compareAndSet(true, false)) {
+                throw new IllegalStateException("Transient DB socket error");
+            }
+            return repository.findById(id);
+        })).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Transient DB socket error");
+
+        // In-flight entry MUST be cleaned up after exception so subsequent callers succeed
+        assertThat(cache.inFlightCount()).isZero();
+        Product recovered = productService.getById(created.id());
+        assertThat(recovered.sku()).isEqualTo("ERR-H04-3");
+        assertThat(cache.inFlightCount()).isZero();
+    }
+
+    @Test
+    void cacheInvalidationMustNotWaitForJdbcLoader() throws Exception {
+        Product created = productService.create("admin@example.com", "NOWAIT-H04-4", "Webcam 4K", "USB-C", new BigDecimal("1900000"), 11);
+        cache.clear();
+
+        CountDownLatch jdbcBlocked = new CountDownLatch(1);
+        CountDownLatch releaseJdbc = new CountDownLatch(1);
+        ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor();
+        try {
+            Future<ProductPage> blockedPageLoader = pool.submit(() -> cache.getOrLoadPage("", 0, 20, () -> {
+                jdbcBlocked.countDown();
+                try {
+                    releaseJdbc.await(5, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                return repository.searchActive("", 0, 20);
+            }));
+
+            assertThat(jdbcBlocked.await(5, TimeUnit.SECONDS)).isTrue();
+
+            // Eviction & clear on a transaction thread MUST complete immediately without waiting for blocked JDBC loader
+            Future<?> evictionCall = pool.submit(() -> {
+                cache.evict(created.id());
+                cache.clear();
+            });
+            evictionCall.get(500, TimeUnit.MILLISECONDS);
+
+            releaseJdbc.countDown();
+            blockedPageLoader.get(5, TimeUnit.SECONDS);
+            assertThat(cache.inFlightCount()).isZero();
         } finally {
             pool.shutdownNow();
         }
@@ -115,11 +275,9 @@ class ProductCacheTest {
     void adminUpdateStockAndSoftDeleteInvalidateItemAndPageCachesAfterCommit() {
         Product created = productService.create("admin@example.com", "INV-CACHE-1", "Mouse Wireless", "2.4G", new BigDecimal("350000"), 12);
 
-        // Warm up both detail and page caches
         assertThat(productService.getById(created.id()).stockQuantity()).isEqualTo(12);
         assertThat(productService.search("", 0, 20).items()).hasSize(1);
 
-        // Admin updates price and stock
         productService.update("admin@example.com", created.id(), "Mouse Wireless V2", "BT+2.4G", new BigDecimal("420000"), 7);
 
         Product afterUpdate = productService.getById(created.id());
@@ -127,7 +285,6 @@ class ProductCacheTest {
         assertThat(afterUpdate.price()).isEqualByComparingTo("420000");
         assertThat(afterUpdate.stockQuantity()).isEqualTo(7);
 
-        // Admin soft-deletes product -> immediately evicted and 404 on getById
         productService.delete(created.id());
         assertThatThrownBy(() -> productService.getById(created.id()))
                 .isInstanceOf(ResourceNotFoundException.class);
@@ -135,94 +292,99 @@ class ProductCacheTest {
     }
 
     @Test
-    void rolledBackTransactionDoesNotLeaveUncommittedValueInCache() {
+    void rollbackMustNotExposeUncommittedProduct() {
         Product created = productService.create("admin@example.com", "ROLLBACK-1", "Keyboard", "Mech", new BigDecimal("900000"), 10);
         assertThat(productService.getById(created.id()).stockQuantity()).isEqualTo(10);
 
         assertThatThrownBy(() -> txRunner.execute(() -> {
-            cache.evict(created.id());
+            Product uncommitted = new Product(created.id(), created.sku(), "Uncommitted Dirty Name", "Dirty",
+                    new BigDecimal("1"), 999, ProductStatus.ACTIVE, 2L);
+            // Register post-commit put, then simulate DB rollback (afterCommit is NOT invoked!)
+            cache.put(uncommitted);
             throw new IllegalStateException("Simulated DB rollback");
         })).isInstanceOf(IllegalStateException.class);
 
-        // Next read reloads committed value (10) cleanly from repository
-        assertThat(productService.getById(created.id()).stockQuantity()).isEqualTo(10);
+        // Next read MUST NOT see "Uncommitted Dirty Name" (999); reloads committed value (10) cleanly
+        Product afterRollback = productService.getById(created.id());
+        assertThat(afterRollback.name()).isEqualTo("Keyboard");
+        assertThat(afterRollback.stockQuantity()).isEqualTo(10);
     }
 
     @Test
-    void concurrentReadsAndAdminWritesNeverExposeStaleFinalPrice() throws Exception {
-        Product created = productService.create("admin@example.com", "CONC-RW-1", "Headset", "ANC", new BigDecimal("1000000"), 20);
-        ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor();
-        try {
-            List<Future<?>> readers = new ArrayList<>();
-            for (int i = 0; i < 16; i++) {
-                readers.add(pool.submit(() -> {
-                    for (int k = 0; k < 25; k++) {
-                        Product p = productService.getById(created.id());
-                        assertThat(p.sku()).isEqualTo("CONC-RW-1");
-                    }
-                }));
-            }
-            for (int step = 1; step <= 10; step++) {
-                productService.update("admin@example.com", created.id(), "Headset", "ANC",
-                        new BigDecimal(1_000_000 + step * 50_000), 20 - step);
-            }
-            for (Future<?> f : readers) {
-                f.get(10, TimeUnit.SECONDS);
-            }
-        } finally {
-            pool.shutdownNow();
-        }
-
-        Product finalProduct = productService.getById(created.id());
-        assertThat(finalProduct.price()).isEqualByComparingTo("1500000");
-        assertThat(finalProduct.stockQuantity()).isEqualTo(10);
-    }
-
-    @Test
-    void pageLoaderWaitingOnExhaustedConnectionPoolNeverDeadlocksWithTransactionEvictAndRefusesStaleWrite() throws Exception {
-        Product created = productService.create("admin@example.com", "POOL-LOCK-1", "SSD NVMe", "Gen4", new BigDecimal("2000000"), 10);
+    void cacheAndDatabasePoolMustNotDeadlockUnderMixedLoad() throws Exception {
+        Product created = productService.create("admin@example.com", "POOL-LOCK-1", "SSD NVMe", "Gen4", new BigDecimal("2000000"), 50);
         cache.clear();
 
-        // Simulate a 1-connection pool already held by a write transaction while a page cache loader blocks waiting for it
-        Semaphore singleDbConnection = new Semaphore(1);
-        singleDbConnection.acquire();
-
-        CountDownLatch loaderEntered = new CountDownLatch(1);
+        // Bounded 2-connection pool shared between writers (holding connection while calling cache.evict)
+        // and concurrent item/page cache loaders waiting for a connection
+        Semaphore tinyConnectionPool = new Semaphore(2);
         ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor();
         try {
-            Future<ProductPage> reader = pool.submit(() -> cache.getOrLoadPage("", 0, 20, () -> {
-                loaderEntered.countDown();
-                try {
-                    if (!singleDbConnection.tryAcquire(3, TimeUnit.SECONDS)) {
-                        throw new IllegalStateException("Deadlock: cache eviction blocked connection release");
+            List<Future<?>> tasks = new ArrayList<>();
+            for (int w = 0; w < 12; w++) {
+                final int step = w;
+                tasks.add(pool.submit(() -> {
+                    for (int iter = 0; iter < 10; iter++) {
+                        if (!tinyConnectionPool.tryAcquire(3, TimeUnit.SECONDS)) {
+                            throw new IllegalStateException("Deadlock acquiring DB connection for writer");
+                        }
+                        try {
+                            Product next = new Product(created.id(), created.sku(), created.name(), created.description(),
+                                    new BigDecimal(2_000_000 + step * 1_000L), 50 - (iter % 10), ProductStatus.ACTIVE, (long) iter);
+                            repository.save(next);
+                            cache.evict(created.id());
+                        } finally {
+                            tinyConnectionPool.release();
+                        }
                     }
-                    try {
-                        // Return pre-update snapshot (stock=10) loaded right as connection rotated
-                        return new ProductPage(List.of(created), 0, 20, 1, 1);
-                    } finally {
-                        singleDbConnection.release();
+                    return null;
+                }));
+            }
+            for (int r = 0; r < 24; r++) {
+                final int readerIdx = r;
+                tasks.add(pool.submit(() -> {
+                    for (int iter = 0; iter < 15; iter++) {
+                        if (readerIdx % 2 == 0) {
+                            cache.getOrLoadPage("", iter % 3, 20, () -> {
+                                try {
+                                    if (!tinyConnectionPool.tryAcquire(3, TimeUnit.SECONDS)) {
+                                        throw new IllegalStateException("Deadlock acquiring DB connection for page loader");
+                                    }
+                                    try {
+                                        return repository.searchActive("", 0, 20);
+                                    } finally {
+                                        tinyConnectionPool.release();
+                                    }
+                                } catch (InterruptedException e) {
+                                    Thread.currentThread().interrupt();
+                                    throw new RuntimeException(e);
+                                }
+                            });
+                        } else {
+                            cache.getOrLoad(created.id(), id -> {
+                                try {
+                                    if (!tinyConnectionPool.tryAcquire(3, TimeUnit.SECONDS)) {
+                                        throw new IllegalStateException("Deadlock acquiring DB connection for item loader");
+                                    }
+                                    try {
+                                        return repository.findById(id);
+                                    } finally {
+                                        tinyConnectionPool.release();
+                                    }
+                                } catch (InterruptedException e) {
+                                    Thread.currentThread().interrupt();
+                                    throw new RuntimeException(e);
+                                }
+                            });
+                        }
                     }
-                } catch (InterruptedException ex) {
-                    Thread.currentThread().interrupt();
-                    throw new RuntimeException(ex);
-                }
-            }));
-
-            assertThat(loaderEntered.await(2, TimeUnit.SECONDS)).isTrue();
-
-            // Write transaction updates stock to 4 and calls cache.evict() -> productPages.invalidateAll() BEFORE releasing DB connection
-            Product updated = new Product(created.id(), created.sku(), created.name(), created.description(),
-                    created.price(), 4, ProductStatus.ACTIVE, 1L);
-            repository.save(updated);
-            cache.evict(created.id());
-            singleDbConnection.release();
-
-            ProductPage readerResult = reader.get(3, TimeUnit.SECONDS);
-            assertThat(readerResult.items()).hasSize(1);
-
-            // Generation fence ensures the pre-eviction loader did NOT poison the page cache with stale stock=10
-            ProductPage freshPage = productService.search("", 0, 20);
-            assertThat(freshPage.items().get(0).stockQuantity()).isEqualTo(4);
+                    return null;
+                }));
+            }
+            for (Future<?> f : tasks) {
+                f.get(10, TimeUnit.SECONDS);
+            }
+            assertThat(cache.inFlightCount()).isZero();
         } finally {
             pool.shutdownNow();
         }
@@ -256,11 +418,9 @@ class ProductCacheTest {
         private final List<Product> store = new ArrayList<>();
         private long nextId = 1L;
         final AtomicInteger findByIdCount = new AtomicInteger();
-        volatile long readDelayMs = 0L;
 
         void resetReads() {
             findByIdCount.set(0);
-            readDelayMs = 0L;
         }
 
         @Override
@@ -287,13 +447,6 @@ class ProductCacheTest {
         @Override
         public Optional<Product> findById(Long id) {
             findByIdCount.incrementAndGet();
-            if (readDelayMs > 0) {
-                try {
-                    Thread.sleep(readDelayMs);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                }
-            }
             synchronized (this) {
                 return store.stream().filter(p -> p.id().equals(id)).findFirst();
             }
