@@ -5,6 +5,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -65,6 +66,17 @@ public class SecurityConfig {
                         }))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/api/auth/**", "/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**", "/h2-console/**", "/error", "/api/health").permitAll()
+                        .requestMatchers("/api/internal/**").access((authentication, context) -> {
+                            boolean loopback = IpWindowRateLimiter.isLoopbackAddress(context.getRequest().getRemoteAddr());
+                            if (loopback) {
+                                return new AuthorizationDecision(true);
+                            }
+                            var authObj = authentication.get();
+                            boolean isAdmin = authObj != null && authObj.isAuthenticated()
+                                    && authObj.getAuthorities().stream()
+                                    .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+                            return new AuthorizationDecision(isAdmin);
+                        })
                         .requestMatchers(HttpMethod.GET, "/api/products/**").permitAll()
                         .requestMatchers("/api/cart/**", "/api/cart").hasRole("CUSTOMER")
                         .requestMatchers("/api/orders/**").hasRole("CUSTOMER")

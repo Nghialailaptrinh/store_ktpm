@@ -21,6 +21,15 @@ spec.loader.exec_module(sidecar)
 class TelemetrySidecarContractTest(unittest.TestCase):
     def test_every_header_read_by_sidecar_exists_in_health_controller(self):
         java_text = HEALTH_JAVA.read_text(encoding="utf-8")
+        # Public /api/health method must NOT emit any headers.set(...) calls (H05)
+        public_health_match = re.search(
+            r'@GetMapping\("/api/health"\)\s*public\s+[^{]+\{([^}]+)\}',
+            java_text,
+        )
+        self.assertIsNotNone(public_health_match)
+        self.assertNotIn("headers.set", public_health_match.group(1))
+        self.assertTrue(sidecar.TARGET_URL.endswith("/api/internal/telemetry"))
+
         emitted_headers = set(re.findall(r'headers\.set\("([^"]+)"', java_text))
         sidecar_text = SIDECAR_PATH.read_text(encoding="utf-8")
         consumed_headers = set(re.findall(r'parse_optional_(?:int|float|bool)\(headers,\s*"([^"]+)"', sidecar_text))

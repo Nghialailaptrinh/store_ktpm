@@ -1672,6 +1672,43 @@
         }
       }
     },
+    "/api/internal/telemetry": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "operationId": "getInternalTelemetry",
+        "summary": "Số liệu quan sát nội bộ (SQL Primary/Replica, HikariCP Pool, Cache)",
+        "description": "Quyền: Loopback Sidecar (127.0.0.1/::1) hoặc ADMIN. Bị chặn hoàn toàn tại tầng Nginx Gatekeeper công khai (403 BLOCKED_BY_GATEKEEPER).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Số liệu runtime telemetry nội bộ.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
     "/api/admin/dashboard/summary": {
       "get": {
         "tags": [

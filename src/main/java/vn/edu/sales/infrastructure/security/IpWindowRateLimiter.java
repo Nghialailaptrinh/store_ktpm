@@ -16,28 +16,27 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.regex.Pattern;
 
 /**
  * Fixed-window per-client rate limiter for /api/auth/** with bounded memory eviction
- * and explicit trusted-proxy CIDR verification (F07):
+ * and explicit IPv4/IPv6 trusted-proxy CIDR verification (F07 & H09.11.3):
  * - Direct untrusted callers cannot spoof X-Real-IP / X-Forwarded-For.
- * - Requests arriving from a configured trusted reverse proxy (Nginx Gatekeeper)
- *   use the proxy-verified X-Real-IP so distinct clients do not share a single proxy bucket.
+ * - Requests arriving from an explicitly configured trusted reverse proxy CIDR
+ *   (e.g., Gatekeeper `/32` or `/128`) use the proxy-verified X-Real-IP.
  */
 public class IpWindowRateLimiter extends OncePerRequestFilter {
     private static final long WINDOW_MILLIS = 60_000L;
     private static final int MAX_TRACKED_IPS = 10_000;
     private static final long CLEANUP_INTERVAL = 256L;
+    // Matches numeric IPv4 or IPv6 literals only (prevents blocking DNS reverse lookups in InetAddress.getByName)
+    private static final Pattern NUMERIC_IP_LITERAL = Pattern.compile("^[0-9a-fA-F:.]+$");
 
     private final int maxRequestsPerMinute;
     private final ObjectMapper objectMapper;
     private final List<CidrBlock> trustedProxies;
     private final Map<String, WindowCounter> counters = new ConcurrentHashMap<>();
     private final AtomicLong requestSequence = new AtomicLong();
-
-    public IpWindowRateLimiter(int maxRequestsPerMinute, ObjectMapper objectMapper) {
-        this(maxRequestsPerMinute, objectMapper, "");
-    }
 
     public IpWindowRateLimiter(int maxRequestsPerMinute, ObjectMapper objectMapper, String trustedProxyCidrs) {
         if (maxRequestsPerMinute <= 0) {
@@ -133,11 +132,30 @@ public class IpWindowRateLimiter extends OncePerRequestFilter {
         return remoteAddr;
     }
 
-    private boolean isTrustedProxy(String ip) {
+    public static boolean isLoopbackAddress(String ip) {
+        byte[] addr = parseIpLiteral(ip);
+        if (addr == null) {
+            return false;
+        }
+        if (addr.length == 4) {
+            return (addr[0] & 0xFF) == 127;
+        }
+        if (addr.length == 16) {
+            for (int i = 0; i < 15; i++) {
+                if (addr[i] != 0) {
+                    return false;
+                }
+            }
+            return addr[15] == 1;
+        }
+        return false;
+    }
+
+    boolean isTrustedProxy(String ip) {
         if (trustedProxies.isEmpty()) {
             return false;
         }
-        byte[] addr = parseIpv4(ip);
+        byte[] addr = parseIpLiteral(ip);
         if (addr == null) {
             return false;
         }
@@ -172,47 +190,72 @@ public class IpWindowRateLimiter extends OncePerRequestFilter {
                 continue;
             }
             String[] parts = trimmed.split("/", 2);
-            byte[] base = parseIpv4(parts[0]);
+            byte[] base = parseIpLiteral(parts[0]);
             if (base == null) {
                 throw new IllegalArgumentException("CIDR trusted proxy không hợp lệ: " + trimmed);
             }
-            int prefix = parts.length == 2 ? Integer.parseInt(parts[1]) : 32;
-            if (prefix < 0 || prefix > 32) {
-                throw new IllegalArgumentException("Prefix CIDR không hợp lệ: " + trimmed);
+            int maxBits = base.length * 8;
+            int prefix;
+            try {
+                prefix = parts.length == 2 ? Integer.parseInt(parts[1]) : maxBits;
+            } catch (NumberFormatException ex) {
+                throw new IllegalArgumentException("Prefix CIDR không hợp lệ: " + trimmed, ex);
             }
-            blocks.add(new CidrBlock(toInt(base), prefix == 0 ? 0 : (~0 << (32 - prefix))));
+            if (prefix < 0 || prefix > maxBits) {
+                throw new IllegalArgumentException("Prefix CIDR vượt giới hạn (" + maxBits + "): " + trimmed);
+            }
+            blocks.add(new CidrBlock(base, prefix));
         }
         return List.copyOf(blocks);
     }
 
-    private static byte[] parseIpv4(String ip) {
+    private static byte[] parseIpLiteral(String ip) {
+        if (ip == null) {
+            return null;
+        }
+        String clean = ip.trim();
+        // Strip bracketed IPv6 if present: [::1] -> ::1
+        if (clean.startsWith("[") && clean.endsWith("]")) {
+            clean = clean.substring(1, clean.length() - 1);
+        }
+        if (clean.isEmpty() || !NUMERIC_IP_LITERAL.matcher(clean).matches()) {
+            return null;
+        }
+        if (clean.indexOf(':') < 0 && clean.split("\\.", -1).length != 4) {
+            return null;
+        }
         try {
-            String[] octets = ip.trim().split("\\.");
-            if (octets.length != 4) {
-                return null;
-            }
-            InetAddress parsed = InetAddress.getByName(ip.trim());
-            byte[] bytes = parsed.getAddress();
-            return bytes.length == 4 ? bytes : null;
+            return InetAddress.getByName(clean).getAddress();
         } catch (Exception ex) {
             return null;
         }
     }
 
-    private static int toInt(byte[] b) {
-        return ((b[0] & 0xFF) << 24)
-                | ((b[1] & 0xFF) << 16)
-                | ((b[2] & 0xFF) << 8)
-                | (b[3] & 0xFF);
-    }
+    private static final class CidrBlock {
+        private final byte[] networkBytes;
+        private final int prefixBits;
 
-    private record CidrBlock(int maskedNetwork, int mask) {
-        CidrBlock {
-            maskedNetwork = maskedNetwork & mask;
+        CidrBlock(byte[] baseAddress, int prefixBits) {
+            this.networkBytes = baseAddress.clone();
+            this.prefixBits = prefixBits;
         }
 
-        boolean matches(byte[] addr) {
-            return (toInt(addr) & mask) == maskedNetwork;
+        boolean matches(byte[] candidate) {
+            if (candidate.length != networkBytes.length) {
+                return false;
+            }
+            int fullBytes = prefixBits / 8;
+            for (int i = 0; i < fullBytes; i++) {
+                if (candidate[i] != networkBytes[i]) {
+                    return false;
+                }
+            }
+            int remBits = prefixBits % 8;
+            if (remBits == 0) {
+                return true;
+            }
+            int mask = (0xFF << (8 - remBits)) & 0xFF;
+            return ((candidate[fullBytes] & mask) == (networkBytes[fullBytes] & mask));
         }
     }
 }

@@ -3,6 +3,14 @@ package vn.edu.sales.application.port.out;
 public interface RuntimeTelemetryPort {
     Snapshot snapshot();
 
+    record PoolStats(
+            int active,
+            int idle,
+            int total,
+            int waiting
+    ) {
+    }
+
     record Snapshot(
             long sqlQueryCount,
             long sqlTotalTimeMicros,
@@ -10,14 +18,8 @@ public interface RuntimeTelemetryPort {
             long primarySqlTotalTimeMicros,
             long replicaSqlQueryCount,
             long replicaSqlTotalTimeMicros,
-            int poolActive,
-            int poolIdle,
-            int poolTotal,
-            int poolWaiting,
-            int replicaPoolActive,
-            int replicaPoolIdle,
-            int replicaPoolTotal,
-            int replicaPoolWaiting,
+            PoolStats primaryPool,
+            PoolStats replicaPool,
             boolean clusterConfigured,
             Boolean replicaHealthy,
             Long replicaLagSeconds

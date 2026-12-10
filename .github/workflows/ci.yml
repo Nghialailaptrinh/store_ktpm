@@ -87,6 +87,8 @@ jobs:
     env:
       COMPOSE_PROJECT_NAME: single-store-db-${{ github.run_id }}-${{ github.run_attempt }}
       APP_BUILD_STAGE: prebuilt-jar
+      EDGE_SUBNET: 172.29.241.0/28
+      GATEKEEPER_IPV4: 172.29.241.2
       MYSQL_USER: single_store_ci_user
       MYSQL_HOST_PORT: '13309'
       API_HOST_PORT: '18091'
@@ -149,6 +151,8 @@ jobs:
     env:
       COMPOSE_PROJECT_NAME: single-store-gw-${{ github.run_id }}-${{ github.run_attempt }}
       APP_BUILD_STAGE: prebuilt-jar
+      EDGE_SUBNET: 172.29.242.0/28
+      GATEKEEPER_IPV4: 172.29.242.2
       MYSQL_USER: single_store_gw_user
       GATEWAY_HOST_PORT: '18080'
       BOOTSTRAP_ADMIN_EMAIL: gw-admin@example.test
@@ -213,6 +217,8 @@ jobs:
     env:
       COMPOSE_PROJECT_NAME: single-store-cluster-${{ github.run_id }}-${{ github.run_attempt }}
       APP_BUILD_STAGE: prebuilt-jar
+      EDGE_SUBNET: 172.29.243.0/28
+      GATEKEEPER_IPV4: 172.29.243.2
       MYSQL_USER: single_store_cluster_user
       GATEWAY_HOST_PORT: '18088'
       BOOTSTRAP_ADMIN_EMAIL: cluster-admin@example.test

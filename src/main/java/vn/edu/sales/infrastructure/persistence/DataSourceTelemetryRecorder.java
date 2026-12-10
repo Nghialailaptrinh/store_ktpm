@@ -17,7 +17,12 @@ import java.util.concurrent.atomic.LongAdder;
 
 /**
  * Instruments Primary and Replica HikariDataSources separately without double-counting
- * across LazyConnectionDataSourceProxy / ReadWriteRoutingDataSource (F05.3.2).
+ * across LazyConnectionDataSourceProxy / ReadWriteRoutingDataSource (F05 & H05.7.5).
+ *
+ * Measurement semantics:
+ * - 1 execution increment = 1 physical JDBC statement/batch round-trip (`execute*` / `executeBatch`).
+ * - Internal ReplicaHealthMonitor probes run on the unwrapped replica pool and are NOT counted here.
+ * - Uninitialized pools report `null` (`PoolStats == null`), never fake `0` metrics.
  */
 public class DataSourceTelemetryRecorder implements RuntimeTelemetryPort {
     private final LongAdder primarySqlCount = new LongAdder();
@@ -90,8 +95,7 @@ public class DataSourceTelemetryRecorder implements RuntimeTelemetryPort {
     private <T extends Statement> T wrapStatement(T delegate, Class<T> iface,
                                                    LongAdder countAdder, LongAdder timeAdder) {
         InvocationHandler handler = (proxy, method, args) -> {
-            String name = method.getName();
-            if (name.startsWith("execute")) {
+            if (isJdbcExecutionMethod(method.getName())) {
                 long startNanos = System.nanoTime();
                 try {
                     return invokeUnwrapped(delegate, method, args);
@@ -104,6 +108,13 @@ public class DataSourceTelemetryRecorder implements RuntimeTelemetryPort {
             return invokeUnwrapped(delegate, method, args);
         };
         return iface.cast(Proxy.newProxyInstance(iface.getClassLoader(), new Class<?>[]{iface}, handler));
+    }
+
+    private static boolean isJdbcExecutionMethod(String name) {
+        return switch (name) {
+            case "execute", "executeQuery", "executeUpdate", "executeLargeUpdate", "executeBatch", "executeLargeBatch" -> true;
+            default -> false;
+        };
     }
 
     private static Object invokeUnwrapped(Object target, Method method, Object[] args) throws Throwable {
@@ -121,11 +132,10 @@ public class DataSourceTelemetryRecorder implements RuntimeTelemetryPort {
         long rCount = replicaSqlCount.sum();
         long rTime = replicaSqlTimeMicros.sum();
 
-        int[] pPool = readPool(primaryHikari);
-        int[] rPool = readPool(replicaHikari);
-
         ReplicaHealthMonitor monitor = this.replicaMonitor;
         boolean cluster = monitor != null && monitor.isClusterConfigured();
+        PoolStats pPool = readPool(primaryHikari);
+        PoolStats rPool = cluster ? readPool(replicaHikari) : null;
         Boolean repHealthy = cluster ? monitor.isReplicaHealthy() : null;
         Long repLag = cluster ? monitor.replicaLagSeconds() : null;
 
@@ -136,27 +146,27 @@ public class DataSourceTelemetryRecorder implements RuntimeTelemetryPort {
                 pTime,
                 rCount,
                 rTime,
-                pPool[0], pPool[1], pPool[2], pPool[3],
-                rPool[0], rPool[1], rPool[2], rPool[3],
+                pPool,
+                rPool,
                 cluster,
                 repHealthy,
                 repLag
         );
     }
 
-    private static int[] readPool(HikariDataSource hikari) {
-        if (hikari == null) {
-            return new int[]{0, 0, 0, 0};
+    private static PoolStats readPool(HikariDataSource hikari) {
+        if (hikari == null || hikari.isClosed()) {
+            return null;
         }
         HikariPoolMXBean mxBean = hikari.getHikariPoolMXBean();
         if (mxBean == null) {
-            return new int[]{0, 0, 0, 0};
+            return null;
         }
-        return new int[]{
+        return new PoolStats(
                 mxBean.getActiveConnections(),
                 mxBean.getIdleConnections(),
                 mxBean.getTotalConnections(),
                 mxBean.getThreadsAwaitingConnection()
-        };
+        );
     }
 }

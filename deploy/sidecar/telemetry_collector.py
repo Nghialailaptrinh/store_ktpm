@@ -1,6 +1,7 @@
-"""Observability Sidecar (shares network_mode: 'service:api') - F05.
+"""Observability Sidecar (shares network_mode: 'service:api') - F05 & H05.
 
-Reads the canonical HealthController telemetry headers from 127.0.0.1:8080/api/health:
+Reads the canonical internal telemetry endpoint 127.0.0.1:8080/api/internal/telemetry:
+- Public /api/health never exposes internal SQL/Pool/Cache metrics.
 - Never substitutes fake 0 when a metric header is missing (records None / null).
 - Distinguishes 0 (measured zero), None (unavailable), and metric parse/scrape errors.
 - Enforces bounded log rotation (SIDECAR_MAX_LOG_BYTES) so disk usage never grows unbounded.
@@ -15,7 +16,7 @@ import urllib.request
 from datetime import datetime, timezone
 
 
-TARGET_URL = os.environ.get("SIDECAR_TARGET_URL", "http://127.0.0.1:8080/api/health")
+TARGET_URL = os.environ.get("SIDECAR_TARGET_URL", "http://127.0.0.1:8080/api/internal/telemetry")
 INTERVAL_SEC = max(2, int(os.environ.get("SIDECAR_INTERVAL_SEC", "10")))
 OUTPUT_FILE = os.environ.get("SIDECAR_LOG_PATH", "/tmp/api-telemetry.jsonl")
 MAX_LOG_BYTES = max(4096, int(os.environ.get("SIDECAR_MAX_LOG_BYTES", str(2 * 1024 * 1024))))

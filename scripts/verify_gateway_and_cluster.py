@@ -258,7 +258,8 @@ def verify_gateway_flows(gateway_url: str, admin_email: str, admin_password: str
 def read_internal_telemetry(project: str | None, compose_files: list[str]) -> dict:
     py_probe = (
         "import urllib.request, json; "
-        "r = urllib.request.urlopen('http://127.0.0.1:8080/api/health', timeout=3); "
+        "opener = urllib.request.build_opener(urllib.request.ProxyHandler({})); "
+        "r = opener.open('http://127.0.0.1:8080/api/internal/telemetry', timeout=3); "
         "print(json.dumps({k.lower(): v for k, v in r.headers.items()}))"
     )
     cmd = compose_cmd(project, compose_files, ["exec", "-T", "telemetry-sidecar", "python3", "-c", py_probe])
