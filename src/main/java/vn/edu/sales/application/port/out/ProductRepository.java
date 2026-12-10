@@ -19,4 +19,12 @@ public interface ProductRepository {
     List<Product> saveAll(List<Product> products);
 
     boolean existsBySku(String sku);
+
+    default List<Product> findLowStockActive(int threshold, int limit) {
+        return findAllActive().stream()
+                .filter(p -> p.stockQuantity() <= threshold)
+                .sorted(java.util.Comparator.comparingInt(Product::stockQuantity).thenComparing(Product::id))
+                .limit(limit)
+                .toList();
+    }
 }

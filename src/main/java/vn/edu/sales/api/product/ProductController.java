@@ -115,7 +115,7 @@ public class ProductController {
             String status,
             Long version
     ) {
-        static ProductResponse from(Product product) {
+        public static ProductResponse from(Product product) {
             return new ProductResponse(
                     product.id(), product.sku(), product.name(), product.description(), product.price(),
                     product.stockQuantity(), product.status().name(), product.version()

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { getStoredToken } from "@/lib/http/client";
 import type { OrderResponse, ProductResponse } from "@/lib/types/api";
-import type { AdminOverviewBffResponse } from "@/app/bff/admin/overview/route";
+import type { AdminOverviewBffResponse } from "@/lib/types/bff";
 
 interface DashboardStatistics {
     totalActiveProducts: number;
@@ -29,7 +29,8 @@ function formatCurrency(amount: number): string {
 
 export default function AdminDashboard() {
     const [orders, setOrders] = useState<OrderResponse[]>([]);
-    const [lowStockProducts, setLowStockProducts] = useState<ProductResponse[]>([]);
+    const [lowStockProducts, setLowStockProducts] = useState<ProductResponse[] | null>([]);
+    const [warnings, setWarnings] = useState<string[]>([]);
     const [statistics, setStatistics] =
         useState<DashboardStatistics>(initialStatistics);
     const [isLoading, setIsLoading] = useState(true);
@@ -60,6 +61,7 @@ export default function AdminDashboard() {
 
                 setOrders(overview.recentOrders);
                 setLowStockProducts(overview.lowStockProducts);
+                setWarnings(overview.warnings ?? []);
 
                 setStatistics({
                     totalActiveProducts: overview.summary.totalActiveProducts,
@@ -214,7 +216,20 @@ export default function AdminDashboard() {
     }
 
     function renderLowStockAlerts() {
-        if (isLoading || error || lowStockProducts.length === 0) {
+        if (isLoading || error) {
+            return null;
+        }
+        if (lowStockProducts === null) {
+            return (
+                <section className="dashboardSection">
+                    <h2 className="sectionTitle">Cảnh báo sắp hết hàng (≤ 5)</h2>
+                    <p role="alert">
+                        {warnings[0] ?? "Không thể tải dữ liệu cảnh báo tồn kho thấp (trạng thái suy giảm)."}
+                    </p>
+                </section>
+            );
+        }
+        if (lowStockProducts.length === 0) {
             return null;
         }
         return (

@@ -2,30 +2,50 @@ package vn.edu.sales.api.order;
 
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import vn.edu.sales.api.product.ProductController.ProductResponse;
 import vn.edu.sales.application.port.out.AdminDashboardReadStore;
 import vn.edu.sales.application.service.AdminDashboardQueryService;
+import vn.edu.sales.application.service.ProductQueryService;
 
 import java.math.BigDecimal;
+import java.util.List;
 
 @RestController
-@RequestMapping("/api/admin/dashboard")
+@RequestMapping("/api/admin")
 public class AdminDashboardController {
-    private final AdminDashboardQueryService service;
+    private final AdminDashboardQueryService dashboardService;
+    private final ProductQueryService productQueryService;
 
-    public AdminDashboardController(AdminDashboardQueryService service) {
-        this.service = service;
+    public AdminDashboardController(
+            AdminDashboardQueryService dashboardService,
+            ProductQueryService productQueryService
+    ) {
+        this.dashboardService = dashboardService;
+        this.productQueryService = productQueryService;
     }
 
-    @GetMapping("/summary")
+    @GetMapping("/dashboard/summary")
     public SummaryResponse summary() {
-        AdminDashboardReadStore.Summary summary = service.getSummary();
+        AdminDashboardReadStore.Summary summary = dashboardService.getSummary();
         return new SummaryResponse(
                 summary.totalActiveProducts(),
                 summary.totalOrders(),
                 summary.pendingOrders(),
                 summary.completedRevenue()
         );
+    }
+
+    @GetMapping("/products/low-stock")
+    public List<ProductResponse> lowStockProducts(
+            @RequestParam(defaultValue = "5") int threshold,
+            @RequestParam(defaultValue = "5") int limit
+    ) {
+        return productQueryService.findLowStock(threshold, limit)
+                .stream()
+                .map(ProductResponse::from)
+                .toList();
     }
 
     public record SummaryResponse(

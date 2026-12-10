@@ -7,6 +7,8 @@ import vn.edu.sales.domain.exception.ResourceNotFoundException;
 import vn.edu.sales.domain.model.Product;
 import vn.edu.sales.domain.model.ProductStatus;
 
+import java.util.List;
+
 public class ProductQueryService {
     private final ProductRepository products;
     private final ProductReadCache cache;
@@ -36,6 +38,16 @@ public class ProductQueryService {
             return products.searchActive(normalized, page, size);
         }
         return cache.getOrLoadPage(normalized, page, size, () -> products.searchActive(normalized, page, size));
+    }
+
+    public List<Product> findLowStock(int threshold, int limit) {
+        if (threshold < 0 || threshold > 10_000) {
+            throw new IllegalArgumentException("threshold phải trong khoảng 0-10000");
+        }
+        if (limit < 1 || limit > 100) {
+            throw new IllegalArgumentException("limit phải trong khoảng 1-100");
+        }
+        return products.findLowStockActive(threshold, limit);
     }
 
     private Product loadActiveById(Long id) {

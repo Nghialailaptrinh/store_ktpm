@@ -1,0 +1,93 @@
+"""Regression tests for F05: Observability Sidecar header contract parity with HealthController.java,
+missing-header `None` semantics (never fake `0`), error recording, and bounded JSONL rotation.
+"""
+import importlib.util
+import json
+from pathlib import Path
+import re
+import tempfile
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SIDECAR_PATH = ROOT / "deploy" / "sidecar" / "telemetry_collector.py"
+HEALTH_JAVA = ROOT / "src/main/java/vn/edu/sales/api/system/HealthController.java"
+
+spec = importlib.util.spec_from_file_location("telemetry_collector", SIDECAR_PATH)
+sidecar = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(sidecar)
+
+
+class TelemetrySidecarContractTest(unittest.TestCase):
+    def test_every_header_read_by_sidecar_exists_in_health_controller(self):
+        java_text = HEALTH_JAVA.read_text(encoding="utf-8")
+        emitted_headers = set(re.findall(r'headers\.set\("([^"]+)"', java_text))
+        sidecar_text = SIDECAR_PATH.read_text(encoding="utf-8")
+        consumed_headers = set(re.findall(r'parse_optional_(?:int|float|bool)\(headers,\s*"([^"]+)"', sidecar_text))
+        self.assertTrue(consumed_headers, "Sidecar did not declare any headers")
+        self.assertTrue(
+            consumed_headers.issubset(emitted_headers),
+            f"Sidecar reads headers not emitted by HealthController: {consumed_headers - emitted_headers}",
+        )
+
+    def test_missing_headers_yield_none_never_fake_zero(self):
+        parsed = sidecar.parse_telemetry_response({}, b'{"status":"UP"}')
+        self.assertEqual(parsed["status"], "UP")
+        self.assertIsNone(parsed["sqlQueries"])
+        self.assertIsNone(parsed["primarySqlQueries"])
+        self.assertIsNone(parsed["replicaSqlQueries"])
+        self.assertIsNone(parsed["cacheHits"])
+        self.assertIsNone(parsed["poolActive"])
+        self.assertIsNone(parsed["replicaHealthy"])
+        self.assertIsNone(parsed["metricErrors"])
+
+    def test_measured_zeros_and_cluster_metrics_parse_accurately(self):
+        headers = {
+            "X-Sql-Queries": "15",
+            "X-Sql-Time-Us": "4200",
+            "X-Primary-Sql-Queries": "3",
+            "X-Primary-Sql-Time-Us": "1200",
+            "X-Replica-Sql-Queries": "12",
+            "X-Replica-Sql-Time-Us": "3000",
+            "X-Cache-Hits": "0",
+            "X-Cache-Misses": "4",
+            "X-Cache-Evictions": "0",
+            "X-Cache-Hit-Rate": "0.0000",
+            "X-Pool-Active": "1",
+            "X-Pool-Idle": "4",
+            "X-Pool-Total": "5",
+            "X-Pool-Waiting": "0",
+            "X-Cluster-Enabled": "true",
+            "X-Replica-Healthy": "true",
+            "X-Replica-Lag-Sec": "0",
+        }
+        parsed = sidecar.parse_telemetry_response(headers, b'{"status":"UP"}')
+        self.assertEqual(parsed["sqlQueries"], 15)
+        self.assertEqual(parsed["primarySqlQueries"], 3)
+        self.assertEqual(parsed["replicaSqlQueries"], 12)
+        self.assertEqual(parsed["cacheHits"], 0)
+        self.assertEqual(parsed["poolWaiting"], 0)
+        self.assertTrue(parsed["clusterEnabled"])
+        self.assertTrue(parsed["replicaHealthy"])
+        self.assertEqual(parsed["replicaLagSeconds"], 0)
+        self.assertIsNone(parsed["metricErrors"])
+
+    def test_malformed_header_records_metric_error_and_none(self):
+        parsed = sidecar.parse_telemetry_response({"X-Sql-Queries": "not-an-int"}, b'{"status":"UP"}')
+        self.assertIsNone(parsed["sqlQueries"])
+        self.assertIsNotNone(parsed["metricErrors"])
+
+    def test_bounded_log_rotation_caps_file_growth(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log_file = Path(tmp) / "telemetry.jsonl"
+            for idx in range(30):
+                sidecar.write_bounded_jsonl(log_file, {"seq": idx, "msg": "x" * 200}, max_bytes=1024)
+            self.assertTrue(log_file.exists())
+            self.assertLessEqual(log_file.stat().st_size, 1024)
+            rotated = Path(str(log_file) + ".1")
+            self.assertTrue(rotated.exists())
+            self.assertLessEqual(rotated.stat().st_size, 1024)
+
+
+if __name__ == "__main__":
+    unittest.main()

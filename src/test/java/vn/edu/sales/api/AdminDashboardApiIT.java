@@ -94,6 +94,40 @@ class AdminDashboardApiIT {
         assertThat(queriesAfter - queriesBefore).isLessThanOrEqualTo(2L);
     }
 
+    @Test
+    void lowStockEndpointFindsZeroStockProductsBeyondFirstFiftyProductsAndValidatesBounds() throws Exception {
+        // Seed 60 well-stocked products first
+        for (int i = 1; i <= 60; i++) {
+            products.save(new Product(
+                    null, "BULK-" + i, "Bulk Product " + i, "",
+                    new BigDecimal("100000.00"), 50, ProductStatus.ACTIVE, null));
+        }
+        // Product #61 and #62 (outside the first 50 products!) have low/zero stock
+        products.save(new Product(null, "LOW-61", "Critical Zero Stock", "", new BigDecimal("150000.00"), 0, ProductStatus.ACTIVE, null));
+        products.save(new Product(null, "LOW-62", "Near Empty Stock", "", new BigDecimal("150000.00"), 3, ProductStatus.ACTIVE, null));
+        products.save(new Product(null, "INACTIVE-ZERO", "Inactive Zero", "", new BigDecimal("150000.00"), 0, ProductStatus.INACTIVE, null));
+
+        // RBAC & bounds validation
+        mvc.perform(get("/api/admin/products/low-stock").header("Authorization", customerToken))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/admin/products/low-stock?threshold=-1&limit=5").header("Authorization", adminToken))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/admin/products/low-stock?threshold=5&limit=500").header("Authorization", adminToken))
+                .andExpect(status().isBadRequest());
+
+        var res = mvc.perform(get("/api/admin/products/low-stock?threshold=5&limit=5")
+                        .header("Authorization", adminToken))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        JsonNode arr = json.readTree(res.getResponse().getContentAsString());
+        assertThat(arr.size()).isEqualTo(2);
+        assertThat(arr.get(0).get("sku").asText()).isEqualTo("LOW-61");
+        assertThat(arr.get(0).get("stockQuantity").asInt()).isZero();
+        assertThat(arr.get(1).get("sku").asText()).isEqualTo("LOW-62");
+        assertThat(arr.get(1).get("stockQuantity").asInt()).isEqualTo(3);
+    }
+
     private void insertOrder(String code, String status, BigDecimal totalAmount) {
         jdbc.update("""
                 INSERT INTO orders(order_code, user_id, recipient_name, recipient_phone, shipping_address, status, total_amount, created_at, updated_at)

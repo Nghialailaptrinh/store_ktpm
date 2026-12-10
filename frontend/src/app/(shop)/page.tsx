@@ -7,9 +7,9 @@ import { useAuth } from '@/features/auth/context/auth';
 import { addItemToCart } from '@/features/cart/api/cartApi';
 import ProductGrid from '@/features/catalog/components/ProductGrid';
 import { formatVND } from '@/lib/format';
-import { getStoredToken } from '@/lib/http/client';
+import { getStoredToken, setStoredToken } from '@/lib/http/client';
 import type { Product } from '@/lib/types/models';
-import type { CustomerStorefrontBffResponse } from '@/app/bff/customer/storefront/route';
+import type { CustomerStorefrontBffResponse } from '@/lib/types/bff';
 
 export default function HomePage() {
   const [featured, setFeatured] = useState<Product[]>([]);
@@ -33,6 +33,12 @@ export default function HomePage() {
     const data = body as CustomerStorefrontBffResponse;
     setFeatured(data.featuredProducts);
     setCartSummary(data.cartSummary);
+    if (data.authStatus === 'TOKEN_INVALID') {
+      setStoredToken(null);
+      setNotice(data.warnings[0] ?? 'Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.');
+    } else if (data.degraded && data.warnings.length > 0) {
+      setNotice(data.warnings[0]);
+    }
   }, []);
 
   useEffect(() => {
