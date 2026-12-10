@@ -653,6 +653,17 @@ def run_jvm_model(
         Path(jvm_log.name).unlink(missing_ok=True)
 
 
+def compose_up_with_retry(up_cmd: list[str], down_cmd: list[str], env: dict[str, str]) -> None:
+    for attempt in range(2):
+        proc = subprocess.run(up_cmd, cwd=REPO, env=env, check=False)
+        if proc.returncode == 0:
+            return
+        if attempt == 0:
+            subprocess.run(down_cmd, cwd=REPO, env=env, check=False)
+            time.sleep(3.0)
+    raise RuntimeError(f"Docker Compose stack failed to start after retry: {' '.join(up_cmd)}")
+
+
 def docker_image_exists(tag: str) -> bool:
     proc = subprocess.run(["docker", "image", "inspect", tag], capture_output=True, text=True, check=False)
     return proc.returncode == 0
@@ -871,7 +882,7 @@ def run_docker_gateway_and_bff_models(duration_sec: float, repetitions: int) -> 
         "-f", "compose.yaml", "down", "--volumes", "--remove-orphans",
     ]
     try:
-        subprocess.run(up_cmd, cwd=REPO, env=env, check=True)
+        compose_up_with_retry(up_cmd, down_cmd, env)
         admin_hdr, buyer_hdrs, product_ids, hot_product_id = seed_dataset(base_url, admin_email, admin_pw)
         tel_reader = lambda: read_docker_telemetry(project, compose_files, env)
 
@@ -954,8 +965,10 @@ def run_docker_cluster_models(duration_sec: float, repetitions: int) -> tuple[di
         "docker", "compose", "--env-file", ".env.example", "--project-name", project,
         "-f", "compose.yaml", "-f", "compose.cluster.yaml",
     ]
+    up_cmd = [*base_cmd, "up", "--build", "--pull", "never", "-d", "--wait", "--wait-timeout", "300"]
+    down_cmd = [*base_cmd, "down", "--volumes", "--remove-orphans"]
     try:
-        subprocess.run([*base_cmd, "up", "--build", "--pull", "never", "-d", "--wait", "--wait-timeout", "300"], cwd=REPO, env=env, check=True)
+        compose_up_with_retry(up_cmd, down_cmd, env)
         tel_reader = lambda: read_docker_telemetry(project, compose_files, env)
         deadline = time.time() + 30
         while time.time() < deadline:
