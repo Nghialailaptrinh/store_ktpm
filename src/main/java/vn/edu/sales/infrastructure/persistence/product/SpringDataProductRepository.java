@@ -27,4 +27,7 @@ public interface SpringDataProductRepository extends JpaRepository<ProductJpaEnt
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from ProductJpaEntity p where p.id in :ids order by p.id")
     List<ProductJpaEntity> findAllByIdsForUpdate(@Param("ids") List<Long> ids);
+
+    List<ProductJpaEntity> findByStatusAndStockQuantityLessThanEqualOrderByStockQuantityAscIdAsc(
+            ProductStatus status, int stockQuantity, Pageable pageable);
 }

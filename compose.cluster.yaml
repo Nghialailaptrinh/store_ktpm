@@ -1,0 +1,63 @@
+# Primary-Replica Database Cluster + Observability Sidecar overlay (F03 & F05)
+# Usage: docker compose -f compose.yaml -f compose.cluster.yaml up --build -d --wait
+services:
+  mysql:
+    environment:
+      MYSQL_REPLICA_PASSWORD: ${MYSQL_REPLICA_PASSWORD:?Set MYSQL_REPLICA_PASSWORD in .env for cluster mode}
+
+  mysql-replica:
+    image: mysql:8.4
+    command:
+      - --server-id=2
+      - --log-bin=mysql-replica-bin
+      - --relay-log=mysql-relay-bin
+      - --binlog-format=ROW
+      - --gtid-mode=ON
+      - --enforce-gtid-consistency=ON
+      - --read-only=ON
+      - --super-read-only=ON
+      - --skip-Replica-start=OFF
+    environment:
+      # Deliberately omit MYSQL_DATABASE and MYSQL_USER so Replica creates zero local divergent GTIDs
+      # and replicates schema + application user cleanly from Primary via GTID auto-positioning.
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+      MYSQL_REPLICA_PASSWORD: ${MYSQL_REPLICA_PASSWORD:?Set MYSQL_REPLICA_PASSWORD in .env for cluster mode}
+      MYSQL_PRIMARY_HOST: mysql
+      MYSQL_PRIMARY_PORT: "3306"
+    volumes:
+      - mysql_replica_data:/var/lib/mysql
+      - ./deploy/mysql/init-replica.sh:/docker-entrypoint-initdb.d/10-init-replica.sh:ro
+      - ./deploy/mysql/replica-healthcheck.sh:/usr/local/bin/replica-healthcheck.sh:ro
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - db_net
+    healthcheck:
+      test: ["CMD", "/bin/sh", "/usr/local/bin/replica-healthcheck.sh"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 35s
+
+  api:
+    environment:
+      DB_CLUSTER_REQUIRED: "true"
+      REPLICA_DB_URL: ${REPLICA_DB_URL:-jdbc:mysql://mysql-replica:3306/single_store_team?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Bangkok}
+
+  telemetry-sidecar:
+    image: python:3.12-alpine
+    network_mode: "service:api"
+    environment:
+      SIDECAR_TARGET_URL: http://127.0.0.1:8080/api/internal/telemetry
+      SIDECAR_INTERVAL_SEC: "10"
+      SIDECAR_MAX_LOG_BYTES: "2097152"
+    volumes:
+      - ./deploy/sidecar/telemetry_collector.py:/app/telemetry_collector.py:ro
+    command: ["python3", "/app/telemetry_collector.py"]
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  mysql_replica_data:

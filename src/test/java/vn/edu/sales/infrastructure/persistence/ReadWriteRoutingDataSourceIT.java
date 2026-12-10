@@ -9,6 +9,8 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import vn.edu.sales.application.port.out.ProductReadCache;
+import vn.edu.sales.application.port.out.RuntimeTelemetryPort;
+import vn.edu.sales.application.port.out.TransactionRunner;
 import vn.edu.sales.application.port.out.UserRepository;
 import vn.edu.sales.application.service.AdminDashboardQueryService;
 import vn.edu.sales.application.service.CartService;
@@ -27,12 +29,18 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+/**
+ * Verifies F04 Consistency-Aware Read/Write Splitting & Replica Fail-Safe Logic
+ * (Note: tests routing policy & per-pool SQL counters against two isolated H2 schemas;
+ * real MySQL GTID replication is tested separately via Docker Compose cluster verification).
+ */
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:h2:mem:cluster-primary-db;MODE=MySQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE",
         "app.datasource.replica.url=jdbc:h2:mem:cluster-replica-db;MODE=MySQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE",
+        "app.datasource.cluster-required=true",
         "spring.jpa.hibernate.ddl-auto=create-drop",
         "app.seed.enabled=false",
-        "app.cache.product.enabled=false"
+        "app.cache.product.enabled=true"
 })
 class ReadWriteRoutingDataSourceIT {
 
@@ -46,6 +54,9 @@ class ReadWriteRoutingDataSourceIT {
     @Autowired CartService cartService;
     @Autowired UserRepository users;
     @Autowired ProductReadCache productCache;
+    @Autowired ReplicaHealthMonitor replicaHealthMonitor;
+    @Autowired RuntimeTelemetryPort telemetry;
+    @Autowired TransactionRunner transactionRunner;
 
     private JdbcTemplate primaryJdbc;
     private JdbcTemplate replicaJdbc;
@@ -55,7 +66,6 @@ class ReadWriteRoutingDataSourceIT {
         primaryJdbc = new JdbcTemplate(primaryDataSource);
         replicaJdbc = new JdbcTemplate(replicaDataSource);
 
-        // Initialize JPA base tables on the distinct in-memory REPLICA database
         replicaJdbc.execute("""
                 CREATE TABLE IF NOT EXISTS users (
                     id BIGINT AUTO_INCREMENT PRIMARY KEY,
@@ -117,18 +127,19 @@ class ReadWriteRoutingDataSourceIT {
             replicaJdbc.update("DELETE FROM " + table);
         }
         productCache.clear();
+        assertThat(replicaHealthMonitor.probeNow()).isTrue();
     }
 
     @Test
-    void readOnlyQueriesRouteToReplicaWhileWritesAndLocksStayOnPrimaryImmuneToReplicationLag() {
-        // 1. Seed a product and an order ONLY on REPLICA (absent from PRIMARY)
+    void eventualReadsUseReplicaWhileStrongReadsWritesAndCacheReloadsUsePrimary() {
+        // Seed marker product & completed order ONLY on REPLICA
         replicaJdbc.update("""
                 INSERT INTO users(id, email, password_hash, full_name, role, status)
                 VALUES (901, 'rep-user@example.test', 'hash', 'Replica User', 'CUSTOMER', 'ACTIVE')
                 """);
         replicaJdbc.update("""
                 INSERT INTO products(id, sku, name, description, price, stock_quantity, status, version)
-                VALUES (501, 'REPLICA-ONLY-SKU', 'Replica Marker Product', 'From replica', 150000.00, 12, 'ACTIVE', 0)
+                VALUES (501, 'REPLICA-ONLY-SKU', 'Replica Catalog Product', 'From replica', 150000.00, 12, 'ACTIVE', 0)
                 """);
         replicaJdbc.update("""
                 INSERT INTO orders(id, order_code, user_id, recipient_name, recipient_phone, shipping_address, status, total_amount, created_at, updated_at)
@@ -136,48 +147,73 @@ class ReadWriteRoutingDataSourceIT {
                 """);
         replicaJdbc.update("""
                 INSERT INTO order_items(id, order_id, product_id, product_name, unit_price, quantity, line_total)
-                VALUES (801, 701, 501, 'Replica Marker Product', 150000.00, 3, 450000.00)
+                VALUES (801, 701, 501, 'Replica Catalog Product', 150000.00, 3, 450000.00)
                 """);
 
-        // Verify PRIMARY is completely empty before running read queries
-        assertThat(primaryJdbc.queryForObject("SELECT COUNT(*) FROM products", Integer.class)).isZero();
-        assertThat(primaryJdbc.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isZero();
+        var beforeSnap = telemetry.snapshot();
 
-        // Read-only queries MUST hit REPLICA and observe replica-seeded rows
+        // 1. Eventual-consistency reads (Catalog search & Admin Dashboard summary) hit REPLICA
         var catalogPage = productQueryService.search("", 0, 10);
         assertThat(catalogPage.items()).extracting(Product::sku).containsExactly("REPLICA-ONLY-SKU");
-        assertThat(productQueryService.getById(501L).name()).isEqualTo("Replica Marker Product");
-
-        var orderPage = orderQueryService.findMine(901L, 0, 10);
-        assertThat(orderPage.items()).extracting(Order::orderCode).containsExactly("ORD-REPLICA-1");
 
         var summary = dashboardQueryService.getSummary();
         assertThat(summary.totalActiveProducts()).isEqualTo(1L);
         assertThat(summary.completedRevenue()).isEqualByComparingTo("450000.00");
 
-        // 2. Execute write + cart + checkout flow while REPLICA lags behind (does NOT have PRIMARY rows!)
-        users.save(new User(null, "admin-primary@example.test", "hash", "Primary Admin", Role.ADMIN, UserStatus.ACTIVE, null));
-        users.save(new User(null, "buyer-primary@example.test", "hash", "Primary Buyer", Role.CUSTOMER, UserStatus.ACTIVE, null));
+        var afterReplicaReads = telemetry.snapshot();
+        assertThat(afterReplicaReads.replicaSqlQueryCount()).isGreaterThan(beforeSnap.replicaSqlQueryCount());
+        assertThat(afterReplicaReads.primarySqlQueryCount()).isEqualTo(beforeSnap.primarySqlQueryCount());
 
-        Product primaryProduct = productService.create(
-                "admin-primary@example.test", "PRIMARY-SKU-01", "Primary Write Product",
-                "Written to primary", new BigDecimal("200000.00"), 10);
+        // 2. Strong-consistency flows: Admin creates & updates product, Customer checks out and immediately views Order History
+        users.save(new User(null, "admin-p@example.test", "hash", "Primary Admin", Role.ADMIN, UserStatus.ACTIVE, null));
+        User buyer = users.save(new User(null, "buyer-p@example.test", "hash", "Primary Buyer", Role.CUSTOMER, UserStatus.ACTIVE, null));
 
-        // Confirm write went strictly to PRIMARY and did NOT touch REPLICA
-        assertThat(primaryJdbc.queryForObject(
-                "SELECT COUNT(*) FROM products WHERE sku = 'PRIMARY-SKU-01'", Integer.class)).isEqualTo(1);
-        assertThat(replicaJdbc.queryForObject(
-                "SELECT COUNT(*) FROM products WHERE sku = 'PRIMARY-SKU-01'", Integer.class)).isZero();
+        Product created = productService.create("admin-p@example.test", "PRIMARY-SKU-1", "Laptop V1", "Init", new BigDecimal("1000000.00"), 10);
+        // Simulate stale old price on REPLICA for the same product ID
+        replicaJdbc.update("""
+                INSERT INTO products(id, sku, name, description, price, stock_quantity, status, version)
+                VALUES (?, 'PRIMARY-SKU-1', 'Stale Replica Laptop', 'Stale', 500000.00, 99, 'ACTIVE', 0)
+                """, created.id());
 
-        // Cart put + checkout MUST stay on PRIMARY (joining outer write transaction), succeeding cleanly
-        // with zero oversell despite REPLICA not yet having PRIMARY-SKU-01 (simulated replication lag!).
-        cartService.put("buyer-primary@example.test", primaryProduct.id(), 3);
-        Order createdOrder = cartService.checkout("buyer-primary@example.test", "Primary Buyer", "0912345678", "144 Xuan Thuy");
+        // Admin updates price on PRIMARY (evicts cache after commit) -> next getById MUST load fresh PRIMARY price (1,200,000), NOT stale REPLICA (500,000)!
+        productService.update("admin-p@example.test", created.id(), "Laptop V2 Fresh", "Updated", new BigDecimal("1200000.00"), 10);
+        Product detailAfterUpdate = productQueryService.getById(created.id());
+        assertThat(detailAfterUpdate.name()).isEqualTo("Laptop V2 Fresh");
+        assertThat(detailAfterUpdate.price()).isEqualByComparingTo("1200000.00");
 
-        assertThat(createdOrder.totalAmount()).isEqualByComparingTo("600000.00");
-        assertThat(primaryJdbc.queryForObject(
-                "SELECT stock_quantity FROM products WHERE id = ?", Integer.class, primaryProduct.id())).isEqualTo(7);
-        assertThat(replicaJdbc.queryForObject(
-                "SELECT COUNT(*) FROM orders WHERE order_code = ?", Integer.class, createdOrder.orderCode())).isZero();
+        // Customer places order -> immediately opens Order History -> MUST see new order from PRIMARY despite Replica lag!
+        cartService.put("buyer-p@example.test", created.id(), 2);
+        Order order = cartService.checkout("buyer-p@example.test", "Primary Buyer", "0912345678", "144 Xuan Thuy");
+
+        var myHistory = orderQueryService.findMine(buyer.id(), 0, 10);
+        assertThat(myHistory.items()).extracting(Order::orderCode).containsExactly(order.orderCode());
+
+        // 3. Reads inside an active write transaction NEVER switch to Replica
+        productCache.clear();
+        var insideWriteTxPage = transactionRunner.execute(() -> productQueryService.search("PRIMARY-SKU-1", 0, 10));
+        assertThat(insideWriteTxPage.items()).extracting(Product::name).containsExactly("Laptop V2 Fresh");
+    }
+
+    @Test
+    void replicaUnavailableFailsSafeEventualReadsToPrimaryWithoutDisruptingWrites() {
+        users.save(new User(null, "admin-fs@example.test", "hash", "Admin", Role.ADMIN, UserStatus.ACTIVE, null));
+        users.save(new User(null, "buyer-fs@example.test", "hash", "Buyer", Role.CUSTOMER, UserStatus.ACTIVE, null));
+        Product p = productService.create("admin-fs@example.test", "FAILSAFE-01", "Resilient Mouse", "", new BigDecimal("300000.00"), 5);
+        productCache.clear();
+
+        // Simulate Replica outage by dropping products table on Replica
+        replicaJdbc.execute("DROP TABLE products CASCADE");
+
+        // Eventual-consistency catalog search fails safe to PRIMARY and marks replicaHealthy = false
+        var page = productQueryService.search("", 0, 10);
+        assertThat(page.items()).extracting(Product::sku).containsExactly("FAILSAFE-01");
+        assertThat(telemetry.snapshot().replicaHealthy()).isFalse();
+
+        // Checkout & writes on PRIMARY continue operating without error
+        cartService.put("buyer-fs@example.test", p.id(), 2);
+        Order order = cartService.checkout("buyer-fs@example.test", "Buyer", "0909090909", "Hanoi");
+        assertThat(order.totalAmount()).isEqualByComparingTo("600000.00");
+        assertThat(primaryJdbc.queryForObject("SELECT stock_quantity FROM products WHERE id = ?", Integer.class, p.id()))
+                .isEqualTo(3);
     }
 }

@@ -6,10 +6,21 @@ public interface RuntimeTelemetryPort {
     record Snapshot(
             long sqlQueryCount,
             long sqlTotalTimeMicros,
+            long primarySqlQueryCount,
+            long primarySqlTotalTimeMicros,
+            long replicaSqlQueryCount,
+            long replicaSqlTotalTimeMicros,
             int poolActive,
             int poolIdle,
             int poolTotal,
-            int poolWaiting
+            int poolWaiting,
+            int replicaPoolActive,
+            int replicaPoolIdle,
+            int replicaPoolTotal,
+            int replicaPoolWaiting,
+            boolean clusterConfigured,
+            Boolean replicaHealthy,
+            Long replicaLagSeconds
     ) {
     }
 }

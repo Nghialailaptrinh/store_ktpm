@@ -2,7 +2,6 @@ package vn.edu.sales.infrastructure.persistence.order;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
-import org.springframework.transaction.annotation.Transactional;
 import vn.edu.sales.application.port.out.OrderReadStore;
 import vn.edu.sales.application.service.OrderService;
 import vn.edu.sales.domain.model.Order;
@@ -22,8 +21,11 @@ public class JdbcOrderReadStore implements OrderReadStore {
         this.jdbc = jdbc;
     }
 
+    /**
+     * Strong consistency (PRIMARY): order history must immediately reflect newly placed or cancelled
+     * orders even when Read Replica lags behind Primary (F04.3.1).
+     */
     @Override
-    @Transactional(readOnly = true)
     public OrderService.OrderPage findPage(Long userId, OrderStatus status, String code, int page, int size) {
         if (page < 0 || size < 1 || size > 100) {
             throw new IllegalArgumentException("page phải >= 0 và size trong khoảng 1-100");

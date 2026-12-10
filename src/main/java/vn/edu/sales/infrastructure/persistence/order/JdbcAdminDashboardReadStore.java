@@ -1,9 +1,10 @@
 package vn.edu.sales.infrastructure.persistence.order;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
-import org.springframework.transaction.annotation.Transactional;
 import vn.edu.sales.application.port.out.AdminDashboardReadStore;
+import vn.edu.sales.infrastructure.persistence.ReplicaHealthMonitor;
 
 import java.math.BigDecimal;
 
@@ -19,14 +20,30 @@ public class JdbcAdminDashboardReadStore implements AdminDashboardReadStore {
             """;
 
     private final JdbcTemplate jdbc;
+    private final ReplicaHealthMonitor replicaMonitor;
 
     public JdbcAdminDashboardReadStore(JdbcTemplate jdbc) {
+        this(jdbc, null);
+    }
+
+    @Autowired
+    public JdbcAdminDashboardReadStore(
+            JdbcTemplate jdbc,
+            @Autowired(required = false) ReplicaHealthMonitor replicaMonitor
+    ) {
         this.jdbc = jdbc;
+        this.replicaMonitor = replicaMonitor;
     }
 
     @Override
-    @Transactional(readOnly = true)
     public Summary loadSummary() {
+        if (replicaMonitor != null) {
+            return replicaMonitor.executeEventualRead(this::querySummary);
+        }
+        return querySummary();
+    }
+
+    private Summary querySummary() {
         return jdbc.queryForObject(SUMMARY_SQL, (rs, rowNum) -> {
             BigDecimal revenue = rs.getBigDecimal("completed_revenue");
             return new Summary(
