@@ -1,0 +1,3 @@
+# Runtime & test dependencies for performance/run_architecture_benchmarks.py and run_phase2_benchmarks.py (R01)
+psutil>=5.9,<8.0
+urllib3>=2.0,<3.0

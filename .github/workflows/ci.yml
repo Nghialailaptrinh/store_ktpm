@@ -28,12 +28,20 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: performance/requirements.txt
+      - name: Install benchmark Python dependencies
+        run: python -m pip install -r performance/requirements.txt
       - name: Verify unit, architecture and integration tests & package executable JAR
         run: bash mvnw -B --no-transfer-progress $MAVEN_RETRY_OPTS verify
       - name: Verify OpenAPI, MySQL init scripts, telemetry sidecar, and verifier unit tests
-        run: python3 -m unittest discover -s scripts -p 'test_*.py'
+        run: python -m unittest discover -s scripts -p 'test_*.py'
       - name: Verify benchmark & load report unit tests
-        run: python3 -m unittest discover -s performance -p 'test_*.py'
+        run: python -m unittest discover -s performance -p 'test_*.py'
       - name: Upload commit-pinned Spring Boot JAR for integration jobs (avoids duplicate Maven Central 429s)
         uses: actions/upload-artifact@v4
         with:

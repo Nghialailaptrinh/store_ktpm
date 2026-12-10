@@ -8,6 +8,18 @@ from performance.run_architecture_benchmarks import percentile, write_markdown_r
 
 
 class ArchitectureBenchmarkReportTest(unittest.TestCase):
+    def test_performance_requirements_and_ci_install_step_are_declared(self):
+        repo_root = Path(__file__).resolve().parents[1]
+        req_file = repo_root / "performance" / "requirements.txt"
+        self.assertTrue(req_file.is_file(), "Missing performance/requirements.txt (R01)")
+        req_text = req_file.read_text(encoding="utf-8")
+        self.assertIn("psutil", req_text)
+        self.assertIn("urllib3", req_text)
+
+        ci_text = (repo_root / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        self.assertIn("actions/setup-python@v5", ci_text)
+        self.assertIn("python -m pip install -r performance/requirements.txt", ci_text)
+
     def test_percentile_handles_empty_and_ordered_samples(self):
         self.assertEqual(percentile([], 95), 0.0)
         self.assertEqual(percentile([10.0, 20.0, 30.0, 40.0, 100.0], 50), 30.0)
