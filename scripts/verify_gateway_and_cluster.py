@@ -350,6 +350,24 @@ def verify_cluster_flows(
     if ro_flags != "1:1":
         raise RuntimeError(f"Replica must enforce read_only=1 and super_read_only=1, got {ro_flags}")
 
+    # 1b. R03: Verify bootstrap completion marker, zero leftover temporary snapshot files, and idempotent re-entry
+    boot_marker = subprocess.check_output(
+        compose_cmd(project, compose_files, ["exec", "-T", "mysql-replica", "cat", "/var/lib/mysql/.store_ktpm_replica_bootstrap_state"]),
+        text=True,
+    ).strip()
+    if boot_marker != "COMPLETED":
+        raise RuntimeError(f"Expected replica bootstrap state COMPLETED (R03), got {boot_marker!r}")
+    leftover_snaps = subprocess.check_output(
+        compose_cmd(project, compose_files, ["exec", "-T", "mysql-replica", "sh", "-c", "ls /tmp/replica-snapshot.* 2>/dev/null || true"]),
+        text=True,
+    ).strip()
+    if leftover_snaps:
+        raise RuntimeError(f"Temporary snapshot file leaked on mysql-replica (R03): {leftover_snaps}")
+    subprocess.run(
+        compose_cmd(project, compose_files, ["exec", "-T", "mysql-replica", "/bin/sh", "/usr/local/bin/provision-cluster.sh"]),
+        check=True,
+    )
+
     # 2. Verify Replica strictly rejects application user write attempts
     app_user = os.environ.get("MYSQL_USER", "single_store_team_user")
     reject_cmd = compose_cmd(
