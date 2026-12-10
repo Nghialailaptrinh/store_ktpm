@@ -22,10 +22,6 @@ public class JdbcAdminDashboardReadStore implements AdminDashboardReadStore {
     private final JdbcTemplate jdbc;
     private final ReplicaHealthMonitor replicaMonitor;
 
-    public JdbcAdminDashboardReadStore(JdbcTemplate jdbc) {
-        this(jdbc, null);
-    }
-
     @Autowired
     public JdbcAdminDashboardReadStore(
             JdbcTemplate jdbc,

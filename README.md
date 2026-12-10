@@ -16,7 +16,7 @@ Hệ thống thương mại điện tử một cửa hàng gồm **Backend Modul
 | **Next.js UI & Customer/Admin BFF** (`frontend/src/app/bff/*`) | Client bundle sử dụng URL tương đối `/api/*` và `/bff/*` qua cùng origin của Gateway (không bypass thẳng vào Backend). **Customer BFF** (`/bff/customer/storefront`) và **Admin BFF** (`/bff/admin/overview`) tổng hợp API qua mạng nội bộ Docker (`http://api:8080`), có timeout hủy request (`AbortController`) và báo trạng thái `degraded` / `TOKEN_INVALID` minh bạch. |
 | **Spring Boot Modular Monolith** (`vn.edu.sales.*`) | Giữ nguyên Clean Architecture (`api -> application -> domain <- infrastructure`); khóa đồng nhất toàn bộ thao tác ghi giỏ hàng & checkout bằng `CustomerCommandLock` + `Idempotency-Key` (`FOR UPDATE`), khóa sản phẩm theo thứ tự ID tăng dần, khử N+1 đơn hàng (`JdbcOrderReadStore` 3 câu SQL/trang) và `InMemoryProductCache` (Single-Flight + xóa cache hậu commit). |
 | **MySQL 8.4 Primary–Replica & Consistency Routing** (`compose.cluster.yaml`, `ReadWriteRoutingDataSource`) | Tách **Strong Consistency (Primary)** cho đăng nhập, phân quyền, giỏ hàng, đặt/hủy đơn, lịch sử đơn tức thời và nạp cache chi tiết sản phẩm; **Eventual Consistency (Replica + Fail-safe về Primary)** cho duyệt/tìm kiếm danh mục và thống kê tổng quan Dashboard. |
-| **Observability Sidecar** (`deploy/sidecar/telemetry_collector.py`) | Chia sẻ `network_mode: "service:api"`, đọc header telemetry chuẩn hóa từ `127.0.0.1:8080/api/health` (tách riêng SQL Primary vs Replica, phân biệt `0` thực đo với `null` khi không khả dụng, tự xoay vòng giới hạn kích thước file JSONL). |
+| **Observability Sidecar** (`deploy/sidecar/telemetry_collector.py`) | Chia sẻ `network_mode: "service:api"`, đọc telemetry nội bộ từ `127.0.0.1:8080/api/internal/telemetry` (tách biệt hoàn toàn khỏi `/api/health` công khai; tách riêng SQL Primary vs Replica, phân biệt `0` thực đo với `null` khi không khả dụng, tự xoay vòng giới hạn kích thước file JSONL). |
 
 ### Giới hạn Kiến trúc: Read Scalability vs High Availability (F08)
 Cụm MySQL Primary–Replica hiện tại sử dụng **GTID asynchronous replication** nhằm mở rộng khả năng đọc (*Read Scalability*) cho các truy vấn chấp nhận độ trễ mili-giây và hỗ trợ **read fail-safe** về Primary khi Replica ngưng phản hồi. Hệ thống **chưa triển khai High Availability (HA) tự động cho nhánh ghi** (chưa có bầu chọn Primary mới / automatic failover / split-brain fencing): mọi giao dịch ghi luôn đi vào Primary và sẽ từ chối an toàn (fail-closed) nếu Primary ngừng hoạt động, tuyệt đối không ghi nhầm sang Replica (`super_read_only=ON`).
@@ -65,12 +65,12 @@ docker compose -f compose.yaml -f compose.cluster.yaml up --build -d --wait --wa
 python scripts/verify_gateway_and_cluster.py --mode cluster --gateway-url http://127.0.0.1:8080
 ```
 
-## 4. Danh mục 31 API Endpoints Chuẩn ([docs/openapi.json](docs/openapi.json))
+## 4. Danh mục 33 API Endpoints Chuẩn ([docs/openapi.json](docs/openapi.json))
 
 - **Xác thực & Tài khoản (4)**: `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/users/me`, `POST /api/users/me/password`
-- **Sản phẩm & Tồn kho (10)**: `GET /api/products`, `GET /api/products/search`, `GET /api/products/{id}`, `POST /api/products`, `PUT /api/products/{id}`, `PATCH /api/products/{id}/stock`, `DELETE /api/products/{id}`, `GET /api/admin/products/low-stock`, `GET /api/admin/products/{productId}/inventory`, `POST /api/admin/products/{productId}/inventory/adjustments`
+- **Sản phẩm & Tồn kho (11)**: `GET /api/products`, `GET /api/products/search`, `GET /api/products/{id}`, `POST /api/products`, `PUT /api/products/{id}`, `PATCH /api/products/{id}/stock`, `DELETE /api/products/{id}`, `GET /api/admin/products` *(Strong/Primary)*, `GET /api/admin/products/low-stock`, `GET /api/admin/products/{productId}/inventory`, `POST /api/admin/products/{productId}/inventory/adjustments`
 - **Giỏ hàng & Đơn hàng (11)**: `GET /api/cart`, `PUT /api/cart/items/{productId}`, `POST /api/cart/items/{productId}/increment`, `DELETE /api/cart/items/{productId}`, `DELETE /api/cart`, `POST /api/cart/checkout` (`Idempotency-Key`), `POST /api/orders` (`Idempotency-Key`), `GET /api/orders/me`, `GET /api/orders/me/search`, `GET /api/orders/{id}`, `PATCH /api/orders/{id}/cancel`
-- **Quản trị Đơn hàng, Dashboard & Hệ thống (6)**: `GET /api/admin/dashboard/summary`, `GET /api/admin/orders`, `GET /api/admin/orders/search`, `GET /api/admin/orders/{id}`, `PATCH /api/admin/orders/{id}/status`, `GET /api/health`
+- **Quản trị Đơn hàng, Dashboard & Hệ thống (7)**: `GET /api/admin/dashboard/summary`, `GET /api/admin/orders`, `GET /api/admin/orders/search`, `GET /api/admin/orders/{id}`, `PATCH /api/admin/orders/{id}/status`, `GET /api/health` *(Public tối giản)*, `GET /api/internal/telemetry` *(Loopback Sidecar / ADMIN)*
 - *(Ngoài ra tầng Next.js BFF phục vụ `GET /bff/customer/storefront` và `GET /bff/admin/overview`).*
 
 ## 5. Kiểm thử & Thực nghiệm Benchmark

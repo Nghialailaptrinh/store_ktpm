@@ -1,6 +1,7 @@
 package vn.edu.sales.config;
 
 import org.springframework.beans.BeansException;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -17,12 +18,15 @@ public class TelemetryConfig {
     }
 
     @Bean
-    public static BeanPostProcessor dataSourceTelemetryPostProcessor(DataSourceTelemetryRecorder recorder) {
+    public static BeanPostProcessor dataSourceTelemetryPostProcessor(
+            ObjectProvider<DataSourceTelemetryRecorder> recorderProvider
+    ) {
         return new BeanPostProcessor() {
             @Override
             public Object postProcessAfterInitialization(Object bean, String beanName) throws BeansException {
                 if (bean instanceof DataSource dataSource && "dataSource".equals(beanName)) {
-                    return recorder.wrap(dataSource);
+                    DataSourceTelemetryRecorder recorder = recorderProvider.getIfAvailable();
+                    return recorder != null ? recorder.wrap(dataSource) : dataSource;
                 }
                 return bean;
             }

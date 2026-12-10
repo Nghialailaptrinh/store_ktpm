@@ -5,7 +5,7 @@ import { Product } from "@/lib/types/models";
 import ProductForm from "@/features/admin/components/ProductForm";
 import { useEffect, useState } from "react";
 import adminApi from "@/features/admin/api/adminApi";
-import { ApiRequestError, getStoredToken } from "@/lib/http/client";
+import { ApiRequestError } from "@/lib/http/client";
 
 export default function ProductsPage() {
     const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);

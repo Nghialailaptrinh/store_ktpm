@@ -17,10 +17,6 @@ public class ProductRepositoryAdapter implements ProductRepository {
     private final SpringDataProductRepository repository;
     private final ReplicaHealthMonitor replicaMonitor;
 
-    public ProductRepositoryAdapter(SpringDataProductRepository repository) {
-        this(repository, null);
-    }
-
     @Autowired
     public ProductRepositoryAdapter(
             SpringDataProductRepository repository,
