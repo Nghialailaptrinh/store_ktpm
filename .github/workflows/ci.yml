@@ -1,4 +1,4 @@
-name: Verify architecture and MySQL
+name: Verify architecture, Gateway/BFF, and MySQL Cluster
 on:
   push:
   pull_request:
@@ -7,10 +7,12 @@ permissions:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
+
 jobs:
-  test:
+  # Job A - Backend Quality (Maven verify, ArchUnit, OpenAPI & script contracts)
+  backend-quality:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -20,7 +22,7 @@ jobs:
           cache: maven
       - name: Verify unit, architecture and integration tests
         run: bash mvnw -B --no-transfer-progress verify
-      - name: Verify smoke-script unit tests
+      - name: Verify OpenAPI, MySQL init scripts, telemetry sidecar, and verifier unit tests
         run: python3 -m unittest discover -s scripts -p 'test_*.py'
       - name: Verify load report generator
         run: python3 -m unittest performance.test_report
@@ -34,103 +36,187 @@ jobs:
             target/failsafe-reports/
           if-no-files-found: warn
 
-  frontend:
+  # Job B - Frontend Quality (npm ci, TypeScript, ESLint, BFF/Checkout unit tests, Next.js build)
+  frontend-quality:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
-
-      - name: Install frontend dependencies
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend dependencies cleanly
         working-directory: frontend
         run: npm ci
-
-      - name: Run frontend checkout regression tests
+      - name: Run TypeScript check
         working-directory: frontend
-        run: node --test tests/checkoutKey.test.mjs
-
+        run: npx tsc --noEmit
+      - name: Run frontend checkout & BFF regression tests
+        working-directory: frontend
+        run: node --test tests/checkoutKey.test.mjs tests/bff.test.mjs
       - name: Lint frontend
         working-directory: frontend
         run: npm run lint
-
-      - name: Build frontend
+      - name: Build production frontend
         working-directory: frontend
         run: npm run build
 
-  mysql:
-    needs: test
+  # Job C - Single Database Integration (Flyway, Bootstrap Admin, Competing Checkout & MySQL Concurrency ITs)
+  single-db-integration:
+    needs: backend-quality
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      COMPOSE_PROJECT_NAME: single-store-ci-${{ github.run_id }}-${{ github.run_attempt }}
+      COMPOSE_PROJECT_NAME: single-store-db-${{ github.run_id }}-${{ github.run_attempt }}
       MYSQL_USER: single_store_ci_user
       MYSQL_HOST_PORT: '13309'
       API_HOST_PORT: '18091'
       BOOTSTRAP_ADMIN_EMAIL: ci-admin@example.test
     steps:
       - uses: actions/checkout@v4
-      - name: Generate credentials for this disposable database
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Generate disposable credentials
         shell: bash
         run: |
           python3 - <<'PY'
-          import base64
-          import os
-          import secrets
+          import base64, os, secrets
           values = {
               "MYSQL_PASSWORD": secrets.token_hex(24),
               "MYSQL_ROOT_PASSWORD": secrets.token_hex(24),
               "JWT_SECRET": base64.b64encode(secrets.token_bytes(48)).decode("ascii"),
               "BOOTSTRAP_ADMIN_PASSWORD": "Ci@9" + secrets.token_hex(20),
           }
-          for value in values.values():
-              print("::add-mask::" + value)
-          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as output:
-              for name, value in values.items():
-                  output.write(f"{name}={value}\n")
+          for v in values.values():
+              print("::add-mask::" + v)
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as out:
+              for k, v in values.items():
+                  out.write(f"{k}={v}\n")
           PY
-      - name: Validate Compose without printing secrets
-        run: docker compose --project-name "$COMPOSE_PROJECT_NAME" config --quiet
-      - name: Build and start fresh MySQL and API
-        run: docker compose --project-name "$COMPOSE_PROJECT_NAME" up --build -d --wait --wait-timeout 240 mysql api
-      - name: Verify Flyway schema and API readiness
-        run: python3 scripts/verify_mysql.py --base-url "http://127.0.0.1:$API_HOST_PORT"
-      - name: Verify bootstrap admin can log in
+      - name: Validate Single-DB + Debug Compose config
+        run: docker compose --project-name "$COMPOSE_PROJECT_NAME" -f compose.yaml -f compose.debug.yaml config --quiet
+      - name: Start fresh MySQL Primary and API
+        run: docker compose --project-name "$COMPOSE_PROJECT_NAME" -f compose.yaml -f compose.debug.yaml up --build -d --wait --wait-timeout 240 mysql api
+      - name: Verify Flyway schema, Bootstrap Admin, and competing cart checkout
+        run: python3 scripts/verify_mysql.py --base-url "http://127.0.0.1:$API_HOST_PORT" --exercise-cart-concurrently
+      - name: Execute real MySQL 8.4 concurrency JUnit ITs
+        env:
+          DB_URL: jdbc:mysql://127.0.0.1:13309/single_store_team?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Bangkok
+          DB_USERNAME: ${{ env.MYSQL_USER }}
+          DB_PASSWORD: ${{ env.MYSQL_PASSWORD }}
+        run: bash mvnw -B --no-transfer-progress test-compile failsafe:integration-test failsafe:verify -Dmysql.it.enabled=true -Dit.test=MySqlConcurrencyIT,MySqlCheckoutConcurrencyIT
+      - name: Show logs on failure
+        if: failure()
+        run: |
+          docker compose --project-name "$COMPOSE_PROJECT_NAME" -f compose.yaml -f compose.debug.yaml ps -a
+          docker compose --project-name "$COMPOSE_PROJECT_NAME" -f compose.yaml -f compose.debug.yaml logs --no-color --tail=200 api mysql
+      - name: Clean up disposable project
+        if: always()
+        run: docker compose --project-name "$COMPOSE_PROJECT_NAME" -f compose.yaml -f compose.debug.yaml down --volumes --remove-orphans
+
+  # Job D - Gateway / Gatekeeper / BFF / Playwright E2E Integration (No backend/DB host ports exposed)
+  gateway-bff-e2e:
+    needs: [backend-quality, frontend-quality]
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      COMPOSE_PROJECT_NAME: single-store-gw-${{ github.run_id }}-${{ github.run_attempt }}
+      MYSQL_USER: single_store_gw_user
+      GATEWAY_HOST_PORT: '18080'
+      BOOTSTRAP_ADMIN_EMAIL: gw-admin@example.test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Generate disposable credentials
         shell: bash
         run: |
           python3 - <<'PY'
-          import json
-          import os
-          import urllib.request
-          body = json.dumps({
-              "email": os.environ["BOOTSTRAP_ADMIN_EMAIL"],
-              "password": os.environ["BOOTSTRAP_ADMIN_PASSWORD"],
-          }).encode("utf-8")
-          request = urllib.request.Request(
-              "http://127.0.0.1:" + os.environ["API_HOST_PORT"] + "/api/auth/login",
-              data=body, headers={"Content-Type": "application/json"}, method="POST")
-          with urllib.request.urlopen(request, timeout=30) as response:
-              result = json.load(response)
-              if response.status != 200 or result.get("role") != "ADMIN" or not result.get("accessToken"):
-                  raise RuntimeError("Bootstrap admin login failed")
-          print("PASS bootstrap admin login (token not printed).")
+          import base64, os, secrets
+          values = {
+              "MYSQL_PASSWORD": secrets.token_hex(24),
+              "MYSQL_ROOT_PASSWORD": secrets.token_hex(24),
+              "JWT_SECRET": base64.b64encode(secrets.token_bytes(48)).decode("ascii"),
+              "BOOTSTRAP_ADMIN_PASSWORD": "Gw@9" + secrets.token_hex(20),
+          }
+          for v in values.values():
+              print("::add-mask::" + v)
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as out:
+              for k, v in values.items():
+                  out.write(f"{k}={v}\n")
           PY
-      - name: Verify competing checkout on real MySQL
-        run: python3 scripts/verify_mysql.py --base-url "http://127.0.0.1:$API_HOST_PORT" --exercise-cart-concurrently
-      - name: Show service logs on failure
+      - name: Build and start Deployment Gateway Stack (only Gatekeeper port published)
+        run: docker compose --project-name "$COMPOSE_PROJECT_NAME" -f compose.yaml up --build -d --wait --wait-timeout 300
+      - name: Verify Gatekeeper blocking, Customer/Admin BFFs (>50 low-stock), and Idempotent Checkout
+        run: python3 scripts/verify_gateway_and_cluster.py --mode gateway --gateway-url "http://127.0.0.1:$GATEWAY_HOST_PORT"
+      - name: Run Playwright browser E2E through Gateway URL
+        working-directory: frontend
+        env:
+          E2E_BASE_URL: http://127.0.0.1:18080
+          E2E_API_URL: http://127.0.0.1:18080
+          E2E_ADMIN_EMAIL: ${{ env.BOOTSTRAP_ADMIN_EMAIL }}
+          E2E_ADMIN_PASSWORD: ${{ env.BOOTSTRAP_ADMIN_PASSWORD }}
+        run: |
+          npm ci
+          npx --yes @playwright/test@1.51.0 install --with-deps chromium
+          npx --yes @playwright/test@1.51.0 test e2e/store.spec.ts
+      - name: Show logs on failure
         if: failure()
         run: |
-          docker compose --project-name "$COMPOSE_PROJECT_NAME" ps -a
-          docker compose --project-name "$COMPOSE_PROJECT_NAME" logs --no-color --tail=200 api mysql
-      - name: Remove only this job's disposable resources
+          docker compose --project-name "$COMPOSE_PROJECT_NAME" -f compose.yaml ps -a
+          docker compose --project-name "$COMPOSE_PROJECT_NAME" -f compose.yaml logs --no-color --tail=200 gatekeeper frontend api mysql
+      - name: Clean up disposable project
         if: always()
+        run: docker compose --project-name "$COMPOSE_PROJECT_NAME" -f compose.yaml down --volumes --remove-orphans
+
+  # Job E - Primary-Replica Database Cluster & Telemetry Sidecar Integration
+  db-cluster-integration:
+    needs: [single-db-integration]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      COMPOSE_PROJECT_NAME: single-store-cluster-${{ github.run_id }}-${{ github.run_attempt }}
+      MYSQL_USER: single_store_cluster_user
+      GATEWAY_HOST_PORT: '18088'
+      BOOTSTRAP_ADMIN_EMAIL: cluster-admin@example.test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate disposable cluster & replication credentials
         shell: bash
         run: |
-          case "$COMPOSE_PROJECT_NAME" in
-            single-store-ci-[0-9]*-[0-9]*) ;;
-            *) echo "Refusing cleanup: unexpected project name"; exit 1 ;;
-          esac
-          docker compose --project-name "$COMPOSE_PROJECT_NAME" down --volumes --remove-orphans
+          python3 - <<'PY'
+          import base64, os, secrets
+          values = {
+              "MYSQL_PASSWORD": secrets.token_hex(24),
+              "MYSQL_ROOT_PASSWORD": secrets.token_hex(24),
+              "MYSQL_REPLICA_PASSWORD": "Rep@9" + secrets.token_hex(20),
+              "JWT_SECRET": base64.b64encode(secrets.token_bytes(48)).decode("ascii"),
+              "BOOTSTRAP_ADMIN_PASSWORD": "Cl@9" + secrets.token_hex(20),
+          }
+          for v in values.values():
+              print("::add-mask::" + v)
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as out:
+              for k, v in values.items():
+                  out.write(f"{k}={v}\n")
+          PY
+      - name: Validate Primary-Replica Cluster Compose config
+        run: docker compose --project-name "$COMPOSE_PROJECT_NAME" -f compose.yaml -f compose.cluster.yaml config --quiet
+      - name: Start Primary-Replica Cluster, API, BFF, Gatekeeper, and Telemetry Sidecar
+        run: docker compose --project-name "$COMPOSE_PROJECT_NAME" -f compose.yaml -f compose.cluster.yaml up --build -d --wait --wait-timeout 300
+      - name: Verify GTID Replication, Read-Only Replica, Per-Pool Telemetry, Sidecar, and Outage Fail-Safe
+        run: python3 scripts/verify_gateway_and_cluster.py --mode cluster --gateway-url "http://127.0.0.1:$GATEWAY_HOST_PORT"
+      - name: Show cluster logs on failure
+        if: failure()
+        run: |
+          docker compose --project-name "$COMPOSE_PROJECT_NAME" -f compose.yaml -f compose.cluster.yaml ps -a
+          docker compose --project-name "$COMPOSE_PROJECT_NAME" -f compose.yaml -f compose.cluster.yaml logs --no-color --tail=200 gatekeeper frontend api telemetry-sidecar mysql mysql-replica
+      - name: Clean up disposable cluster
+        if: always()
+        run: docker compose --project-name "$COMPOSE_PROJECT_NAME" -f compose.yaml -f compose.cluster.yaml down --volumes --remove-orphans

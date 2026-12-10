@@ -1,6 +1,6 @@
-# Single Store E-Commerce System (Pha 2 Full-Stack)
+# Single Store E-Commerce System (Pha 2 Full-Stack & Distributed Edge/DB Patterns)
 
-Hệ thống thương mại điện tử một cửa hàng hoàn chỉnh gồm **Backend Modular Monolith (Spring Boot 3.5 / Java 21)** và **Frontend Khách hàng + Quản trị (Next.js 16 / React 19 / TypeScript)**, tập trung vào kiểm soát đồng thời tồn kho, chống đặt đơn trùng lặp (Idempotency), tối ưu truy vấn cơ sở dữ liệu, Cache sản phẩm và khả năng chịu tải cao.
+Hệ thống thương mại điện tử một cửa hàng gồm **Backend Modular Monolith + Clean Architecture (Spring Boot 3.5 / Java 21)**, **Frontend + Customer/Admin BFF (Next.js 16 / React 19 / TypeScript)**, **Nginx Gatekeeper & API Gateway**, **MySQL 8.4 Primary–Replica (GTID Replication + Read/Write Splitting)** và **Observability Sidecar**.
 
 - Đặc tả bài toán gốc: [Đặc tả Google Docs](https://docs.google.com/document/d/1xJSMMyIZH-bQcznc303Pgg2bISfpnnQMS04c3AmLzeQ/edit?tab=t.0#heading=h.bu5gafmtg044)
 - Bảng phân công công việc nhóm Pha 2:
@@ -8,112 +8,93 @@ Hệ thống thương mại điện tử một cửa hàng hoàn chỉnh gồm *
   - [Phân công Tuần 1](docs/Cong_viec_tuan_1.md)
   - [Phân công Tuần 2](docs/Cong_viec_tuan_2.md)
 
-## 1. Công nghệ Sử dụng
+## 1. Kiến trúc & Các Thành phần Chính
 
-| Thành phần | Lựa chọn |
+| Thành phần | Vai trò & Thiết kế thực tế |
 |---|---|
-| **Backend** | Java 21+, Spring Boot 3.5, Spring Security (Stateless JWT + Rate Limiter) |
-| **Truy cập dữ liệu & Cache** | Spring Data JPA/Hibernate + Spring JDBC Batch Projection + Bounded Single-Flight Cache |
-| **Frontend** | Next.js 16 (App Router), React 19, TypeScript 5.9 (Customer Storefront + Admin Portal) |
-| **Cơ sở dữ liệu** | MySQL 8.4 (Flyway V1–V4 khi chạy Docker/Production), H2 MySQL-mode khi dev/test nhanh |
-| **Đóng gói & CI/CD** | Maven Wrapper, Docker Multi-stage, Docker Compose 3-service, GitHub Actions |
+| **Nginx Gatekeeper & API Gateway** (`deploy/nginx/gatekeeper.conf`) | Điểm vào công khai duy nhất (`:8080`) trong chế độ deployment; chặn sớm `/h2-console`, `/actuator`, `/swagger-ui`, `/v3/api-docs`, dot-files (`403`); giới hạn body `256 KB` (`413`); rate-limit vòng ngoài `/api/auth/` (`429` + `Retry-After`); ẩn header telemetry nội bộ và chuyển tiếp `X-Request-Id`. |
+| **Next.js UI & Customer/Admin BFF** (`frontend/src/app/bff/*`) | Client bundle sử dụng URL tương đối `/api/*` và `/bff/*` qua cùng origin của Gateway (không bypass thẳng vào Backend). **Customer BFF** (`/bff/customer/storefront`) và **Admin BFF** (`/bff/admin/overview`) tổng hợp API qua mạng nội bộ Docker (`http://api:8080`), có timeout hủy request (`AbortController`) và báo trạng thái `degraded` / `TOKEN_INVALID` minh bạch. |
+| **Spring Boot Modular Monolith** (`vn.edu.sales.*`) | Giữ nguyên Clean Architecture (`api -> application -> domain <- infrastructure`); khóa đồng nhất toàn bộ thao tác ghi giỏ hàng & checkout bằng `CustomerCommandLock` + `Idempotency-Key` (`FOR UPDATE`), khóa sản phẩm theo thứ tự ID tăng dần, khử N+1 đơn hàng (`JdbcOrderReadStore` 3 câu SQL/trang) và `InMemoryProductCache` (Single-Flight + xóa cache hậu commit). |
+| **MySQL 8.4 Primary–Replica & Consistency Routing** (`compose.cluster.yaml`, `ReadWriteRoutingDataSource`) | Tách **Strong Consistency (Primary)** cho đăng nhập, phân quyền, giỏ hàng, đặt/hủy đơn, lịch sử đơn tức thời và nạp cache chi tiết sản phẩm; **Eventual Consistency (Replica + Fail-safe về Primary)** cho duyệt/tìm kiếm danh mục và thống kê tổng quan Dashboard. |
+| **Observability Sidecar** (`deploy/sidecar/telemetry_collector.py`) | Chia sẻ `network_mode: "service:api"`, đọc header telemetry chuẩn hóa từ `127.0.0.1:8080/api/health` (tách riêng SQL Primary vs Replica, phân biệt `0` thực đo với `null` khi không khả dụng, tự xoay vòng giới hạn kích thước file JSONL). |
 
-## 2. Điểm nổi bật Kỹ thuật Pha 2
+### Giới hạn Kiến trúc: Read Scalability vs High Availability (F08)
+Cụm MySQL Primary–Replica hiện tại sử dụng **GTID asynchronous replication** nhằm mở rộng khả năng đọc (*Read Scalability*) cho các truy vấn chấp nhận độ trễ mili-giây và hỗ trợ **read fail-safe** về Primary khi Replica ngưng phản hồi. Hệ thống **chưa triển khai High Availability (HA) tự động cho nhánh ghi** (chưa có bầu chọn Primary mới / automatic failover / split-brain fencing): mọi giao dịch ghi luôn đi vào Primary và sẽ từ chối an toàn (fail-closed) nếu Primary ngừng hoạt động, tuyệt đối không ghi nhầm sang Replica (`super_read_only=ON`).
 
-- **Chống bán vượt tồn kho & chống Deadlock**: Khóa bi quan `PESSIMISTIC_WRITE` theo thứ tự `productId` tăng dần kết hợp ràng buộc `CHECK` mức DB.
-- **Chống đặt đơn trùng lặp (`Idempotency-Key`)**: Khóa dòng khách hàng `FOR UPDATE` + bảng `order_idempotency` đối chiếu chữ ký SHA-256 (`OrderRequestFingerprint`), an toàn khi nhấn đúp hoặc mất mạng gửi lại.
-- **Khử N+1 Query & Composite Indexes (`V4`)**: `JdbcOrderReadStore` nạp danh sách đơn hàng phân trang + mặt hàng chỉ với **3 câu SQL cố định** (giảm P95 lịch sử đơn hàng **-76.5%**).
-- **Cache sản phẩm chống Cache Stampede**: `InMemoryProductCache` khóa Single-Flight trên từng khóa, giới hạn bộ nhớ, TTL đơn điệu và vô hiệu hóa hai pha (`immediate + afterCommit`) khi phát sinh thay đổi sản phẩm/tồn kho/đơn hàng.
-- **Mẫu kiến trúc phân tán & Đám mây**: Nginx **Gatekeeper + API Gateway** (`:8080`, cô lập mạng `db_net` `internal: true`), **Customer BFF & Admin BFF** trên Next.js Server, cụm **MySQL 8.4 Primary–Replica** tách Đọc/Ghi (`ReadWriteRoutingDataSource`) và **Telemetry Sidecar**.
-- **Giao diện hợp nhất**: Đầy đủ luồng mua hàng của khách (`/`, `/products`, `/cart`, `/checkout`, `/orders`) và cổng quản trị (`/admin`, `/admin/products`, `/admin/inventory`, `/admin/orders`) dùng chung `ApiClient` & lưu phiên `localStorage`.
-
-## 3. Sơ đồ ER
+## 2. Sơ đồ ER
 
 ![Sơ đồ ER](images/ER.png)
 
-*(Pha 2 bổ sung bảng `order_idempotency` ở migration `V3` và bộ 8 chỉ mục truy vấn ở migration `V4`).*
+*(Flyway `V1`–`V4` quản lý 7 bảng nghiệp vụ gồm `users`, `products`, `orders`, `order_items`, `cart_items`, `inventory_movements`, `order_idempotency` và bộ chỉ mục tổng hợp).*
 
-## 4. Cài đặt và Khởi chạy Nhanh
+## 3. Cài đặt và Khởi chạy
 
-### Cách 1: Chạy Local Nhanh (H2 In-Memory + Next.js Dev)
+### Cách 1: Chạy Phát triển Local (2 cổng riêng: Backend H2 `:18080` + Next.js Dev `:3000`)
 
-Yêu cầu: **JDK 21+** và **Node.js 20/22+**.
-
-**Bước 1 – Khởi động Backend (cổng `18080`):**
 ```powershell
+# Terminal 1 - Backend H2
 .\mvnw.cmd spring-boot:run
-```
-- Swagger UI: http://localhost:18080/swagger-ui.html
-- Tài khoản ADMIN mẫu trên H2: `admin@example.com` / `Admin@123` (dữ liệu RAM tự xóa khi tắt JVM).
 
-**Bước 2 – Khởi động Frontend (cổng `3000`, mở cửa sổ terminal thứ hai):**
-```powershell
+# Terminal 2 - Frontend Dev (dùng NEXT_PUBLIC_API_BASE_URL=http://localhost:18080 trong frontend/.env.local)
 cd frontend
 if (-not (Test-Path .env.local)) { Copy-Item .env.example .env.local }
-npm install
+npm ci
 npm run dev
 ```
-- Giao diện Khách hàng: http://localhost:3000
-- Giao diện Quản trị (đăng nhập bằng tài khoản ADMIN): http://localhost:3000/admin
+- Khách hàng: http://localhost:3000 | Quản trị: http://localhost:3000/admin (`admin@example.com` / `Admin@123`)
 
-### Cách 2: Khởi động Toàn Hệ thống bằng Docker Compose (`mysql` + `api` + `frontend`)
+### Cách 2: Chế độ Deployment Chuẩn (Single-DB + Gatekeeper/Gateway, không bypass)
 
-Yêu cầu: **Docker Desktop** đang chạy.
-
+1. Tạo `.env` từ `.env.example` và cấu hình `MYSQL_PASSWORD`, `MYSQL_ROOT_PASSWORD`, `JWT_SECRET` (48 byte Base64 ngẫu nhiên), `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_PASSWORD` (để trống `FRONTEND_API_BASE_URL=`):
 ```powershell
-if (-not (Test-Path -LiteralPath .env)) {
-    Copy-Item -LiteralPath .env.example -Destination .env
-}
-```
-Mở `.env` và điền các giá trị riêng tư:
-- `MYSQL_PASSWORD` và `MYSQL_ROOT_PASSWORD`
-- `BOOTSTRAP_ADMIN_EMAIL` và `BOOTSTRAP_ADMIN_PASSWORD` (tối thiểu 12 ký tự, đủ chữ hoa, chữ thường, chữ số và ký tự đặc biệt; chỉ khởi tạo khi bảng `users` còn trống)
-- `JWT_SECRET` (chuỗi Base64 tối thiểu 32 byte ngẫu nhiên, sinh nhanh trên cả Windows PowerShell 5.1 và PowerShell 7):
-```powershell
+if (-not (Test-Path -LiteralPath .env)) { Copy-Item -LiteralPath .env.example -Destination .env }
 $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create(); $b = New-Object byte[] 48; $rng.GetBytes($b); [Convert]::ToBase64String($b)
 ```
-
-Khởi chạy cụm chuẩn (`mysql` + `api` + `frontend` + `gatekeeper`):
+2. Khởi chạy (chỉ duy nhất cổng Gatekeeper `127.0.0.1:8080` được mở ra host):
 ```powershell
-docker compose config --quiet
-docker compose up --build -d --wait --wait-timeout 300
-docker compose ps
+docker compose -f compose.yaml up --build -d --wait --wait-timeout 300
 ```
-Hoặc khởi chạy **đầy đủ chế độ Database Cluster Primary–Replica + Telemetry Sidecar**:
+- Truy cập hợp nhất (UI + `/bff/*` + `/api/*`): **http://localhost:8080** (Admin: **http://localhost:8080/admin**)
+- *(Tùy chọn Debug mở thêm cổng loopback `:3309`, `:18081`, `:3000`)*: `docker compose -f compose.yaml -f compose.debug.yaml up --build -d --wait`
+
+### Cách 3: Chế độ Cụm Primary–Replica Database Cluster + Telemetry Sidecar
+
+Đặt thêm `MYSQL_REPLICA_PASSWORD` trong `.env`, sau đó khởi chạy:
 ```powershell
-docker compose --profile cluster up --build -d --wait --wait-timeout 300
+docker compose -f compose.yaml -f compose.cluster.yaml up --build -d --wait --wait-timeout 300
+python scripts/verify_gateway_and_cluster.py --mode cluster --gateway-url http://127.0.0.1:8080
 ```
-- **Cổng thống nhất qua Nginx Gatekeeper & API Gateway**: http://localhost:8080 (chặn `/h2-console`, định tuyến cả UI, `/bff/*` và `/api/*` trên cùng một origin)
-- **Frontend & BFF trực tiếp (Customer & Admin)**: http://localhost:3000
-- **Backend API & Swagger**: http://localhost:18081/swagger-ui.html
-- **MySQL 8.4 Primary**: `127.0.0.1:3309` (schema `single_store_team`, kèm `mysql-replica` ở mạng nội bộ `db_net` khi bật `--profile cluster`)
 
-## 5. Danh mục 28 API Endpoints Chuẩn
+## 4. Danh mục 31 API Endpoints Chuẩn ([docs/openapi.json](docs/openapi.json))
 
-Đặc tả đầy đủ nằm tại [docs/openapi.json](docs/openapi.json) và bản xem offline [docs/api-preview.html](docs/api-preview.html):
-- **Xác thực & Tài khoản**: `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/users/me`, `POST /api/users/me/password`
-- **Sản phẩm & Tồn kho**: `GET /api/products`, `GET /api/products/search`, `GET /api/products/{id}`, `POST /api/products`, `PUT /api/products/{id}`, `PATCH /api/products/{id}/stock`, `DELETE /api/products/{id}`, `GET /api/admin/products/{productId}/inventory`, `POST /api/admin/products/{productId}/inventory/adjustments`
-- **Giỏ hàng & Đơn hàng**: `GET /api/cart`, `PUT /api/cart/items/{productId}`, `DELETE /api/cart/items/{productId}`, `DELETE /api/cart`, `POST /api/cart/checkout` (hỗ trợ header `Idempotency-Key`), `POST /api/orders` (hỗ trợ header `Idempotency-Key`), `GET /api/orders/me`, `GET /api/orders/me/search`, `GET /api/orders/{id}`, `PATCH /api/orders/{id}/cancel`
-- **Quản trị Đơn hàng & Hệ thống**: `GET /api/admin/orders`, `GET /api/admin/orders/search`, `GET /api/admin/orders/{id}`, `PATCH /api/admin/orders/{id}/status`, `GET /api/health`
+- **Xác thực & Tài khoản (4)**: `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/users/me`, `POST /api/users/me/password`
+- **Sản phẩm & Tồn kho (10)**: `GET /api/products`, `GET /api/products/search`, `GET /api/products/{id}`, `POST /api/products`, `PUT /api/products/{id}`, `PATCH /api/products/{id}/stock`, `DELETE /api/products/{id}`, `GET /api/admin/products/low-stock`, `GET /api/admin/products/{productId}/inventory`, `POST /api/admin/products/{productId}/inventory/adjustments`
+- **Giỏ hàng & Đơn hàng (11)**: `GET /api/cart`, `PUT /api/cart/items/{productId}`, `POST /api/cart/items/{productId}/increment`, `DELETE /api/cart/items/{productId}`, `DELETE /api/cart`, `POST /api/cart/checkout` (`Idempotency-Key`), `POST /api/orders` (`Idempotency-Key`), `GET /api/orders/me`, `GET /api/orders/me/search`, `GET /api/orders/{id}`, `PATCH /api/orders/{id}/cancel`
+- **Quản trị Đơn hàng, Dashboard & Hệ thống (6)**: `GET /api/admin/dashboard/summary`, `GET /api/admin/orders`, `GET /api/admin/orders/search`, `GET /api/admin/orders/{id}`, `PATCH /api/admin/orders/{id}/status`, `GET /api/health`
+- *(Ngoài ra tầng Next.js BFF phục vụ `GET /bff/customer/storefront` và `GET /bff/admin/overview`).*
 
-## 6. Chạy Kiểm thử và Thực nghiệm Benchmark
+## 5. Kiểm thử & Thực nghiệm Benchmark
 
 ```powershell
-# 1. Chạy toàn bộ 156 bài test Backend (Unit, Architecture, Persistence, Concurrency, E2E)
+# 1. Toàn bộ Unit, Integration & Clean Architecture (ArchUnit) tests
 .\mvnw.cmd clean verify
 
-# 2. Kiểm tra build & TypeScript strict cho Frontend (13 routes)
+# 2. Kiểm thử Frontend (TypeScript, ESLint, Checkout/BFF unit tests, Production Build)
 cd frontend
+npx tsc --noEmit
+npm run lint
+node --test tests/checkoutKey.test.mjs tests/bff.test.mjs
 npm run build
 cd ..
 
-# 3. Chạy 29 bài kiểm thử hợp đồng OpenAPI, HTTP demo và trình xuất báo cáo tải
+# 3. Kiểm thử hợp đồng OpenAPI (31 endpoints), MySQL init scripts, Telemetry Sidecar & Verifiers
 python -m unittest discover -s scripts -p "test_*.py"
 python -m unittest performance.test_report
 
-# 4. Chạy bộ Benchmark thực nghiệm đối chiếu Baseline A / Baseline B / Optimized C (BM01 - BM12)
+# 4. Benchmark lịch sử Pha 2 (Baseline A: c9cc47a | Baseline B: 01c069b | Optimized C: f0c1fd3)
+#    Dữ liệu gốc bảo toàn tại: performance/results/phase2_ab_c/
 python performance/run_phase2_benchmarks.py
 
-# 5. (Khi đang bật Docker MySQL) Kiểm chứng Flyway & tranh chấp giỏ hàng trực tiếp trên MySQL
-python scripts/verify_mysql.py --base-url http://localhost:18081 --exercise-cart-concurrently
+# 5. Benchmark so sánh các mô hình kiến trúc ARCH-0 -> ARCH-5 (F10)
+python performance/run_architecture_benchmarks.py --help
 ```
