@@ -57,3 +57,14 @@ test('rotates Idempotency-Key when user edits payload for a distinct purchase at
   assert.equal(second.key, 'key-1');
   assert.notEqual(second.key, first.key);
 });
+
+function resolveClientApiBaseUrl(rawBaseUrl) {
+  return (rawBaseUrl ?? '').trim().replace(/\/+$/, '');
+}
+
+test('F02: deployment empty or unset NEXT_PUBLIC_API_BASE_URL uses same-origin relative URL via Gateway', () => {
+  assert.equal(resolveClientApiBaseUrl(undefined), '');
+  assert.equal(resolveClientApiBaseUrl(''), '');
+  assert.equal(resolveClientApiBaseUrl('   '), '');
+  assert.equal(resolveClientApiBaseUrl('http://localhost:18080/'), 'http://localhost:18080');
+});

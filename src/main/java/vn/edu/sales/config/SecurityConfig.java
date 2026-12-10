@@ -20,6 +20,7 @@ import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import org.springframework.beans.factory.annotation.Value;
 import vn.edu.sales.infrastructure.security.IpWindowRateLimiter;
+import vn.edu.sales.infrastructure.security.RequestCorrelationFilter;
 
 import java.util.Arrays;
 import java.util.List;
@@ -33,8 +34,15 @@ public class SecurityConfig {
     }
 
     @Bean
+    RequestCorrelationFilter requestCorrelationFilter() {
+        return new RequestCorrelationFilter();
+    }
+
+    @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, JwtAuthenticationFilter jwtFilter,
-                                            IpWindowRateLimiter ipWindowRateLimiter, ObjectMapper objectMapper) throws Exception {
+                                            IpWindowRateLimiter ipWindowRateLimiter,
+                                            RequestCorrelationFilter requestCorrelationFilter,
+                                            ObjectMapper objectMapper) throws Exception {
         return http
                 .csrf(csrf -> csrf.disable())
                 .cors(Customizer.withDefaults())
@@ -64,6 +72,7 @@ public class SecurityConfig {
                         .anyRequest().authenticated())
                 .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(ipWindowRateLimiter, JwtAuthenticationFilter.class)
+                .addFilterBefore(requestCorrelationFilter, IpWindowRateLimiter.class)
                 .build();
     }
     @Bean
@@ -100,9 +109,11 @@ public class SecurityConfig {
     @Bean
     IpWindowRateLimiter ipWindowRateLimiter(
             ObjectMapper objectMapper,
-            @Value("${app.security.rate-limit.max-requests-per-minute:60}")
-            int maxRequestsPerMinute
+            @Value("${app.security.rate-limit.max-requests-per-minute:300}")
+            int maxRequestsPerMinute,
+            @Value("${app.security.rate-limit.trusted-proxies:}")
+            String trustedProxies
     ) {
-        return new IpWindowRateLimiter(maxRequestsPerMinute, objectMapper);
+        return new IpWindowRateLimiter(maxRequestsPerMinute, objectMapper, trustedProxies);
     }
 }

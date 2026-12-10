@@ -70,6 +70,7 @@ app:
   security:
     rate-limit:
       max-requests-per-minute: ${AUTH_RATE_LIMIT_PER_MINUTE:300}
+      trusted-proxies: ${TRUSTED_PROXY_CIDRS:}
 
 springdoc:
   swagger-ui:

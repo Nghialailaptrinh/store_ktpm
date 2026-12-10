@@ -82,9 +82,14 @@ function isApiError(data: unknown): data is ApiError {
     return true;
 }
 
+export function resolveClientApiBaseUrl(rawBaseUrl: string | undefined): string {
+    return (rawBaseUrl ?? "").trim().replace(/\/+$/, "");
+}
+
 export class ApiClient {
-    private readonly baseUrl =
-        process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:18080";
+    private readonly baseUrl = resolveClientApiBaseUrl(
+        process.env.NEXT_PUBLIC_API_BASE_URL
+    );
 
     getStoredToken(): string | null {
         if (typeof window === "undefined") {
@@ -147,6 +152,18 @@ export class ApiClient {
                 errorData.message,
                 errorData.fields,
             );
+        }
+
+        if (
+            typeof errorData === "object" &&
+            errorData !== null &&
+            "code" in errorData &&
+            typeof (errorData as { code: unknown }).code === "string" &&
+            "message" in errorData &&
+            typeof (errorData as { message: unknown }).message === "string"
+        ) {
+            const partial = errorData as { code: string; message: string };
+            throw new ApiRequestError(response.status, partial.code, partial.message);
         }
 
         throw new ApiRequestError(
