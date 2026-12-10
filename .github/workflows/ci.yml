@@ -88,7 +88,7 @@ jobs:
       COMPOSE_PROJECT_NAME: single-store-db-${{ github.run_id }}-${{ github.run_attempt }}
       APP_BUILD_STAGE: prebuilt-jar
       EDGE_SUBNET: 172.29.241.0/28
-      GATEKEEPER_IPV4: 172.29.241.2
+      GATEKEEPER_IPV4: 172.29.241.10
       MYSQL_USER: single_store_ci_user
       MYSQL_HOST_PORT: '13309'
       API_HOST_PORT: '18091'
@@ -152,7 +152,7 @@ jobs:
       COMPOSE_PROJECT_NAME: single-store-gw-${{ github.run_id }}-${{ github.run_attempt }}
       APP_BUILD_STAGE: prebuilt-jar
       EDGE_SUBNET: 172.29.242.0/28
-      GATEKEEPER_IPV4: 172.29.242.2
+      GATEKEEPER_IPV4: 172.29.242.10
       MYSQL_USER: single_store_gw_user
       GATEWAY_HOST_PORT: '18080'
       BOOTSTRAP_ADMIN_EMAIL: gw-admin@example.test
@@ -187,8 +187,8 @@ jobs:
           PY
       - name: Build and start Deployment Gateway Stack (only Gatekeeper port published)
         run: docker compose --project-name "$COMPOSE_PROJECT_NAME" -f compose.yaml up --build -d --wait --wait-timeout 300
-      - name: Verify Gatekeeper 403/413/429 JSON contracts, Customer/Admin BFFs (>50 low-stock), and Idempotent Checkout
-        run: python3 scripts/verify_gateway_and_cluster.py --mode gateway --gateway-url "http://127.0.0.1:$GATEWAY_HOST_PORT"
+      - name: Verify Gatekeeper 403/413/429/502/504 JSON contracts, Customer/Admin BFFs (>50 low-stock), and Idempotent Checkout
+        run: python3 scripts/verify_gateway_and_cluster.py --mode gateway --project-name "$COMPOSE_PROJECT_NAME" --gateway-url "http://127.0.0.1:$GATEWAY_HOST_PORT"
       - name: Run locked Playwright browser E2E suite through Gateway URL
         working-directory: frontend
         env:
@@ -218,7 +218,7 @@ jobs:
       COMPOSE_PROJECT_NAME: single-store-cluster-${{ github.run_id }}-${{ github.run_attempt }}
       APP_BUILD_STAGE: prebuilt-jar
       EDGE_SUBNET: 172.29.243.0/28
-      GATEKEEPER_IPV4: 172.29.243.2
+      GATEKEEPER_IPV4: 172.29.243.10
       MYSQL_USER: single_store_cluster_user
       GATEWAY_HOST_PORT: '18088'
       BOOTSTRAP_ADMIN_EMAIL: cluster-admin@example.test
@@ -252,30 +252,11 @@ jobs:
       - name: Phase 1 (H06 Case B) - Start Existing Single-DB Primary without replication user, seed data, and purge initial binlogs
         run: |
           MYSQL_REPLICA_PASSWORD="" docker compose --project-name "$COMPOSE_PROJECT_NAME" -f compose.yaml up --build -d --wait --wait-timeout 240
-          python3 - <<'PY'
-          import json, os, urllib.request
-          gw = f"http://127.0.0.1:{os.environ['GATEWAY_HOST_PORT']}"
-          def call(path, body=None, token=None):
-              hdrs = {"Content-Type": "application/json"}
-              if token:
-                  hdrs["Authorization"] = f"Bearer {token}"
-              req = urllib.request.Request(gw + path, data=(json.dumps(body).encode() if body else None), headers=hdrs, method=("POST" if body else "GET"))
-              with urllib.request.urlopen(req, timeout=15) as r:
-                  return r.status, json.loads(r.read().decode())
-          st, auth = call("/api/auth/login", {"email": os.environ["BOOTSTRAP_ADMIN_EMAIL"], "password": os.environ["BOOTSTRAP_ADMIN_PASSWORD"]})
-          assert st == 200, f"Single-DB login failed: {st}"
-          st_p, _ = call("/api/products", {"sku": "PRE-CLUSTER-H06", "name": "Existing Primary Pre-Cluster Product", "description": "H06", "price": 199000, "stockQuantity": 25}, token=auth["accessToken"])
-          assert st_p == 201, f"Single-DB product seed failed: {st_p}"
-          PY
-          docker compose --project-name "$COMPOSE_PROJECT_NAME" -f compose.yaml exec -T mysql sh -c '
-            MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql --protocol=tcp -h127.0.0.1 -uroot -e "FLUSH BINARY LOGS;"
-            latest_bin=$(MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql --protocol=tcp -h127.0.0.1 -uroot -N -e "SHOW BINARY LOGS" | tail -n 1 | awk "{print \$1}")
-            MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql --protocol=tcp -h127.0.0.1 -uroot -e "PURGE BINARY LOGS TO '\''${latest_bin}'\'';"
-          '
+          python3 scripts/verify_gateway_and_cluster.py --mode seed-precluster-and-purge --project-name "$COMPOSE_PROJECT_NAME" --gateway-url "http://127.0.0.1:$GATEWAY_HOST_PORT" --expect-preexisting-sku PRE-CLUSTER-H06
       - name: Phase 2 - Upgrade Existing Primary to Primary-Replica Cluster, BFF, Gatekeeper, and Telemetry Sidecar
         run: docker compose --project-name "$COMPOSE_PROJECT_NAME" -f compose.yaml -f compose.cluster.yaml up --build -d --wait --wait-timeout 300
       - name: Verify GTID Replication, Existing-Primary Snapshot Upgrade, Read-Only Replica, Sidecar, and Outage Fail-Safe
-        run: python3 scripts/verify_gateway_and_cluster.py --mode cluster --gateway-url "http://127.0.0.1:$GATEWAY_HOST_PORT" --expect-preexisting-sku PRE-CLUSTER-H06
+        run: python3 scripts/verify_gateway_and_cluster.py --mode cluster --project-name "$COMPOSE_PROJECT_NAME" --gateway-url "http://127.0.0.1:$GATEWAY_HOST_PORT" --expect-preexisting-sku PRE-CLUSTER-H06
       - name: Show cluster logs on failure
         if: failure()
         run: |

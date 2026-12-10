@@ -81,10 +81,12 @@ class VerifyGatewayAndClusterScriptTest(unittest.TestCase):
             ("504", "@gateway_timeout_json"),
         ):
             self.assertRegex(conf, re.compile(rf"^\s{{4}}error_page\s+{code}\s+=\s+{re.escape(target)};", re.MULTILINE))
-            # Ensure every named error handler preserves security headers and X-Request-Id
-            block_match = re.search(rf"location\s+{re.escape(target)}\s*\{{([^}}]+)\}}", conf)
+            # Ensure every named error handler disables extension MIME override (`types { }`) and preserves security headers + X-Request-Id
+            block_match = re.search(rf"location\s+{re.escape(target)}\s*\{{(.*?return\s+\d+[^;]+;\s*)\}}", conf, flags=re.DOTALL)
             self.assertIsNotNone(block_match, f"Missing location {target}")
             block_body = block_match.group(1)
+            self.assertIn("types { }", block_body)
+            self.assertIn("default_type application/json;", block_body)
             self.assertIn("X-Request-Id $corr_id always;", block_body)
             self.assertIn('X-Content-Type-Options "nosniff" always;', block_body)
 

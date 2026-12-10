@@ -25,6 +25,6 @@ public interface SpringDataOrderRepository extends JpaRepository<OrderJpaEntity,
     List<OrderJpaEntity> findAllByStatusOrderByCreatedAtDesc(OrderStatus status);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select distinct o from OrderJpaEntity o left join fetch o.items where o.id = :id")
+    @Query("select o from OrderJpaEntity o where o.id = :id")
     Optional<OrderJpaEntity> findByIdForUpdate(@Param("id") Long id);
 }

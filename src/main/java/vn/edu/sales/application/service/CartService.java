@@ -37,8 +37,8 @@ public class CartService {
 
     public List<CartStore.Line> put(String email, Long productId, int quantity) {
         if (quantity < 1) throw new IllegalArgumentException("Số lượng phải lớn hơn 0");
+        Long userId = customerId(email);
         return transactions.execute(() -> {
-            Long userId = customerId(email);
             locks.lock(userId);
             var product = products.findById(productId).filter(p -> p.status() == ProductStatus.ACTIVE)
                     .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy sản phẩm: " + productId));
@@ -51,8 +51,8 @@ public class CartService {
 
     public List<CartStore.Line> increment(String email, Long productId, int delta) {
         if (delta < 1) throw new IllegalArgumentException("Số lượng phải lớn hơn 0");
+        Long userId = customerId(email);
         return transactions.execute(() -> {
-            Long userId = customerId(email);
             locks.lock(userId);
             var product = products.findById(productId).filter(p -> p.status() == ProductStatus.ACTIVE)
                     .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy sản phẩm: " + productId));
@@ -70,8 +70,8 @@ public class CartService {
     }
 
     public void remove(String email, Long productId) {
+        Long userId = customerId(email);
         transactions.execute(() -> {
-            Long userId = customerId(email);
             locks.lock(userId);
             carts.remove(userId, productId);
             return null;
@@ -79,8 +79,8 @@ public class CartService {
     }
 
     public void clear(String email) {
+        Long userId = customerId(email);
         transactions.execute(() -> {
-            Long userId = customerId(email);
             locks.lock(userId);
             carts.clear(userId);
             return null;
@@ -88,8 +88,8 @@ public class CartService {
     }
 
     public Order checkout(String email, String recipientName, String recipientPhone, String shippingAddress) {
+        Long userId = customerId(email);
         return transactions.execute(() -> {
-            Long userId = customerId(email);
             locks.lock(userId);
             return checkoutWithinUserLock(userId, email, recipientName, recipientPhone, shippingAddress);
         });

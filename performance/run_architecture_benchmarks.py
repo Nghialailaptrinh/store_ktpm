@@ -122,12 +122,7 @@ def http_req(base_url: str, path: str, method: str = "GET", body=None, headers: 
         return 0, elapsed_ms, {}, None
 
 
-def read_telemetry(base_url: str) -> dict:
-    st, _, hdrs, _ = http_req(base_url, "/api/internal/telemetry")
-    if st != 200:
-        return {}
-    low = {k.lower(): v for k, v in hdrs.items()}
-
+def parse_telemetry_headers(low: dict[str, str]) -> dict:
     def to_int(k):
         return int(low[k]) if k in low and low[k] != "" else None
 
@@ -149,6 +144,29 @@ def read_telemetry(base_url: str) -> dict:
         "clusterEnabled": low.get("x-cluster-enabled") == "true",
         "replicaHealthy": (low.get("x-replica-healthy") == "true") if "x-replica-healthy" in low else None,
     }
+
+
+def read_telemetry(base_url: str) -> dict:
+    st, _, hdrs, _ = http_req(base_url, "/api/internal/telemetry")
+    if st != 200:
+        return {}
+    return parse_telemetry_headers({k.lower(): v for k, v in hdrs.items()})
+
+
+def read_docker_telemetry(project_name: str, compose_files: list[str], env: dict[str, str]) -> dict:
+    cmd = ["docker", "compose", "--env-file", ".env.example", "--project-name", project_name]
+    for cf in compose_files:
+        cmd.extend(["-f", cf])
+    cmd.extend(["exec", "-T", "api", "curl", "-s", "-D", "-", "-o", "/dev/null", "http://127.0.0.1:8080/api/internal/telemetry"])
+    proc = subprocess.run(cmd, cwd=REPO, env=env, capture_output=True, text=True, check=False)
+    if proc.returncode != 0:
+        return {}
+    low: dict[str, str] = {}
+    for line in proc.stdout.splitlines():
+        if ":" in line:
+            k, v = line.split(":", 1)
+            low[k.strip().lower()] = v.strip()
+    return parse_telemetry_headers(low)
 
 
 def percentile(sorted_vals: list[float], pct: float) -> float:
@@ -269,12 +287,14 @@ def run_repeated_workload(
     worker_factory,
     jvm_proc: psutil.Process | None,
     sidecar_proc: psutil.Process | None = None,
+    telemetry_reader=None,
 ) -> dict:
+    read_tel = telemetry_reader or (lambda: read_telemetry(base_url))
     runs = []
     for rep in range(repetitions):
-        t_before = read_telemetry(base_url)
+        t_before = read_tel()
         res = run_single_window(duration_sec, concurrency, worker_factory(rep), jvm_proc, sidecar_proc)
-        t_after = read_telemetry(base_url)
+        t_after = read_tel()
 
         p_sql = max(0, (t_after.get("primarySqlQueries") or 0) - (t_before.get("primarySqlQueries") or 0))
         r_sql = max(0, (t_after.get("replicaSqlQueries") or 0) - (t_before.get("replicaSqlQueries") or 0))
@@ -300,9 +320,13 @@ def run_repeated_workload(
     return median_run
 
 
-def seed_dataset(base_url: str) -> tuple[dict, list[dict], list[int], int]:
+def seed_dataset(
+    base_url: str,
+    admin_email: str = "admin@example.com",
+    admin_password: str = "Admin@123",
+) -> tuple[dict, list[dict], list[int], int]:
     st, _, _, admin_login = http_req(
-        base_url, "/api/auth/login", "POST", {"email": "admin@example.com", "password": "Admin@123"}
+        base_url, "/api/auth/login", "POST", {"email": admin_email, "password": admin_password}
     )
     if st != 200:
         raise RuntimeError(f"Seed admin login failed: {st}")
@@ -339,14 +363,21 @@ def seed_dataset(base_url: str) -> tuple[dict, list[dict], list[int], int]:
     buyer_hdrs: list[dict] = []
     for b in range(32):
         buyer_email = f"arch-buyer-{b}-{uuid.uuid4().hex[:6]}@example.test"
-        st, _, _, buyer_reg = http_req(
-            base_url,
-            "/api/auth/register",
-            "POST",
-            {"fullName": f"Arch Buyer {b}", "email": buyer_email, "password": "Buyer@2026!"},
-        )
-        if st != 201:
+        for _attempt in range(12):
+            st, _, _, buyer_reg = http_req(
+                base_url,
+                "/api/auth/register",
+                "POST",
+                {"fullName": f"Arch Buyer {b}", "email": buyer_email, "password": "Buyer@2026!"},
+            )
+            if st == 201:
+                break
+            if st == 429:
+                time.sleep(2.1)
+                continue
             raise RuntimeError(f"Seed buyer register failed: {st}")
+        else:
+            raise RuntimeError("Seed buyer register exceeded rate-limit retries")
         buyer_hdrs.append({"Authorization": f"Bearer {buyer_reg['accessToken']}"})
 
     for k in range(15):
@@ -622,6 +653,373 @@ def run_jvm_model(
         Path(jvm_log.name).unlink(missing_ok=True)
 
 
+def docker_image_exists(tag: str) -> bool:
+    proc = subprocess.run(["docker", "image", "inspect", tag], capture_output=True, text=True, check=False)
+    return proc.returncode == 0
+
+
+def evaluate_target_model(
+    base_url: str,
+    model_id: str,
+    label: str,
+    status_tag: str,
+    primary_pool_size: int,
+    replica_pool_size: int,
+    use_bff_for_w3: bool,
+    admin_hdr: dict,
+    buyer_hdrs: list[dict],
+    product_ids: list[int],
+    hot_product_id: int,
+    duration_sec: float,
+    repetitions: int,
+    telemetry_reader,
+    sidecar_samples: int | None = None,
+) -> dict:
+    # Reset hot contention item stock back to 10 before evaluating this model
+    http_req(base_url, f"/api/products/{hot_product_id}/stock", "PATCH", {"stockQuantity": 10}, headers=admin_hdr)
+
+    # Symmetric warm-up across cached (page 0..1), uncached SQL (page 10..11), and Admin W3 path
+    run_single_window(1.2, 16, lambda _t, s: http_req(base_url, f"/api/products?page={s % 2}&size=20")[:2], None)
+    run_single_window(1.2, 16, lambda _t, s: http_req(base_url, f"/api/products?page={10 + (s % 2)}&size=20")[:2], None)
+    if use_bff_for_w3:
+        run_single_window(0.8, 8, lambda _t, _s: http_req(base_url, "/bff/admin/overview", headers=admin_hdr)[:2], None)
+
+    workloads = {}
+    workloads["W1_catalog_cached_page0"] = run_repeated_workload(
+        base_url,
+        repetitions,
+        duration_sec,
+        32,
+        lambda _rep: (lambda _t, _s: http_req(base_url, "/api/products?page=0&size=20")[:2]),
+        None,
+        None,
+        telemetry_reader=telemetry_reader,
+    )
+    workloads["W2_deep_page_uncached_read"] = run_repeated_workload(
+        base_url,
+        repetitions,
+        duration_sec,
+        32,
+        lambda _rep: (lambda _t, s: http_req(base_url, f"/api/products?page={10 + (s % 3)}&size=20")[:2]),
+        None,
+        None,
+        telemetry_reader=telemetry_reader,
+    )
+
+    if use_bff_for_w3:
+        def make_admin_worker(_rep: int):
+            def admin_bff_worker(_t: int, _s: int):
+                st, ms, _, body = http_req(base_url, "/bff/admin/overview", headers=admin_hdr)
+                ok = 200 if (st == 200 and isinstance(body, dict) and body.get("degraded") is False) else 500
+                return ok, ms
+            return admin_bff_worker
+    else:
+        def make_admin_worker(_rep: int):
+            def admin_bundle_worker(_t: int, _s: int):
+                t0 = time.perf_counter()
+                s1, _, _, _ = http_req(base_url, "/api/admin/dashboard/summary", headers=admin_hdr)
+                s2, _, _, _ = http_req(base_url, "/api/admin/orders/search?page=0&size=5", headers=admin_hdr)
+                s3, _, _, _ = http_req(base_url, "/api/admin/products/low-stock?threshold=5&limit=5", headers=admin_hdr)
+                ms = (time.perf_counter() - t0) * 1000.0
+                ok = 200 if (s1 == 200 and s2 == 200 and s3 == 200) else 500
+                return ok, ms
+            return admin_bundle_worker
+
+    workloads["W3_admin_overview_experience"] = run_repeated_workload(
+        base_url,
+        repetitions,
+        duration_sec,
+        16,
+        make_admin_worker,
+        None,
+        None,
+        telemetry_reader=telemetry_reader,
+    )
+
+    def make_mixed_worker(rep: int):
+        def mixed_worker(tid: int, seq: int):
+            if (tid + seq) % 7 == 0:
+                pid = product_ids[(tid * 7 + seq) % 200]
+                hdr = buyer_hdrs[tid % len(buyer_hdrs)]
+                return http_req(
+                    base_url,
+                    "/api/orders",
+                    "POST",
+                    {
+                        "recipientName": "Mixed Buyer",
+                        "recipientPhone": "0900000000",
+                        "shippingAddress": "Hanoi",
+                        "items": [{"productId": pid, "quantity": 1}],
+                    },
+                    headers={**hdr, "Idempotency-Key": f"mix-{model_id}-r{rep}-{tid}-{seq}"},
+                )[:2]
+            if seq % 3 == 0:
+                return http_req(base_url, "/api/products?page=10&size=20")[:2]
+            return http_req(base_url, "/api/products?page=0&size=20")[:2]
+        return mixed_worker
+
+    workloads["W4_mixed_85read_15write"] = run_repeated_workload(
+        base_url,
+        repetitions,
+        duration_sec,
+        32,
+        make_mixed_worker,
+        None,
+        None,
+        telemetry_reader=telemetry_reader,
+    )
+
+    def buy_hot(i: int):
+        hdr = buyer_hdrs[i % len(buyer_hdrs)]
+        return http_req(
+            base_url,
+            "/api/orders",
+            "POST",
+            {
+                "recipientName": f"Hot {i}",
+                "recipientPhone": "0900000000",
+                "shippingAddress": "Hanoi",
+                "items": [{"productId": hot_product_id, "quantity": 1}],
+            },
+            headers={**hdr, "Idempotency-Key": f"hot-{model_id}-{i}"},
+        )[0]
+
+    with ThreadPoolExecutor(max_workers=40) as pool:
+        statuses = list(pool.map(buy_hot, range(40)))
+    _, _, _, hot_after = http_req(base_url, f"/api/products/{hot_product_id}")
+    oversell_count = 1 if (hot_after["stockQuantity"] < 0 or statuses.count(201) > 10) else 0
+
+    replay_key = f"replay-{model_id}-{uuid.uuid4().hex[:8]}"
+    with ThreadPoolExecutor(max_workers=10) as pool:
+        replays = list(
+            pool.map(
+                lambda _: http_req(
+                    base_url,
+                    "/api/orders",
+                    "POST",
+                    {
+                        "recipientName": "Replay",
+                        "recipientPhone": "0900000000",
+                        "shippingAddress": "Hanoi",
+                        "items": [{"productId": product_ids[0], "quantity": 1}],
+                    },
+                    headers={**buyer_hdrs[0], "Idempotency-Key": replay_key},
+                ),
+                range(10),
+            )
+        )
+    replay_ids = {r[3]["id"] for r in replays if r[0] == 201 and r[3]}
+    duplicate_order_count = max(0, len(replay_ids) - 1)
+
+    return {
+        "model": model_id,
+        "label": label,
+        "status": status_tag,
+        "pool_config": {
+            "total_connection_budget": TOTAL_CONNECTION_BUDGET,
+            "primary_max_pool_size": primary_pool_size,
+            "replica_max_pool_size": replica_pool_size,
+        },
+        "w3_mode": "1_CALL_NEXTJS_BFF_OVERVIEW" if use_bff_for_w3 else "3_CALL_DIRECT_REST_BUNDLE",
+        "workloads": workloads,
+        "correctness": {
+            "hot_10_stock_orders_201": statuses.count(201),
+            "hot_10_stock_rejected_409": statuses.count(409),
+            "final_hot_stock": hot_after["stockQuantity"],
+            "oversell_count": oversell_count,
+            "duplicate_order_count": duplicate_order_count,
+        },
+        "sidecar_samples_collected": sidecar_samples,
+    }
+
+
+def run_docker_gateway_and_bff_models(duration_sec: float, repetitions: int) -> tuple[dict, dict]:
+    project = "store-bench-gw"
+    compose_files = ["compose.yaml"]
+    port = 18095
+    base_url = f"http://127.0.0.1:{port}"
+    admin_email = "bench-gw-admin@example.test"
+    admin_pw = "Bench@GwAdmin2026!"
+    runtime_img = (
+        "eclipse-temurin:21-jre-alpine"
+        if docker_image_exists("eclipse-temurin:21-jre-alpine")
+        else "single-store-team-api:latest"
+    )
+    env = {
+        **os.environ,
+        "COMPOSE_PROJECT_NAME": project,
+        "APP_BUILD_STAGE": "prebuilt-jar",
+        "RUNTIME_BASE_IMAGE": runtime_img,
+        "EDGE_SUBNET": "172.29.244.0/28",
+        "GATEKEEPER_IPV4": "172.29.244.10",
+        "GATEWAY_HOST_PORT": str(port),
+        "CORS_ALLOWED_ORIGINS": f"http://localhost:{port},http://127.0.0.1:{port}",
+        "DB_POOL_MAX_SIZE": str(TOTAL_CONNECTION_BUDGET),
+        "MYSQL_USER": "bench_gw_user",
+        "MYSQL_PASSWORD": "BenchGwPassword_2026_Safe!",
+        "MYSQL_ROOT_PASSWORD": "BenchGwRootPassword_2026_Safe!",
+        "JWT_SECRET": "QmVuY2hHd0p3dFNlY3JldEZvclN0b3JlS3RwbTIwMjZTYWZlS2V5Rm9yQmVuY2htYXJrMTIzNDU2",
+        "BOOTSTRAP_ADMIN_EMAIL": admin_email,
+        "BOOTSTRAP_ADMIN_PASSWORD": admin_pw,
+    }
+    up_cmd = [
+        "docker", "compose", "--env-file", ".env.example", "--project-name", project,
+        "-f", "compose.yaml", "up", "--build", "--pull", "never", "-d", "--wait", "--wait-timeout", "300",
+    ]
+    down_cmd = [
+        "docker", "compose", "--env-file", ".env.example", "--project-name", project,
+        "-f", "compose.yaml", "down", "--volumes", "--remove-orphans",
+    ]
+    try:
+        subprocess.run(up_cmd, cwd=REPO, env=env, check=True)
+        admin_hdr, buyer_hdrs, product_ids, hot_product_id = seed_dataset(base_url, admin_email, admin_pw)
+        tel_reader = lambda: read_docker_telemetry(project, compose_files, env)
+
+        arch2 = evaluate_target_model(
+            base_url,
+            "ARCH-2-DOCKER-GATEWAY",
+            "MySQL 8.4 Single-DB + Nginx Gatekeeper & API Gateway (Pool=20, W3=3-API)",
+            "MEASURED_DOCKER_MYSQL_INTEGRATED",
+            TOTAL_CONNECTION_BUDGET,
+            0,
+            False,
+            admin_hdr,
+            buyer_hdrs,
+            product_ids,
+            hot_product_id,
+            duration_sec,
+            repetitions,
+            tel_reader,
+        )
+        arch3 = evaluate_target_model(
+            base_url,
+            "ARCH-3-DOCKER-BFF",
+            "ARCH-2 + Next.js Customer & Admin BFF (Pool=20, W3=1-BFF)",
+            "MEASURED_DOCKER_MYSQL_INTEGRATED",
+            TOTAL_CONNECTION_BUDGET,
+            0,
+            True,
+            admin_hdr,
+            buyer_hdrs,
+            product_ids,
+            hot_product_id,
+            duration_sec,
+            repetitions,
+            tel_reader,
+        )
+        return arch2, arch3
+    finally:
+        subprocess.run(down_cmd, cwd=REPO, env=env, check=False)
+
+
+def run_docker_cluster_models(duration_sec: float, repetitions: int) -> tuple[dict, dict]:
+    project = "store-bench-cluster"
+    compose_files = ["compose.yaml", "compose.cluster.yaml"]
+    port = 18096
+    base_url = f"http://127.0.0.1:{port}"
+    admin_email = "bench-cl-admin@example.test"
+    admin_pw = "Bench@ClAdmin2026!"
+    half_pool = TOTAL_CONNECTION_BUDGET // 2
+    runtime_img = (
+        "eclipse-temurin:21-jre-alpine"
+        if docker_image_exists("eclipse-temurin:21-jre-alpine")
+        else "single-store-team-api:latest"
+    )
+    sidecar_img = (
+        "python:3.12-alpine"
+        if docker_image_exists("python:3.12-alpine")
+        else "rabbitmq-pubsub-lab-email:latest"
+    )
+    env = {
+        **os.environ,
+        "COMPOSE_PROJECT_NAME": project,
+        "APP_BUILD_STAGE": "prebuilt-jar",
+        "RUNTIME_BASE_IMAGE": runtime_img,
+        "SIDECAR_IMAGE": sidecar_img,
+        "EDGE_SUBNET": "172.29.245.0/28",
+        "GATEKEEPER_IPV4": "172.29.245.10",
+        "GATEWAY_HOST_PORT": str(port),
+        "CORS_ALLOWED_ORIGINS": f"http://localhost:{port},http://127.0.0.1:{port}",
+        "DB_POOL_MAX_SIZE": str(half_pool),
+        "REPLICA_POOL_MAX_SIZE": str(half_pool),
+        "MYSQL_USER": "bench_cl_user",
+        "MYSQL_PASSWORD": "BenchClPassword_2026_Safe!",
+        "MYSQL_ROOT_PASSWORD": "BenchClRootPassword_2026_Safe!",
+        "MYSQL_REPLICA_PASSWORD": "Rep@9BenchReplicaPassword2026!",
+        "JWT_SECRET": "QmVuY2hDbEp3dFNlY3JldEZvclN0b3JlS3RwbTIwMjZTYWZlS2V5Rm9yQ2x1c3RlckJlbmNoMTIz",
+        "BOOTSTRAP_ADMIN_EMAIL": admin_email,
+        "BOOTSTRAP_ADMIN_PASSWORD": admin_pw,
+    }
+    base_cmd = [
+        "docker", "compose", "--env-file", ".env.example", "--project-name", project,
+        "-f", "compose.yaml", "-f", "compose.cluster.yaml",
+    ]
+    try:
+        subprocess.run([*base_cmd, "up", "--build", "--pull", "never", "-d", "--wait", "--wait-timeout", "300"], cwd=REPO, env=env, check=True)
+        tel_reader = lambda: read_docker_telemetry(project, compose_files, env)
+        deadline = time.time() + 30
+        while time.time() < deadline:
+            if tel_reader().get("replicaHealthy") is True:
+                break
+            time.sleep(0.5)
+        else:
+            raise RuntimeError("store-bench-cluster ReplicaHealthMonitor did not report replicaHealthy=True within 30s")
+
+        admin_hdr, buyer_hdrs, product_ids, hot_product_id = seed_dataset(base_url, admin_email, admin_pw)
+        # Wait briefly for GTID replication to apply all 261 seeded products to mysql-replica
+        time.sleep(1.0)
+
+        # ARCH-4: Pause telemetry-sidecar so we isolate pure Primary-Replica GTID cluster + BFF + Gateway
+        subprocess.run([*base_cmd, "stop", "telemetry-sidecar"], cwd=REPO, env=env, check=True)
+        arch4 = evaluate_target_model(
+            base_url,
+            "ARCH-4-MYSQL-INTEGRATED",
+            f"Full Stack + MySQL 8.4 GTID Primary-Replica Cluster (Pool={half_pool}+{half_pool}, W3=1-BFF)",
+            "MEASURED_DOCKER_MYSQL_INTEGRATED",
+            half_pool,
+            half_pool,
+            True,
+            admin_hdr,
+            buyer_hdrs,
+            product_ids,
+            hot_product_id,
+            duration_sec,
+            repetitions,
+            tel_reader,
+        )
+
+        # ARCH-5: Start telemetry-sidecar and measure with active observability sidecar container
+        subprocess.run([*base_cmd, "start", "telemetry-sidecar"], cwd=REPO, env=env, check=True)
+        arch5 = evaluate_target_model(
+            base_url,
+            "ARCH-5-MYSQL-INTEGRATED",
+            f"Full Stack + MySQL 8.4 GTID Cluster + Telemetry Sidecar (Pool={half_pool}+{half_pool}, W3=1-BFF)",
+            "MEASURED_DOCKER_MYSQL_INTEGRATED",
+            half_pool,
+            half_pool,
+            True,
+            admin_hdr,
+            buyer_hdrs,
+            product_ids,
+            hot_product_id,
+            duration_sec,
+            repetitions,
+            tel_reader,
+        )
+        wc_proc = subprocess.run(
+            [*base_cmd, "exec", "-T", "telemetry-sidecar", "sh", "-c", "wc -l < /tmp/api-telemetry.jsonl"],
+            cwd=REPO,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        arch5["sidecar_samples_collected"] = int(wc_proc.stdout.strip()) if wc_proc.returncode == 0 and wc_proc.stdout.strip().isdigit() else 0
+        return arch4, arch5
+    finally:
+        subprocess.run([*base_cmd, "down", "--volumes", "--remove-orphans"], cwd=REPO, env=env, check=False)
+
+
 def write_markdown_report(report: dict, out_md: Path) -> None:
     prov = report["provenance"]
     env = report["environment"]
@@ -639,7 +1037,7 @@ def write_markdown_report(report: dict, out_md: Path) -> None:
         "",
         "## 1. Bảng So sánh Kết quả Median Steady-State & Phân tán",
         "",
-        "| Mô hình | Trạng thái | W1 Catalog Cached (Median RPS ± SD / P95 ms) | W2 Deep-Page Uncached (Median RPS ± SD / P95 ms) | W2 SQL (Primary / Replica) | W3 Admin 3-API (Median RPS / P95 ms) | W4 Mixed 85/15 (Median RPS ± SD / Orders 201) | Oversell / Duplicate |",
+        "| Mô hình | Trạng thái | W1 Catalog Cached (Median RPS ± SD / P95 ms) | W2 Deep-Page Uncached (Median RPS ± SD / P95 ms) | W2 SQL (Primary / Replica) | W3 Admin Overview (Median RPS / P95 ms) | W4 Mixed 85/15 (Median RPS ± SD / Orders 201) | Oversell / Duplicate |",
         "|---|---|---:|---:|---:|---:|---:|---:|",
     ]
     for m in report["models"]:
@@ -669,6 +1067,7 @@ def main() -> None:
     parser.add_argument("--duration-sec", type=float, default=2.5, help="Steady-state duration per repetition in seconds")
     parser.add_argument("--repetitions", type=int, default=3, help="Number of repetitions per workload to compute median & stdev")
     parser.add_argument("--skip-package", action="store_true", help="Reuse existing target/*.jar if already built")
+    parser.add_argument("--skip-docker", action="store_true", help="Skip live Docker/MySQL integrated models even if Docker is active")
     args = parser.parse_args()
 
     mvnw = REPO / ("mvnw.cmd" if os.name == "nt" else "mvnw")
@@ -683,38 +1082,43 @@ def main() -> None:
 
     provenance = git_provenance(jar_path)
     docker_check = subprocess.run(["docker", "version"], capture_output=True, text=True, check=False)
-    docker_active = docker_check.returncode == 0
+    docker_active = (docker_check.returncode == 0) and (not args.skip_docker)
 
-    models = [
-        run_jvm_model(jar_path, "ARCH-0-H2-SINGLE", "Single-DB Baseline, Cache OFF (Pool=20)", False, False, False, args.duration_sec, args.repetitions),
-        run_jvm_model(jar_path, "ARCH-1-H2-CACHED", "Single-DB Optimized, Cache ON + Batch Read (Pool=20)", True, False, False, args.duration_sec, args.repetitions),
-        {
+    arch0 = run_jvm_model(jar_path, "ARCH-0-H2-SINGLE", "Single-DB Baseline, Cache OFF (Pool=20)", False, False, False, args.duration_sec, args.repetitions)
+    arch1 = run_jvm_model(jar_path, "ARCH-1-H2-CACHED", "Single-DB Optimized, Cache ON + Batch Read (Pool=20)", True, False, False, args.duration_sec, args.repetitions)
+    arch4_sim = run_jvm_model(jar_path, "ARCH-4-H2-SIMULATION", "Dual-Pool Read/Write Routing Simulation on H2 (Pool=10+10)", True, True, False, args.duration_sec, args.repetitions)
+    arch5_sim = run_jvm_model(jar_path, "ARCH-5-H2-SIMULATION", "ARCH-4 Simulation + Active Python Telemetry Sidecar (Pool=10+10)", True, True, True, args.duration_sec, args.repetitions)
+
+    if docker_active:
+        arch2_docker, arch3_docker = run_docker_gateway_and_bff_models(args.duration_sec, args.repetitions)
+        arch4_mysql, arch5_mysql = run_docker_cluster_models(args.duration_sec, args.repetitions)
+    else:
+        arch2_docker = {
             "model": "ARCH-2-DOCKER-GATEWAY",
             "label": "ARCH-1 + Nginx Gatekeeper & API Gateway",
-            "status": "NOT_VERIFIED_DOCKER_INACTIVE" if not docker_active else "READY_FOR_DOCKER_RUN",
+            "status": "NOT_VERIFIED_DOCKER_INACTIVE",
             "note": "Requires active Docker daemon (`compose.yaml`) to measure live Nginx reverse-proxy hop.",
-        },
-        {
+        }
+        arch3_docker = {
             "model": "ARCH-3-DOCKER-BFF",
             "label": "ARCH-2 + Next.js Customer & Admin BFF",
-            "status": "NOT_VERIFIED_DOCKER_INACTIVE" if not docker_active else "READY_FOR_DOCKER_RUN",
+            "status": "NOT_VERIFIED_DOCKER_INACTIVE",
             "note": "Requires active Docker daemon (`compose.yaml`) to measure Next.js standalone BFF aggregation vs 3 direct REST calls.",
-        },
-        run_jvm_model(jar_path, "ARCH-4-H2-SIMULATION", "Dual-Pool Read/Write Routing Simulation on H2 (Pool=10+10)", True, True, False, args.duration_sec, args.repetitions),
-        {
+        }
+        arch4_mysql = {
             "model": "ARCH-4-MYSQL-INTEGRATED",
             "label": "Full Stack + MySQL 8.4 GTID Primary-Replica Cluster",
-            "status": "NOT_VERIFIED_DOCKER_INACTIVE" if not docker_active else "READY_FOR_DOCKER_RUN",
+            "status": "NOT_VERIFIED_DOCKER_INACTIVE",
             "note": "Requires active Docker daemon (`compose.yaml + compose.cluster.yaml`) or Kaggle Linux + MySQL 8.4.",
-        },
-        run_jvm_model(jar_path, "ARCH-5-H2-SIMULATION", "ARCH-4 Simulation + Active Python Telemetry Sidecar (Pool=10+10)", True, True, True, args.duration_sec, args.repetitions),
-        {
+        }
+        arch5_mysql = {
             "model": "ARCH-5-MYSQL-INTEGRATED",
             "label": "Full Stack + MySQL 8.4 GTID Cluster + Telemetry Sidecar",
-            "status": "NOT_VERIFIED_DOCKER_INACTIVE" if not docker_active else "READY_FOR_DOCKER_RUN",
+            "status": "NOT_VERIFIED_DOCKER_INACTIVE",
             "note": "Requires active Docker daemon (`compose.yaml + compose.cluster.yaml`) or Kaggle Linux + MySQL 8.4.",
-        },
-    ]
+        }
+
+    models = [arch0, arch1, arch2_docker, arch3_docker, arch4_sim, arch4_mysql, arch5_sim, arch5_mysql]
 
     report = {
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
@@ -744,10 +1148,12 @@ def main() -> None:
             "mysql": mysql_client_version(),
             "kaggle": Path("/kaggle/working").is_dir(),
             "disclosure": (
-                "Measured *-H2-SIMULATION models run on a single Windows physical host with fixed 20-connection total HikariCP budget "
-                "to isolate application Cache-Aside, ReadWriteRoutingDataSource dual-pool routing, and Python Sidecar polling overhead. "
-                "They MUST NOT be interpreted as multi-host MySQL 8.4 GTID network replication throughput; "
-                "Docker Nginx/BFF/MySQL-Cluster models and Kaggle Linux + MySQL 8.4 benchmarks are honestly marked NOT_VERIFIED locally."
+                "Measured *-H2-SIMULATION models run in-process H2 MySQL-mode on a single Windows physical host (20-connection total HikariCP budget) "
+                "to isolate application Cache-Aside, ReadWriteRoutingDataSource dual-pool routing, and Python Sidecar overhead. "
+                "Measured *-DOCKER-* and *-MYSQL-INTEGRATED models run real Nginx 1.27 Gatekeeper/Gateway, Next.js 16 standalone BFF, "
+                "Spring Boot 3.5, and MySQL 8.4 Primary-Replica GTID containers on Docker Desktop (20-connection total budget: 20 Single vs 10+10 Cluster; "
+                "W3 compares 3 sequential Admin REST calls in ARCH-2 vs 1 aggregated /bff/admin/overview call in ARCH-3..ARCH-5). "
+                "Single-host Docker Desktop shares one physical CPU/SSD and is distinct from multi-host WAN replication or Kaggle Linux cloud runs."
             ),
         },
         "models": models,

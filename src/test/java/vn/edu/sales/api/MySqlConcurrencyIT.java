@@ -96,7 +96,14 @@ class MySqlConcurrencyIT {
 
         assertThat(responses).hasSize(100);
         assertThat(responses).filteredOn(result -> result.getResponse().getStatus() == 201).hasSize(10);
-        assertThat(responses).filteredOn(result -> result.getResponse().getStatus() == 409).hasSize(90);
+        List<MvcResult> conflicts = responses.stream()
+                .filter(result -> result.getResponse().getStatus() == 409)
+                .toList();
+        assertThat(conflicts).hasSize(90);
+        for (MvcResult conflict : conflicts) {
+            assertThat(json.readTree(conflict.getResponse().getContentAsString()).path("code").asText())
+                    .isEqualTo("BUSINESS_CONFLICT");
+        }
         assertThat(orderCount()).isEqualTo(10);
         assertThat(saleCount()).isEqualTo(10);
         assertThat(stock()).isZero();
@@ -167,6 +174,23 @@ class MySqlConcurrencyIT {
     }
 
     @Test
+    void allTwentyFiveConcurrentBuyersSucceedWhenStockIsSufficientWithoutSpuriousDeadlock() throws Exception {
+        jdbc.update("UPDATE products SET stock_quantity = 25 WHERE id = ?", productId);
+        List<Buyer> buyers = new ArrayList<>();
+        for (int i = 0; i < 25; i++) {
+            buyers.add(createBuyer());
+        }
+
+        List<MvcResult> responses = concurrentPurchases(buyers);
+
+        assertThat(responses).hasSize(25);
+        assertThat(responses).allSatisfy(result -> assertThat(result.getResponse().getStatus()).isEqualTo(201));
+        assertThat(orderCount()).isEqualTo(25);
+        assertThat(saleCount()).isEqualTo(25);
+        assertThat(stock()).isZero();
+    }
+
+    @Test
     void cancellingOrderConcurrentlyRestoresStockAtMostOnce() throws Exception {
         Buyer buyer = createBuyer();
         long orderId = createOrder(buyer);
@@ -188,8 +212,23 @@ class MySqlConcurrencyIT {
                 }));
             }
             start.countDown();
+            List<MvcResult> responses = new ArrayList<>();
             for (Future<MvcResult> future : futures) {
-                assertThat(future.get(60, TimeUnit.SECONDS).getResponse().getStatus()).isEqualTo(200);
+                responses.add(future.get(60, TimeUnit.SECONDS));
+            }
+            List<MvcResult> succeeded = responses.stream()
+                    .filter(result -> result.getResponse().getStatus() == 200)
+                    .toList();
+            List<MvcResult> conflicts = responses.stream()
+                    .filter(result -> result.getResponse().getStatus() == 409)
+                    .toList();
+            assertThat(succeeded).hasSize(1);
+            assertThat(json.readTree(succeeded.get(0).getResponse().getContentAsString()).path("status").asText())
+                    .isEqualTo("CANCELLED");
+            assertThat(conflicts).hasSize(requests - 1);
+            for (MvcResult conflict : conflicts) {
+                assertThat(json.readTree(conflict.getResponse().getContentAsString()).path("code").asText())
+                        .isEqualTo("BUSINESS_CONFLICT");
             }
         } finally {
             start.countDown();

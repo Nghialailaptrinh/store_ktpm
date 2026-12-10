@@ -43,9 +43,9 @@ test.describe('Store KTPM Gateway + BFF + End-to-End Flows', () => {
 
     // 1. Customer Registration & Session
     await page.goto(`${BASE_URL}/register`);
-    await page.fill('input[name="fullName"], input[type="text"]', 'E2E Buyer');
-    await page.fill('input[type="email"]', customerEmail);
-    await page.fill('input[type="password"]', customerPassword);
+    await page.getByLabel('Họ và tên').fill('E2E Buyer');
+    await page.getByLabel('Email').fill(customerEmail);
+    await page.getByLabel(/Mật khẩu/i).fill(customerPassword);
     await page.click('button[type="submit"]');
     await expect(page).toHaveURL(/\/(products)?$/);
 
@@ -56,14 +56,15 @@ test.describe('Store KTPM Gateway + BFF + End-to-End Flows', () => {
     // 3. Product detail -> Add to Cart -> Verify Cart
     await page.goto(`${BASE_URL}/products/${seededProduct.id}`);
     await page.click('button:has-text("Thêm vào giỏ")');
+    await expect(page.locator('body')).toContainText(/Đã thêm/i);
     await page.goto(`${BASE_URL}/cart`);
     await expect(page.locator('body')).toContainText(seededProduct.name);
 
     // 4. UI Checkout -> Order Detail + Order History
     await page.goto(`${BASE_URL}/checkout`);
-    await page.fill('input[name="recipientName"]', 'E2E Buyer');
-    await page.fill('input[name="recipientPhone"]', '0901234567');
-    await page.fill('textarea[name="shippingAddress"], input[name="shippingAddress"]', '144 Xuan Thuy, Hanoi');
+    await page.getByLabel('Họ tên người nhận').fill('E2E Buyer');
+    await page.getByLabel('Số điện thoại').fill('0901234567');
+    await page.getByLabel('Địa chỉ giao hàng').fill('144 Xuan Thuy, Hanoi');
     await page.click('button[type="submit"]');
     await expect(page).toHaveURL(/\/orders\/\d+/);
     const uiOrderUrl = page.url();
@@ -122,11 +123,11 @@ test.describe('Store KTPM Gateway + BFF + End-to-End Flows', () => {
 
     // 7. Admin Login, Admin Dashboard + Low-Stock warning, Product Management, and Order Status Update
     await page.goto(`${BASE_URL}/login`);
-    await page.fill('input[type="email"]', ADMIN_EMAIL);
-    await page.fill('input[type="password"]', ADMIN_PASSWORD);
+    await page.getByLabel('Email').fill(ADMIN_EMAIL);
+    await page.getByLabel('Mật khẩu').fill(ADMIN_PASSWORD);
     await page.click('button[type="submit"]');
+    await expect(page).toHaveURL(/\/admin$/);
 
-    await page.goto(`${BASE_URL}/admin`);
     await expect(page.locator('body')).toContainText(/Thống kê|Doanh thu/i);
     await expect(page.locator('body')).toContainText(new RegExp(e2eSku));
 

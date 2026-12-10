@@ -60,9 +60,10 @@ services:
       REPLICA_DB_USERNAME: ${REPLICA_DB_USERNAME:-replica_monitor}
       REPLICA_DB_PASSWORD: ${REPLICA_DB_PASSWORD:-${MYSQL_REPLICA_MONITOR_PASSWORD:-${MYSQL_REPLICA_PASSWORD}}}
       REPLICA_MAX_LAG_SECONDS: ${REPLICA_MAX_LAG_SECONDS:-10}
+      APP_DATASOURCE_REPLICA_MAXIMUM_POOL_SIZE: ${REPLICA_POOL_MAX_SIZE:-20}
 
   telemetry-sidecar:
-    image: python:3.12-alpine
+    image: ${SIDECAR_IMAGE:-python:3.12-alpine}
     network_mode: "service:api"
     environment:
       SIDECAR_TARGET_URL: http://127.0.0.1:8080/api/internal/telemetry

@@ -80,8 +80,17 @@ def compose_cmd(project: str | None, compose_files: list[str], args: list[str]) 
     return cmd
 
 
-def mysql_exec(project: str | None, compose_files: list[str], service: str, sql: str, user: str = "root", password_env: str = "MYSQL_ROOT_PASSWORD") -> str:
-    script = f'MYSQL_PWD="${password_env}" mysql --protocol=tcp -h127.0.0.1 -u"{user}" -N -e {json.dumps(sql)}'
+def mysql_exec(
+    project: str | None,
+    compose_files: list[str],
+    service: str,
+    sql: str,
+    user: str = "root",
+    password_env: str = "MYSQL_ROOT_PASSWORD",
+    skip_column_names: bool = True,
+) -> str:
+    n_flag = "-N " if skip_column_names else ""
+    script = f'MYSQL_PWD="${password_env}" mysql --protocol=tcp -h127.0.0.1 -u"{user}" {n_flag}-e {json.dumps(sql)}'
     cmd = compose_cmd(project, compose_files, ["exec", "-T", service, "sh", "-c", script])
     return subprocess.check_output(cmd, text=True).strip()
 
@@ -255,6 +264,37 @@ def verify_gateway_flows(gateway_url: str, admin_email: str, admin_password: str
     print("PASS Gateway + Gatekeeper + Customer/Admin BFF + Idempotent Checkout verification.")
 
 
+def verify_upstream_down_json(project: str, compose_files: list[str], gateway_url: str) -> None:
+    corr_id = f"verify-502-504-{uuid.uuid4().hex[:10]}"
+    expected_codes = {502: "BAD_GATEWAY", 504: "GATEWAY_TIMEOUT"}
+    subprocess.run(compose_cmd(project, compose_files, ["stop", "api"]), check=True)
+    try:
+        for path, method in (("/api/products", "GET"), ("/api/auth/login", "POST")):
+            st, hdrs, body = http_call(
+                gateway_url,
+                path,
+                method=method,
+                body=({} if method == "POST" else None),
+                headers={"X-Request-Id": corr_id},
+                timeout=15,
+            )
+            low = {k.lower(): v for k, v in hdrs.items()}
+            if (
+                st not in expected_codes
+                or "application/json" not in low.get("content-type", "").lower()
+                or not isinstance(body, dict)
+                or body.get("code") != expected_codes[st]
+                or body.get("status") != st
+                or body.get("timestamp") in (None, "", "1970-01-01T00:00:00Z")
+                or low.get("x-request-id") != corr_id
+                or low.get("x-content-type-options") != "nosniff"
+            ):
+                raise RuntimeError(f"Expected 502/504 JSON contract on {path}, got status={st} hdrs={low} body={body}")
+    finally:
+        subprocess.run(compose_cmd(project, compose_files, ["up", "-d", "--wait", "--wait-timeout", "120", "api", "gatekeeper"]), check=True)
+    print("PASS Gateway 502/504 JSON error contract on upstream outage (/api/products & /api/auth/login).")
+
+
 def read_internal_telemetry(project: str | None, compose_files: list[str]) -> dict:
     py_probe = (
         "import urllib.request, json; "
@@ -277,7 +317,7 @@ def verify_cluster_flows(
 ) -> None:
     # 1. Verify Replica IO & SQL threads running + super_read_only=1 + all 7 Flyway tables replicated
     def replica_schema_ready():
-        status_out = mysql_exec(project, compose_files, "mysql-replica", "SHOW REPLICA STATUS\\G")
+        status_out = mysql_exec(project, compose_files, "mysql-replica", "SHOW REPLICA STATUS\\G", skip_column_names=False)
         if "Replica_IO_Running: Yes" not in status_out or "Replica_SQL_Running: Yes" not in status_out:
             return False
         tables_out = mysql_exec(
@@ -412,12 +452,126 @@ def verify_cluster_flows(
         == "14",
         timeout_sec=45.0,
     )
-    print("PASS MySQL 8.4 Primary-Replica GTID sync, read-only enforcement, telemetry sidecar, and outage recovery.")
+    poll_until(
+        "API ReplicaHealthMonitor recovers x-replica-healthy=true after outage",
+        lambda: read_internal_telemetry(project, compose_files).get("x-replica-healthy") == "true",
+        timeout_sec=20.0,
+    )
+
+    # 6. H02 + H07: Pause ONLY Replica SQL_THREAD (TCP & IO_THREAD stay UP) -> must mark unhealthy + preserve STRONG read-your-writes!
+    lag_sku = f"H07-LAG-{uuid.uuid4().hex[:6].upper()}"
+    mysql_exec(project, compose_files, "mysql-replica", "STOP REPLICA SQL_THREAD;")
+    try:
+        poll_until(
+            "ReplicaHealthMonitor detects Replica_SQL_Running=No (H02)",
+            lambda: read_internal_telemetry(project, compose_files).get("x-replica-healthy") == "false",
+            timeout_sec=15.0,
+        )
+        st_lp, _, lag_prod = http_call(
+            gateway_url,
+            "/api/products",
+            method="POST",
+            headers=admin_auth,
+            body={"sku": lag_sku, "name": "Strong Admin Catalog Product", "description": "h07", "price": 180000, "stockQuantity": 9},
+        )
+        if st_lp != 201:
+            raise RuntimeError(f"Failed creating product while Replica SQL thread paused: {st_lp}")
+        st_ap, _, admin_catalog = http_call(gateway_url, f"/api/admin/products?query={lag_sku}", headers=admin_auth)
+        if st_ap != 200 or not any(p["sku"] == lag_sku for p in admin_catalog.get("items", [])):
+            raise RuntimeError(f"H07 violation: /api/admin/products missed newly created product {lag_sku} during replica lag: {st_ap} {admin_catalog}")
+
+        lag_buyer_email = f"lag-buyer-{uuid.uuid4().hex[:6]}@example.test"
+        st_reg, _, lag_reg = http_call(
+            gateway_url,
+            "/api/auth/register",
+            method="POST",
+            body={"fullName": "Lag Buyer", "email": lag_buyer_email, "password": "Customer@2026!"},
+        )
+        if st_reg != 201:
+            raise RuntimeError(f"Customer register failed while Replica SQL thread paused: {st_reg}")
+        lag_cust_auth = {"Authorization": f"Bearer {lag_reg['accessToken']}"}
+        st_ord, _, lag_ord = http_call(
+            gateway_url,
+            "/api/orders",
+            method="POST",
+            headers={**lag_cust_auth, "Idempotency-Key": f"lag-ord-{uuid.uuid4()}"},
+            body={
+                "recipientName": "Lag Buyer",
+                "recipientPhone": "0901234567",
+                "shippingAddress": "144 Xuan Thuy",
+                "items": [{"productId": lag_prod["id"], "quantity": 1}],
+            },
+        )
+        if st_ord != 201:
+            raise RuntimeError(f"Direct order failed while Replica SQL thread paused: {st_ord}")
+        st_me, _, lag_me = http_call(gateway_url, "/api/orders/me", headers=lag_cust_auth)
+        if st_me != 200 or not any(o["id"] == lag_ord["id"] for o in lag_me.get("items", [])):
+            raise RuntimeError(f"H07 violation: /api/orders/me missed newly created order {lag_ord['id']} during replica lag")
+    finally:
+        mysql_exec(project, compose_files, "mysql-replica", "START REPLICA SQL_THREAD;")
+
+    poll_until(
+        f"mysql-replica catches up {lag_sku} and ReplicaHealthMonitor recovers x-replica-healthy=true",
+        lambda: (
+            mysql_exec(project, compose_files, "mysql-replica", f"SELECT COUNT(*) FROM single_store_team.products WHERE sku='{lag_sku}'") == "1"
+            and read_internal_telemetry(project, compose_files).get("x-replica-healthy") == "true"
+        ),
+        timeout_sec=25.0,
+    )
+
+    # 7. Restart mysql-replica and verify SET PERSIST super_read_only=1 + existing data survive restart (F03 & H06)
+    subprocess.run(compose_cmd(project, compose_files, ["restart", "mysql-replica"]), check=True)
+    poll_until("mysql-replica healthy after restart", replica_schema_ready, timeout_sec=60.0)
+    ro_after_restart = mysql_exec(project, compose_files, "mysql-replica", "SELECT CONCAT(@@GLOBAL.read_only, ':', @@GLOBAL.super_read_only)")
+    if ro_after_restart != "1:1":
+        raise RuntimeError(f"SET PERSIST read_only/super_read_only lost after mysql-replica restart: {ro_after_restart}")
+    lag_cnt_after_restart = mysql_exec(project, compose_files, "mysql-replica", f"SELECT COUNT(*) FROM single_store_team.products WHERE sku='{lag_sku}'")
+    if lag_cnt_after_restart != "1":
+        raise RuntimeError(f"Data lost after mysql-replica restart for {lag_sku}: count={lag_cnt_after_restart}")
+
+    print("PASS MySQL 8.4 Primary-Replica GTID sync, H02 stopped-SQL-thread detection, H07 strong consistency, sidecar, and restart persistence.")
+
+
+def seed_precluster_and_purge(
+    project: str,
+    gateway_url: str,
+    admin_email: str,
+    admin_password: str,
+    precluster_sku: str,
+) -> None:
+    st, _, auth = http_call(
+        gateway_url,
+        "/api/auth/login",
+        method="POST",
+        body={"email": admin_email, "password": admin_password},
+    )
+    if st != 200:
+        raise RuntimeError(f"Single-DB login failed: {st}")
+    st_p, _, _ = http_call(
+        gateway_url,
+        "/api/products",
+        method="POST",
+        headers={"Authorization": f"Bearer {auth['accessToken']}"},
+        body={
+            "sku": precluster_sku,
+            "name": "Existing Primary Pre-Cluster Product",
+            "description": "H06",
+            "price": 199000,
+            "stockQuantity": 25,
+        },
+    )
+    if st_p != 201:
+        raise RuntimeError(f"Single-DB product seed failed: {st_p}")
+    mysql_exec(project, ["compose.yaml"], "mysql", "FLUSH BINARY LOGS;")
+    logs = mysql_exec(project, ["compose.yaml"], "mysql", "SHOW BINARY LOGS;").splitlines()
+    latest_bin = logs[-1].split()[0]
+    mysql_exec(project, ["compose.yaml"], "mysql", f"PURGE BINARY LOGS TO '{latest_bin}';")
+    print(f"PASS Phase 1 seeded {precluster_sku} on Existing Single-DB Primary and purged binary logs up to {latest_bin}.")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--mode", choices=("gateway", "cluster"), required=True)
+    parser.add_argument("--mode", choices=("gateway", "cluster", "seed-precluster-and-purge"), required=True)
     parser.add_argument("--gateway-url", default="http://127.0.0.1:8080")
     parser.add_argument("--project-name", default=os.environ.get("COMPOSE_PROJECT_NAME"))
     parser.add_argument("--admin-email", default=os.environ.get("BOOTSTRAP_ADMIN_EMAIL", "admin@singlestore.local"))
@@ -425,8 +579,20 @@ def main() -> None:
     parser.add_argument("--expect-preexisting-sku", default=None, help="Verify pre-cluster SKU survived Existing-Primary -> Cluster upgrade (H06)")
     args = parser.parse_args()
 
-    if args.mode == "gateway":
+    if args.mode == "seed-precluster-and-purge":
+        if not args.project_name or not args.expect_preexisting_sku:
+            raise RuntimeError("--project-name and --expect-preexisting-sku are required for --mode seed-precluster-and-purge")
+        seed_precluster_and_purge(
+            args.project_name,
+            args.gateway_url,
+            args.admin_email,
+            args.admin_password,
+            args.expect_preexisting_sku,
+        )
+    elif args.mode == "gateway":
         verify_gateway_flows(args.gateway_url, args.admin_email, args.admin_password)
+        if args.project_name:
+            verify_upstream_down_json(args.project_name, ["compose.yaml"], args.gateway_url)
     else:
         files = ["compose.yaml", "compose.cluster.yaml"]
         verify_gateway_flows(args.gateway_url, args.admin_email, args.admin_password)
