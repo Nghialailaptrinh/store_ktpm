@@ -180,6 +180,59 @@ class ExternalIntegrationResilienceApiIT {
     }
 
     @Test
+    void concurrentCustomersRetriesShareOneCharge() throws Exception {
+        Order order = orderService.create(alice.email(), "Alice", "0901112222", "Hà Nội",
+                List.of(new OrderService.CreateLine(product.id(), 1)));
+        var start = new java.util.concurrent.CountDownLatch(1);
+        try (ExecutorService clients = Executors.newFixedThreadPool(20)) {
+            List<Future<JsonNode>> results = new ArrayList<>();
+            for (int i = 0; i < 20; i++) {
+                results.add(clients.submit(() -> {
+                    start.await();
+                    MvcResult result = mvc.perform(post("/api/orders/" + order.id() + "/payments")
+                            .header("Authorization", aliceToken).contentType(MediaType.APPLICATION_JSON)
+                            .content(json.writeValueAsString(Map.of("paymentToken", "tok_ok"))))
+                            .andExpect(status().isOk()).andReturn();
+                    return json.readTree(result.getResponse().getContentAsString());
+                }));
+            }
+            start.countDown();
+            String paymentId = results.getFirst().get().path("paymentId").asText();
+            for (Future<JsonNode> future : results) {
+                assertThat(future.get().path("paymentId").asText()).isEqualTo(paymentId);
+            }
+        }
+        assertThat(jdbc.queryForList("SELECT amount FROM payments WHERE order_id=? AND status='CONFIRMED'",
+                BigDecimal.class, order.id())).singleElement().isEqualTo(order.totalAmount());
+        assertThat(simulatorStats().path("stats").path("payment_calls").asInt()).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM outbox_events WHERE event_type='PaymentConfirmed'",
+                Integer.class)).isEqualTo(1);
+    }
+
+    @Test
+    void pendingAttemptSurvivesRetryAndMissingProviderRecord() throws Exception {
+        Order order = orderService.create(alice.email(), "Alice", "0901112222", "Hà Nội",
+                List.of(new OrderService.CreateLine(product.id(), 1)));
+        String id = UUID.randomUUID().toString();
+        jdbc.update("""
+                INSERT INTO payments(payment_id, order_id, user_id, amount, status, idempotency_key)
+                VALUES (?, ?, ?, ?, 'PENDING', ?)
+                """, id, order.id(), alice.id(), order.totalAmount(), "PAY-" + id);
+        String url = "/api/orders/" + order.id() + "/payments";
+        for (String endpoint : List.of(url, url + "/reconcile")) {
+            MvcResult result = mvc.perform(post(endpoint).header("Authorization", aliceToken)
+                    .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("paymentToken", "tok_ok")))).andExpect(status().isOk()).andReturn();
+            JsonNode payment = json.readTree(result.getResponse().getContentAsString());
+            assertThat(payment.path("status").asText()).isEqualTo("PENDING");
+            assertThat(payment.path("paymentId").asText()).isEqualTo(id);
+        }
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> orderService.cancelMine(alice.email(), order.id()))
+                .isInstanceOf(vn.edu.sales.domain.exception.BusinessConflictException.class);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM payments WHERE order_id=?", Integer.class, order.id()))
+                .isEqualTo(1);
+    }
+
+    @Test
     void verifiesCircuitBreakerThreeStatesTransientRetryZeroCallsWhileOpenAndBusinessDeclineIsolation() throws Exception {
         // 1. Normal call -> CLOSED, XU converted to VND (25000 + 5000 = 30000.00 VND for 2 items in Hanoi)
         MvcResult quoteOk = mvc.perform(post("/api/orders/shipping-quotes")
@@ -323,6 +376,8 @@ class ExternalIntegrationResilienceApiIT {
                 .andReturn();
         JsonNode confirmedPay = json.readTree(reconciled.getResponse().getContentAsString());
         assertThat(confirmedPay.get("status").asText()).isEqualTo("CONFIRMED");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM outbox_events WHERE event_type='PaymentConfirmed'",
+                Integer.class)).isEqualTo(1);
         assertThat(confirmedPay.get("providerTransactionId").asText()).startsWith("TX-");
     }
 

@@ -312,3 +312,8 @@ CREATE TABLE IF NOT EXISTS projection_checkpoints (
 );
 
 CREATE INDEX IF NOT EXISTS idx_h2_proj_prod_revenue ON product_sales_summary (completed_revenue DESC, units_completed DESC);
+
+CREATE TABLE IF NOT EXISTS shipment_requests (
+    order_id BIGINT NOT NULL PRIMARY KEY,
+    FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE
+);

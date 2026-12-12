@@ -4,7 +4,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import vn.edu.sales.application.port.out.CustomerCommandLock;
 import vn.edu.sales.application.port.out.DomainEventOutboxPort;
 import vn.edu.sales.application.port.out.EmailGatewayPort;
 import vn.edu.sales.application.port.out.FulfillmentIntegrationStore;
@@ -127,7 +126,6 @@ public class ExternalIntegrationConfig {
             FulfillmentIntegrationStore fulfillmentStore,
             OrderRepository orders,
             UserRepository users,
-            CustomerCommandLock customerLocks,
             TransactionRunner transactions,
             ResilienceTelemetryPort resilienceTelemetry,
             DomainEventOutboxPort outbox
@@ -139,7 +137,6 @@ public class ExternalIntegrationConfig {
                 fulfillmentStore,
                 orders,
                 users,
-                customerLocks,
                 transactions,
                 resilienceTelemetry,
                 outbox

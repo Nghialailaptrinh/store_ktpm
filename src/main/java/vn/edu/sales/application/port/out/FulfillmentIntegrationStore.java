@@ -12,7 +12,7 @@ public interface FulfillmentIntegrationStore {
 
     void insertPayment(PaymentRecord payment);
 
-    void updatePaymentOutcome(
+    boolean updatePaymentOutcome(
             String paymentId,
             PaymentStatus status,
             String providerTransactionId,
@@ -22,7 +22,13 @@ public interface FulfillmentIntegrationStore {
 
     Optional<PaymentRecord> findLatestPaymentByOrderId(Long orderId);
 
+    Optional<PaymentRecord> findPayment(String paymentId);
+
     long countPaymentAttemptsByOrderId(Long orderId);
+
+    boolean blocksCancellation(Long orderId);
+
+    void reserveShipment(Long orderId);
 
     void upsertShipment(Shipment shipment);
 

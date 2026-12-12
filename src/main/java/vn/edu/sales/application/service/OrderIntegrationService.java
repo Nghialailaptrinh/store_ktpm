@@ -1,6 +1,5 @@
 package vn.edu.sales.application.service;
 
-import vn.edu.sales.application.port.out.CustomerCommandLock;
 import vn.edu.sales.application.port.out.DomainEventOutboxPort;
 import vn.edu.sales.application.port.out.FulfillmentIntegrationStore;
 import vn.edu.sales.application.port.out.LegacyOrderGatewayPort;
@@ -53,7 +52,6 @@ public class OrderIntegrationService {
     private final FulfillmentIntegrationStore fulfillmentStore;
     private final OrderRepository orders;
     private final UserRepository users;
-    private final CustomerCommandLock customerLocks;
     private final TransactionRunner transactions;
     private final ResilienceTelemetryPort resilienceTelemetry;
     private final DomainEventOutboxPort outbox;
@@ -66,7 +64,6 @@ public class OrderIntegrationService {
             FulfillmentIntegrationStore fulfillmentStore,
             OrderRepository orders,
             UserRepository users,
-            CustomerCommandLock customerLocks,
             TransactionRunner transactions,
             ResilienceTelemetryPort resilienceTelemetry,
             DomainEventOutboxPort outbox
@@ -78,7 +75,6 @@ public class OrderIntegrationService {
                 fulfillmentStore,
                 orders,
                 users,
-                customerLocks,
                 transactions,
                 resilienceTelemetry,
                 outbox,
@@ -93,7 +89,6 @@ public class OrderIntegrationService {
             FulfillmentIntegrationStore fulfillmentStore,
             OrderRepository orders,
             UserRepository users,
-            CustomerCommandLock customerLocks,
             TransactionRunner transactions,
             ResilienceTelemetryPort resilienceTelemetry,
             DomainEventOutboxPort outbox,
@@ -105,7 +100,6 @@ public class OrderIntegrationService {
         this.fulfillmentStore = fulfillmentStore;
         this.orders = orders;
         this.users = users;
-        this.customerLocks = customerLocks;
         this.transactions = transactions;
         this.resilienceTelemetry = resilienceTelemetry;
         this.outbox = outbox;
@@ -141,17 +135,18 @@ public class OrderIntegrationService {
         String safeToken = (paymentToken == null || paymentToken.isBlank()) ? "tok_ok" : paymentToken.trim();
 
         // Phase 1: Short DB Transaction — validate ownership, server-authoritative amount, and guard against duplicate/UNKNOWN charge
-        record PreparedPayment(Order order, PaymentRecord pendingRecord, boolean alreadyConfirmed) {}
+        record PreparedPayment(Order order, PaymentRecord pendingRecord, boolean reuseExisting) {}
         PreparedPayment prepared = transactions.execute(() -> {
-            customerLocks.lock(customer.id());
-            Order order = requireOwnedOrder(customer.id(), orderId);
+            Order order = orders.findByIdForUpdate(orderId)
+                    .filter(found -> found.userId().equals(customer.id()))
+                    .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đơn hàng: " + orderId));
             if (order.status() == OrderStatus.CANCELLED) {
                 throw new BusinessConflictException("Không thể thanh toán cho đơn hàng đã hủy");
             }
             Optional<PaymentRecord> latestOpt = fulfillmentStore.findLatestPaymentByOrderId(orderId);
             if (latestOpt.isPresent()) {
                 PaymentRecord latest = latestOpt.get();
-                if (latest.status() == PaymentStatus.CONFIRMED) {
+                if (latest.status() == PaymentStatus.CONFIRMED || latest.status() == PaymentStatus.PENDING) {
                     return new PreparedPayment(order, latest, true);
                 }
                 if (latest.status() == PaymentStatus.UNKNOWN) {
@@ -160,6 +155,9 @@ public class OrderIntegrationService {
                                     + "Vui lòng bấm Đối soát trạng thái trước để tránh thanh toán trùng."
                     );
                 }
+            }
+            if (latestOpt.isPresent() && latestOpt.get().status() != PaymentStatus.FAILED) {
+                throw new BusinessConflictException("Không thể tạo thêm giao dịch cho đơn hàng này");
             }
             long attemptNo = fulfillmentStore.countPaymentAttemptsByOrderId(orderId) + 1;
             Instant now = Instant.now(clock);
@@ -180,7 +178,7 @@ public class OrderIntegrationService {
             return new PreparedPayment(order, pending, false);
         });
 
-        if (prepared.alreadyConfirmed()) {
+        if (prepared.reuseExisting()) {
             return prepared.pendingRecord();
         }
 
@@ -197,49 +195,7 @@ public class OrderIntegrationService {
                             pending.idempotencyKey()
                     )
             );
-            Instant now = Instant.now(clock);
-            if (outcome.status() == PaymentStatus.CONFIRMED) {
-                validateApprovedAmountAndCurrency(order.totalAmount(), outcome);
-                transactions.execute(() -> {
-                    fulfillmentStore.updatePaymentOutcome(
-                            pending.paymentId(),
-                            PaymentStatus.CONFIRMED,
-                            outcome.providerTransactionId(),
-                            null,
-                            now
-                    );
-                    if (outbox != null) {
-                        outbox.enqueue(
-                                "PaymentConfirmed",
-                                "payment.confirmed",
-                                "ORDER",
-                                String.valueOf(order.id()),
-                                now.toEpochMilli(),
-                                Map.of(
-                                        "orderId", order.id(),
-                                        "orderCode", order.orderCode(),
-                                        "userId", order.userId(),
-                                        "paymentId", pending.paymentId(),
-                                        "providerTxId", outcome.providerTransactionId(),
-                                        "amount", order.totalAmount()
-                                )
-                        );
-                    }
-                    return null;
-                });
-            } else {
-                String declineMsg = outcome.declineReason() != null ? outcome.declineReason() : "PAYMENT_DECLINED";
-                transactions.execute(() -> {
-                    fulfillmentStore.updatePaymentOutcome(
-                            pending.paymentId(),
-                            PaymentStatus.FAILED,
-                            outcome.providerTransactionId(),
-                            declineMsg,
-                            now
-                    );
-                    return null;
-                });
-            }
+            recordOutcome(order, pending, outcome);
         } catch (ExternalProviderTimeoutUnknownException timeoutUnknown) {
             // Indeterminate network timeout after sending charge -> transition to UNKNOWN (never FAILED, never auto-new-tx!)
             Instant now = Instant.now(clock);
@@ -258,7 +214,7 @@ public class OrderIntegrationService {
             transactions.execute(() -> {
                 fulfillmentStore.updatePaymentOutcome(
                         pending.paymentId(),
-                        PaymentStatus.FAILED,
+                        PaymentStatus.UNKNOWN,
                         null,
                         unavailable.getReasonCode() + ": " + unavailable.getMessage(),
                         now
@@ -268,7 +224,7 @@ public class OrderIntegrationService {
             throw unavailable;
         }
 
-        return fulfillmentStore.findLatestPaymentByOrderId(orderId).orElseThrow();
+        return fulfillmentStore.findPayment(pending.paymentId()).orElseThrow();
     }
 
     public PaymentRecord reconcilePayment(String actorEmail, Long orderId, boolean adminActor) {
@@ -291,42 +247,26 @@ public class OrderIntegrationService {
         // Query provider outside DB transaction using the stored idempotencyKey
         Optional<PaymentGatewayPort.ChargeOutcome> remoteOpt =
                 paymentGateway.lookupByIdempotencyKey(latest.idempotencyKey());
-        Instant now = Instant.now(clock);
+        remoteOpt.ifPresent(outcome -> recordOutcome(order, latest, outcome));
+        return fulfillmentStore.findPayment(latest.paymentId()).orElseThrow();
+    }
 
+    private void recordOutcome(Order order, PaymentRecord attempt, PaymentGatewayPort.ChargeOutcome outcome) {
+        if (outcome.status() == PaymentStatus.CONFIRMED) {
+            validateApprovedAmountAndCurrency(order.totalAmount(), outcome);
+        }
+        Instant now = Instant.now(clock);
         transactions.execute(() -> {
-            if (remoteOpt.isEmpty()) {
-                fulfillmentStore.updatePaymentOutcome(
-                        latest.paymentId(),
-                        PaymentStatus.FAILED,
-                        null,
-                        "Đối soát xác nhận cổng thanh toán chưa ghi nhận giao dịch; có thể thực hiện thanh toán lại.",
-                        now
-                );
-            } else {
-                PaymentGatewayPort.ChargeOutcome remote = remoteOpt.get();
-                if (remote.status() == PaymentStatus.CONFIRMED) {
-                    validateApprovedAmountAndCurrency(order.totalAmount(), remote);
-                    fulfillmentStore.updatePaymentOutcome(
-                            latest.paymentId(),
-                            PaymentStatus.CONFIRMED,
-                            remote.providerTransactionId(),
-                            null,
-                            now
-                    );
-                } else {
-                    fulfillmentStore.updatePaymentOutcome(
-                            latest.paymentId(),
-                            PaymentStatus.FAILED,
-                            remote.providerTransactionId(),
-                            remote.declineReason() != null ? remote.declineReason() : "DECLINED_AT_PROVIDER",
-                            now
-                    );
-                }
+            boolean changed = fulfillmentStore.updatePaymentOutcome(attempt.paymentId(), outcome.status(),
+                    outcome.providerTransactionId(), outcome.declineReason(), now);
+            if (changed && outcome.status() == PaymentStatus.CONFIRMED) {
+                outbox.enqueue("PaymentConfirmed", "payment.confirmed", "ORDER", String.valueOf(order.id()),
+                        now.toEpochMilli(), Map.of("orderId", order.id(), "orderCode", order.orderCode(),
+                                "userId", order.userId(), "paymentId", attempt.paymentId(),
+                                "providerTxId", outcome.providerTransactionId(), "amount", order.totalAmount()));
             }
             return null;
         });
-
-        return fulfillmentStore.findLatestPaymentByOrderId(orderId).orElseThrow();
     }
 
     public Shipment createOrSyncShipment(String actorEmail, Long orderId, boolean adminActor) {
@@ -343,6 +283,14 @@ public class OrderIntegrationService {
             throw new BusinessConflictException("Không thể tạo vận đơn cho đơn hàng đã hủy");
         }
 
+        transactions.execute(() -> {
+            Order locked = orders.findByIdForUpdate(orderId).orElseThrow();
+            if (locked.status() == OrderStatus.CANCELLED) {
+                throw new BusinessConflictException("Không thể giao đơn đã hủy");
+            }
+            fulfillmentStore.reserveShipment(orderId);
+            return null;
+        });
         Optional<Shipment> existingLocal = fulfillmentStore.findShipmentByOrderId(orderId);
         Shipment remoteShipment;
         if (existingLocal.isPresent()) {
@@ -381,7 +329,11 @@ public class OrderIntegrationService {
                 now
         );
         transactions.execute(() -> {
-            fulfillmentStore.upsertShipment(toPersist);
+            orders.findByIdForUpdate(orderId).orElseThrow();
+            Optional<Shipment> current = fulfillmentStore.findShipmentByOrderId(orderId);
+            if (current.isEmpty() || current.get().status().canAdvanceTo(toPersist.status())) {
+                fulfillmentStore.upsertShipment(toPersist);
+            }
             return null;
         });
         return fulfillmentStore.findShipmentByOrderId(orderId).orElseThrow();

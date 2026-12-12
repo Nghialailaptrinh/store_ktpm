@@ -22,7 +22,6 @@ class OrderServiceTest {
     private final ProductRepository products = mock(ProductRepository.class);
     private final UserRepository users = mock(UserRepository.class);
     private final InventoryStore inventory = mock(InventoryStore.class);
-    private final OrderSearchStore searches = mock(OrderSearchStore.class);
     private OrderService service;
 
     private final Product keyboard = new Product(11L, "KB-11", "Bàn phím", "",
@@ -38,7 +37,9 @@ class OrderServiceTest {
                 return work.get();
             }
         };
-        service = new OrderService(orders, products, users, transactions, inventory, searches);
+        service = new OrderService(orders, products, users, transactions, inventory,
+                mock(OrderQueryService.class), mock(ProductReadCache.class), mock(DomainEventOutboxPort.class),
+                mock(FulfillmentIntegrationStore.class));
         when(users.findByEmail("admin@example.com"))
                 .thenReturn(Optional.of(new User(4L, "admin@example.com", "hash",
                         "Admin", Role.ADMIN, UserStatus.ACTIVE, null)));
