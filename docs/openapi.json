@@ -1600,6 +1600,2353 @@
           }
         }
       }
+    },
+    "/api/cart/items/{productId}/increment": {
+      "post": {
+        "tags": [
+          "Cart"
+        ],
+        "operationId": "incrementCartItem",
+        "summary": "Cộng dồn số lượng sản phẩm trong giỏ hàng (nguyên tử)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "CUSTOMER"
+        ],
+        "parameters": [
+          {
+            "name": "productId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuantityRequest"
+              },
+              "example": {
+                "quantity": 1
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Giỏ hàng sau khi cộng dồn số lượng",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CartLine"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/internal/health/live": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "operationId": "getInternalLiveness",
+        "summary": "Kiểm tra liveness tiến trình nội bộ (không truy vấn DB, RabbitMQ hay Object Storage)",
+        "description": "Quyền: Loopback nội bộ hoặc ADMIN. Bị chặn tại Nginx Gatekeeper công khai (403 BLOCKED_BY_GATEKEEPER).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Tiến trình JVM đang hoạt động.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/internal/health/ready": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "operationId": "getInternalReadiness",
+        "summary": "Kiểm tra readiness theo vai trò tiến trình (API hoặc JOB_WORKER)",
+        "description": "Quyền: Loopback nội bộ hoặc ADMIN. Trả 200 khi READY/READY_DEGRADED và 503 khi dependency bắt buộc không sẵn sàng.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Tiến trình sẵn sàng phục vụ theo vai trò.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "description": "Dependency bắt buộc không sẵn sàng.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/internal/telemetry": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "operationId": "getInternalTelemetry",
+        "summary": "Số liệu quan sát nội bộ (SQL Primary/Replica, HikariCP Pool, Cache)",
+        "description": "Quyền: Loopback Sidecar (127.0.0.1/::1) hoặc ADMIN. Bị chặn hoàn toàn tại tầng Nginx Gatekeeper công khai (403 BLOCKED_BY_GATEKEEPER).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Số liệu runtime telemetry nội bộ.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/admin/dashboard/summary": {
+      "get": {
+        "tags": [
+          "Admin Orders"
+        ],
+        "operationId": "getAdminDashboardSummary",
+        "summary": "Thống kê tổng quan quản trị tính bằng SQL aggregate tại database",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Số liệu tổng quan cửa hàng",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminDashboardSummary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/admin/products": {
+      "get": {
+        "tags": [
+          "Products"
+        ],
+        "operationId": "listAdminProductsStrong",
+        "summary": "Tìm kiếm và phân trang sản phẩm dành cho Admin với tính nhất quán mạnh (Primary)",
+        "description": "Quyền: ADMIN. Luôn đọc từ Primary (STRONG consistency) để Admin thấy ngay sản phẩm vừa tạo hoặc sửa mà không bị ảnh hưởng bởi độ trễ Read Replica hoặc page cache.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProductQuery"
+          },
+          {
+            "$ref": "#/components/parameters/Page"
+          },
+          {
+            "$ref": "#/components/parameters/Size"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedProducts"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/DatabaseError"
+          }
+        }
+      }
+    },
+    "/api/admin/products/low-stock": {
+      "get": {
+        "tags": [
+          "Products"
+        ],
+        "operationId": "listAdminLowStockProducts",
+        "summary": "Lấy danh sách sản phẩm ACTIVE sắp hết hàng trên toàn bộ cơ sở dữ liệu",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "parameters": [
+          {
+            "name": "threshold",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000,
+              "default": 5
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 5
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Danh sách sản phẩm tồn kho thấp sắp xếp tăng dần theo tồn kho",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProductResponse"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/products/{productId}/images": {
+      "get": {
+        "tags": [
+          "Products"
+        ],
+        "operationId": "listPublicProductImages",
+        "summary": "Danh sách ảnh đã xác minh của sản phẩm",
+        "security": [],
+        "x-roles": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/productId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProductImageResponse"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/admin/products/{productId}/images": {
+      "get": {
+        "tags": [
+          "Products"
+        ],
+        "operationId": "listAdminProductImages",
+        "summary": "Danh sách ảnh sản phẩm và phiên tải lên (Admin)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/productId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminProductImagesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/admin/products/{productId}/images/upload-intents": {
+      "post": {
+        "tags": [
+          "Products"
+        ],
+        "operationId": "createProductImageUploadIntent",
+        "summary": "Cấp Valet Key presigned PUT URL tải ảnh sản phẩm",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/productId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadIntentRequest"
+              },
+              "example": {
+                "fileName": "laptop-front.png",
+                "contentType": "image/png",
+                "sizeBytes": 125000
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Đã cấp quyền upload.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadIntentResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/admin/products/{productId}/images/{imageId}/complete": {
+      "post": {
+        "tags": [
+          "Products"
+        ],
+        "operationId": "completeProductImageUpload",
+        "summary": "Xác minh chữ ký tệp và gắn ảnh vào sản phẩm",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/productId"
+          },
+          {
+            "$ref": "#/components/parameters/imageId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompleteUploadRequest"
+              },
+              "example": {
+                "primary": true,
+                "displayOrder": 0
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Đã xác minh và kích hoạt ảnh.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductImageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/admin/products/{productId}/images/{imageId}": {
+      "patch": {
+        "tags": [
+          "Products"
+        ],
+        "operationId": "updateProductImage",
+        "summary": "Cập nhật ảnh đại diện hoặc thứ tự ảnh sản phẩm",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/productId"
+          },
+          {
+            "$ref": "#/components/parameters/imageId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateProductImageRequest"
+              },
+              "example": {
+                "primary": true,
+                "displayOrder": 1
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Đã cập nhật.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductImageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Products"
+        ],
+        "operationId": "deleteProductImage",
+        "summary": "Xóa ảnh sản phẩm",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/productId"
+          },
+          {
+            "$ref": "#/components/parameters/imageId"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Đã xóa."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/users/me/avatar": {
+      "get": {
+        "tags": [
+          "Account"
+        ],
+        "operationId": "getMyAvatar",
+        "summary": "Lấy thông tin ảnh đại diện hiện tại",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "CUSTOMER",
+          "ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserAvatarResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Account"
+        ],
+        "operationId": "deleteMyAvatar",
+        "summary": "Xóa ảnh đại diện của chính mình",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "CUSTOMER",
+          "ADMIN"
+        ],
+        "responses": {
+          "204": {
+            "description": "Đã xóa."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/users/me/avatar/upload-intents": {
+      "post": {
+        "tags": [
+          "Account"
+        ],
+        "operationId": "createAvatarUploadIntent",
+        "summary": "Cấp Valet Key presigned PUT URL tải ảnh đại diện cá nhân",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "CUSTOMER",
+          "ADMIN"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadIntentRequest"
+              },
+              "example": {
+                "fileName": "avatar.png",
+                "contentType": "image/png",
+                "sizeBytes": 64000
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Đã cấp quyền upload.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadIntentResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/users/me/avatar/{imageId}/complete": {
+      "post": {
+        "tags": [
+          "Account"
+        ],
+        "operationId": "completeAvatarUpload",
+        "summary": "Xác minh chữ ký tệp và cập nhật ảnh đại diện cá nhân",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "CUSTOMER",
+          "ADMIN"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/imageId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Đã cập nhật ảnh đại diện.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserAvatarResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/users/me/notifications": {
+      "get": {
+        "tags": [
+          "Account"
+        ],
+        "operationId": "listMyNotifications",
+        "summary": "Danh sách thông báo của người dùng hiện tại",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "CUSTOMER",
+          "ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedNotifications"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/users/me/notifications/unread-count": {
+      "get": {
+        "tags": [
+          "Account"
+        ],
+        "operationId": "getMyUnreadNotificationCount",
+        "summary": "Số lượng thông báo chưa đọc",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "CUSTOMER",
+          "ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnreadCountResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/users/me/notifications/{id}/read": {
+      "patch": {
+        "tags": [
+          "Account"
+        ],
+        "operationId": "markNotificationRead",
+        "summary": "Đánh dấu thông báo đã đọc",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "CUSTOMER",
+          "ADMIN"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Đã đánh dấu đọc."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/users/me/notifications/read-all": {
+      "post": {
+        "tags": [
+          "Account"
+        ],
+        "operationId": "markAllNotificationsRead",
+        "summary": "Đánh dấu toàn bộ thông báo đã đọc",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "CUSTOMER",
+          "ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarkAllReadResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/admin/messaging/status": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "operationId": "getAdminMessagingStatus",
+        "summary": "Trạng thái Transactional Outbox, RabbitMQ queues và DLQ",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessagingTelemetrySnapshot"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/admin/messaging/dlq/{dlqName}": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "operationId": "inspectAdminDlq",
+        "summary": "Xem danh sách message lỗi trong DLQ",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/dlqName"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DlqMessageView"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/admin/messaging/dlq/{dlqName}/redrive": {
+      "post": {
+        "tags": [
+          "System"
+        ],
+        "operationId": "redriveAdminDlq",
+        "summary": "Redrive message từ DLQ về queue chính có bảo toàn idempotency",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/dlqName"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RedriveRequest"
+              },
+              "example": {
+                "maxMessages": 10
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Đã redrive.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RedriveResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/admin/import-jobs/upload-intents": {
+      "post": {
+        "tags": [
+          "Catalog"
+        ],
+        "operationId": "createCsvImportUploadIntent",
+        "summary": "Xin presigned URL tải tệp CSV import sản phẩm lên Object Storage (Valet Key + Claim Check)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "responses": {
+          "201": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CsvUploadIntent"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCsvUploadIntentRequest"
+              },
+              "example": {
+                "fileName": "products.csv",
+                "sizeBytes": 4096
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/import-jobs": {
+      "post": {
+        "tags": [
+          "Catalog"
+        ],
+        "operationId": "submitAdminImportJob",
+        "summary": "Xếp hàng tác vụ import sản phẩm CSV bất đồng bộ (Claim Check)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "responses": {
+          "202": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptedJob"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitImportJobRequest"
+              },
+              "example": {
+                "objectKey": "imports/admin-1/sample.csv",
+                "priority": "NORMAL"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/import-jobs/{jobId}": {
+      "get": {
+        "tags": [
+          "Catalog"
+        ],
+        "operationId": "getAdminImportJob",
+        "summary": "Truy vấn tiến độ và kết quả tác vụ import CSV",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobDetailView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/jobId"
+          }
+        ]
+      }
+    },
+    "/api/admin/import-jobs/{jobId}/errors": {
+      "get": {
+        "tags": [
+          "Catalog"
+        ],
+        "operationId": "listAdminImportRowErrors",
+        "summary": "Danh sách lỗi chi tiết theo từng dòng CSV của import job",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RowErrorPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/jobId"
+          },
+          {
+            "$ref": "#/components/parameters/Page"
+          },
+          {
+            "$ref": "#/components/parameters/Size"
+          }
+        ]
+      }
+    },
+    "/api/admin/report-jobs": {
+      "post": {
+        "tags": [
+          "Orders"
+        ],
+        "operationId": "submitAdminReportJob",
+        "summary": "Yêu cầu xuất báo cáo quản trị bất đồng bộ ra Object Storage",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "responses": {
+          "202": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptedJob"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitReportJobRequest"
+              },
+              "example": {
+                "reportType": "REVENUE",
+                "priority": "LOW"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/priority-jobs": {
+      "post": {
+        "tags": [
+          "System"
+        ],
+        "operationId": "submitAdminPriorityJob",
+        "summary": "Xếp hàng tác vụ nền theo mức ưu tiên (SEND_NOTIFICATION / GENERATE_ORDER_INVOICE)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "responses": {
+          "202": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptedJob"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitPriorityJobRequest"
+              },
+              "example": {
+                "jobType": "SEND_NOTIFICATION",
+                "priority": "HIGH",
+                "parameter": "Cảnh báo kho khẩn cấp"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/jobs": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "operationId": "listAdminBackgroundJobs",
+        "summary": "Danh sách các tác vụ nền gần đây có phân trang",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Page"
+          },
+          {
+            "$ref": "#/components/parameters/Size"
+          }
+        ]
+      }
+    },
+    "/api/admin/jobs/{jobId}": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "operationId": "getAdminBackgroundJob",
+        "summary": "Chi tiết trạng thái và presigned download URL của background job",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobDetailView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/jobId"
+          }
+        ]
+      }
+    },
+    "/api/admin/jobs/{jobId}/cancel": {
+      "post": {
+        "tags": [
+          "System"
+        ],
+        "operationId": "cancelAdminBackgroundJob",
+        "summary": "Hủy tác vụ nền đang ở trạng thái QUEUED",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobDetailView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/jobId"
+          }
+        ]
+      }
+    },
+    "/api/admin/jobs/queue-telemetry": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "operationId": "getAdminJobQueueTelemetry",
+        "summary": "Thông số hàng đợi background jobs, tuổi chờ lâu nhất và số worker đang hoạt động",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobQueueTelemetryView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/orders/shipping-quotes": {
+      "post": {
+        "tags": [
+          "Orders"
+        ],
+        "operationId": "quoteCustomerShippingFee",
+        "summary": "Tính phí vận chuyển dự kiến qua Anti-Corruption Layer",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "CUSTOMER"
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShippingQuote"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShippingQuoteRequest"
+              },
+              "example": {
+                "destinationAddress": "144 Xuan Thuy, Hanoi",
+                "itemCount": 2
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/orders/{id}/fulfillment": {
+      "get": {
+        "tags": [
+          "Orders"
+        ],
+        "operationId": "getCustomerOrderFulfillment",
+        "summary": "Xem trạng thái thanh toán, vận đơn và sức khỏe đối tác của đơn hàng",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "CUSTOMER"
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderFulfillmentView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ]
+      }
+    },
+    "/api/orders/{id}/payments": {
+      "post": {
+        "tags": [
+          "Orders"
+        ],
+        "operationId": "initiateCustomerOrderPayment",
+        "summary": "Thực hiện thanh toán trực tuyến thử nghiệm có Idempotency và bảo vệ UNKNOWN timeout",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "CUSTOMER"
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentRecord"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InitiatePaymentRequest"
+              },
+              "example": {
+                "paymentToken": "tok_ok"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/orders/{id}/payments/reconcile": {
+      "post": {
+        "tags": [
+          "Orders"
+        ],
+        "operationId": "reconcileCustomerOrderPayment",
+        "summary": "Đối soát trạng thái thanh toán UNKNOWN/PENDING với cổng thanh toán",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "CUSTOMER"
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentRecord"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ]
+      }
+    },
+    "/api/orders/{id}/shipment": {
+      "post": {
+        "tags": [
+          "Orders"
+        ],
+        "operationId": "createOrSyncCustomerShipment",
+        "summary": "Tạo hoặc đồng bộ vận đơn đối tác cho đơn hàng của khách hàng",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "CUSTOMER"
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Shipment"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ]
+      }
+    },
+    "/api/admin/integrations/resilience": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "operationId": "getAdminResilienceOverview",
+        "summary": "Trạng thái Circuit Breaker, Bulkhead và Retry của các cổng tích hợp bên ngoài",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResilienceOverview"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/admin/integrations/orders/{id}/fulfillment": {
+      "get": {
+        "tags": [
+          "Orders"
+        ],
+        "operationId": "getAdminOrderFulfillment",
+        "summary": "Quản trị viên xem trạng thái thanh toán và vận đơn của đơn hàng",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderFulfillmentView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ]
+      }
+    },
+    "/api/admin/integrations/orders/{id}/payments/reconcile": {
+      "post": {
+        "tags": [
+          "Orders"
+        ],
+        "operationId": "reconcileAdminOrderPayment",
+        "summary": "Quản trị viên đối soát trạng thái thanh toán với cổng bên ngoài",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentRecord"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ]
+      }
+    },
+    "/api/admin/integrations/orders/{id}/shipment": {
+      "post": {
+        "tags": [
+          "Orders"
+        ],
+        "operationId": "createOrSyncAdminOrderShipment",
+        "summary": "Quản trị viên tạo hoặc đồng bộ vận đơn đối tác",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Shipment"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ]
+      }
+    },
+    "/api/admin/integrations/legacy-orders/{legacyCode}/import": {
+      "post": {
+        "tags": [
+          "Orders"
+        ],
+        "operationId": "importAdminLegacyOrder",
+        "summary": "Tra cứu và đối chiếu đơn hàng hệ thống cũ qua Anti-Corruption Layer",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyOrderSnapshot"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/legacyCode"
+          }
+        ]
+      }
+    },
+    "/api/admin/dashboard/projection-summary": {
+      "get": {
+        "tags": [
+          "Orders"
+        ],
+        "operationId": "getAdminDashboardProjectionSummary",
+        "summary": "Đọc thống kê Dashboard từ CQRS Read Model Projection (Eventual Consistency)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 14,
+              "minimum": 1,
+              "maximum": 90
+            }
+          },
+          {
+            "name": "topProducts",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 5,
+              "minimum": 1,
+              "maximum": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardAnalyticsView"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/admin/dashboard/analytics-live": {
+      "get": {
+        "tags": [
+          "Orders"
+        ],
+        "operationId": "getAdminDashboardLiveAnalytics",
+        "summary": "Đọc thống kê tổng hợp trực tiếp từ bảng giao dịch orders và order_items (Baseline so sánh với CQRS)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 14,
+              "minimum": 1,
+              "maximum": 90
+            }
+          },
+          {
+            "name": "topProducts",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 5,
+              "minimum": 1,
+              "maximum": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardAnalyticsView"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/admin/dashboard/projections/rebuild": {
+      "post": {
+        "tags": [
+          "Orders"
+        ],
+        "operationId": "rebuildAdminDashboardProjections",
+        "summary": "Tái lập và đối soát toàn bộ CQRS Read Model từ nguồn dữ liệu giao dịch chính thức",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Tái lập projection thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectionRebuildReport"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1671,6 +4018,60 @@
           "default": ""
         },
         "description": "Tìm chứa chuỗi theo tên hoặc SKU, không phân biệt hoa thường, trim khoảng trắng."
+      },
+      "imageId": {
+        "name": "imageId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "description": "UUID của ảnh hoặc phiên tải lên Valet Key."
+      },
+      "productId": {
+        "name": "productId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "dlqName": {
+        "name": "dlqName",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "description": "Tên Dead-Letter Queue (ví dụ: store.notification.dlq)."
+      },
+      "id": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "jobId": {
+        "name": "jobId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "description": "UUID của background job."
+      },
+      "legacyCode": {
+        "name": "legacyCode",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "description": "Mã đơn hàng trên hệ thống cũ (ví dụ: LEG-2025-0001)."
       }
     },
     "schemas": {
@@ -1960,6 +4361,10 @@
           "version": {
             "type": "integer",
             "format": "int64"
+          },
+          "primaryImageUrl": {
+            "type": "string",
+            "nullable": true
           }
         }
       },
@@ -2360,7 +4765,7 @@
             "type": "string",
             "enum": [
               "OPENING_BALANCE",
-            "PURCHASE",
+              "PURCHASE",
               "SALE",
               "SALE_REVERSAL",
               "ADJUSTMENT_IN",
@@ -2469,6 +4874,1453 @@
           "stage": {
             "type": "string",
             "example": "base"
+          }
+        }
+      },
+      "AdminDashboardSummary": {
+        "type": "object",
+        "required": [
+          "totalActiveProducts",
+          "totalOrders",
+          "pendingOrders",
+          "completedRevenue"
+        ],
+        "properties": {
+          "totalActiveProducts": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalOrders": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "pendingOrders": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "completedRevenue": {
+            "type": "number"
+          }
+        }
+      },
+      "UploadIntentRequest": {
+        "type": "object",
+        "required": [
+          "fileName",
+          "contentType",
+          "sizeBytes"
+        ],
+        "properties": {
+          "fileName": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "contentType": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          }
+        }
+      },
+      "CompleteUploadRequest": {
+        "type": "object",
+        "required": [],
+        "properties": {
+          "primary": {
+            "type": "boolean"
+          },
+          "displayOrder": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "UpdateProductImageRequest": {
+        "type": "object",
+        "required": [],
+        "properties": {
+          "primary": {
+            "type": "boolean"
+          },
+          "displayOrder": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "UploadIntentResponse": {
+        "type": "object",
+        "required": [
+          "imageId",
+          "uploadUrl",
+          "objectKey",
+          "expiresInSeconds",
+          "requiredHeaders",
+          "status"
+        ],
+        "properties": {
+          "imageId": {
+            "type": "string"
+          },
+          "uploadUrl": {
+            "type": "string"
+          },
+          "objectKey": {
+            "type": "string"
+          },
+          "expiresInSeconds": {
+            "type": "integer"
+          },
+          "requiredHeaders": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "ProductImageResponse": {
+        "type": "object",
+        "required": [
+          "imageId",
+          "productId",
+          "objectKey",
+          "url",
+          "contentType",
+          "sizeBytes",
+          "displayOrder",
+          "primary"
+        ],
+        "properties": {
+          "imageId": {
+            "type": "string"
+          },
+          "productId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "objectKey": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "contentType": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "displayOrder": {
+            "type": "integer"
+          },
+          "primary": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "UploadSessionResponse": {
+        "type": "object",
+        "required": [
+          "imageId",
+          "originalFilename",
+          "contentType",
+          "declaredSizeBytes",
+          "status",
+          "expiresAt"
+        ],
+        "properties": {
+          "imageId": {
+            "type": "string"
+          },
+          "originalFilename": {
+            "type": "string"
+          },
+          "contentType": {
+            "type": "string"
+          },
+          "declaredSizeBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "actualSizeBytes": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "status": {
+            "type": "string"
+          },
+          "failureReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "completedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        }
+      },
+      "AdminProductImagesResponse": {
+        "type": "object",
+        "required": [
+          "images",
+          "uploadSessions"
+        ],
+        "properties": {
+          "images": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductImageResponse"
+            }
+          },
+          "uploadSessions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UploadSessionResponse"
+            }
+          }
+        }
+      },
+      "UserAvatarResponse": {
+        "type": "object",
+        "required": [
+          "userId",
+          "sizeBytes"
+        ],
+        "properties": {
+          "userId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "objectKey": {
+            "type": "string",
+            "nullable": true
+          },
+          "url": {
+            "type": "string",
+            "nullable": true
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        }
+      },
+      "NotificationResponse": {
+        "type": "object",
+        "required": [
+          "id",
+          "category",
+          "title",
+          "message",
+          "read"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "category": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "referenceType": {
+            "type": "string",
+            "nullable": true
+          },
+          "referenceId": {
+            "type": "string",
+            "nullable": true
+          },
+          "read": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "readAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        }
+      },
+      "PagedNotifications": {
+        "type": "object",
+        "required": [
+          "items",
+          "page",
+          "size",
+          "totalElements",
+          "totalPages",
+          "unreadCount"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotificationResponse"
+            }
+          },
+          "page": {
+            "type": "integer"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "totalElements": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalPages": {
+            "type": "integer"
+          },
+          "unreadCount": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "UnreadCountResponse": {
+        "type": "object",
+        "required": [
+          "unreadCount"
+        ],
+        "properties": {
+          "unreadCount": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "MarkAllReadResponse": {
+        "type": "object",
+        "required": [
+          "markedCount"
+        ],
+        "properties": {
+          "markedCount": {
+            "type": "integer"
+          }
+        }
+      },
+      "MessagingTelemetrySnapshot": {
+        "type": "object",
+        "required": [
+          "brokerEnabled",
+          "outboxPending",
+          "outboxPublished",
+          "outboxFailed",
+          "outboxPublishSuccessCount",
+          "outboxPublishFailureCount",
+          "consumerProcessedCount",
+          "consumerDuplicateCount",
+          "consumerOutOfOrderSkippedCount",
+          "consumerFailureCount",
+          "dlqRoutedCount",
+          "auditLogCount"
+        ],
+        "properties": {
+          "brokerEnabled": {
+            "type": "boolean"
+          },
+          "brokerReachable": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "outboxPending": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "outboxPublished": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "outboxFailed": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "outboxPublishSuccessCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "outboxPublishFailureCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "consumerProcessedCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "consumerDuplicateCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "consumerOutOfOrderSkippedCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "consumerFailureCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "dlqRoutedCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "queueDepths": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "nullable": true
+          },
+          "dlqDepths": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "nullable": true
+          },
+          "auditLogCount": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "DlqMessageView": {
+        "type": "object",
+        "required": [
+          "queueName",
+          "attemptCount"
+        ],
+        "properties": {
+          "queueName": {
+            "type": "string"
+          },
+          "eventId": {
+            "type": "string",
+            "nullable": true
+          },
+          "eventType": {
+            "type": "string",
+            "nullable": true
+          },
+          "correlationId": {
+            "type": "string",
+            "nullable": true
+          },
+          "attemptCount": {
+            "type": "integer"
+          },
+          "errorReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "failedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "payloadSnippet": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "RedriveRequest": {
+        "type": "object",
+        "required": [],
+        "properties": {
+          "maxMessages": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        }
+      },
+      "RedriveResult": {
+        "type": "object",
+        "required": [
+          "sourceDlq",
+          "targetQueue",
+          "redrivenCount",
+          "executedAt"
+        ],
+        "properties": {
+          "sourceDlq": {
+            "type": "string"
+          },
+          "targetQueue": {
+            "type": "string"
+          },
+          "redrivenCount": {
+            "type": "integer"
+          },
+          "executedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "CreateCsvUploadIntentRequest": {
+        "type": "object",
+        "required": [
+          "fileName",
+          "sizeBytes"
+        ],
+        "properties": {
+          "fileName": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          }
+        }
+      },
+      "CsvUploadIntent": {
+        "type": "object",
+        "required": [
+          "uploadId",
+          "objectKey",
+          "uploadUrl",
+          "expiresInSeconds",
+          "requiredHeaders"
+        ],
+        "properties": {
+          "uploadId": {
+            "type": "string"
+          },
+          "objectKey": {
+            "type": "string"
+          },
+          "uploadUrl": {
+            "type": "string"
+          },
+          "expiresInSeconds": {
+            "type": "integer"
+          },
+          "requiredHeaders": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "SubmitImportJobRequest": {
+        "type": "object",
+        "required": [],
+        "properties": {
+          "objectKey": {
+            "type": "string",
+            "maxLength": 255,
+            "nullable": true
+          },
+          "csvContent": {
+            "type": "string",
+            "nullable": true
+          },
+          "checksum": {
+            "type": "string",
+            "maxLength": 64,
+            "nullable": true
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "HIGH",
+              "NORMAL",
+              "LOW"
+            ],
+            "nullable": true
+          }
+        }
+      },
+      "SubmitReportJobRequest": {
+        "type": "object",
+        "required": [
+          "reportType"
+        ],
+        "properties": {
+          "reportType": {
+            "type": "string",
+            "enum": [
+              "REVENUE",
+              "ORDERS",
+              "INVENTORY",
+              "TOP_PRODUCTS"
+            ]
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "HIGH",
+              "NORMAL",
+              "LOW"
+            ],
+            "nullable": true
+          }
+        }
+      },
+      "SubmitPriorityJobRequest": {
+        "type": "object",
+        "required": [
+          "jobType"
+        ],
+        "properties": {
+          "jobType": {
+            "type": "string",
+            "enum": [
+              "SEND_NOTIFICATION",
+              "GENERATE_ORDER_INVOICE"
+            ]
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "HIGH",
+              "NORMAL",
+              "LOW"
+            ],
+            "nullable": true
+          },
+          "parameter": {
+            "type": "string",
+            "maxLength": 500,
+            "nullable": true
+          }
+        }
+      },
+      "AcceptedJob": {
+        "type": "object",
+        "required": [
+          "jobId",
+          "status",
+          "statusUrl"
+        ],
+        "properties": {
+          "jobId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "statusUrl": {
+            "type": "string"
+          }
+        }
+      },
+      "JobDetailView": {
+        "type": "object",
+        "required": [
+          "jobId",
+          "jobType",
+          "priority",
+          "ownerUserId",
+          "status",
+          "policy",
+          "totalItems",
+          "processedItems",
+          "succeededItems",
+          "failedItems",
+          "attemptCount",
+          "createdAt"
+        ],
+        "properties": {
+          "jobId": {
+            "type": "string"
+          },
+          "jobType": {
+            "type": "string"
+          },
+          "priority": {
+            "type": "string"
+          },
+          "ownerUserId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "status": {
+            "type": "string"
+          },
+          "policy": {
+            "type": "string"
+          },
+          "parameters": {
+            "type": "string",
+            "nullable": true
+          },
+          "totalItems": {
+            "type": "integer"
+          },
+          "processedItems": {
+            "type": "integer"
+          },
+          "succeededItems": {
+            "type": "integer"
+          },
+          "failedItems": {
+            "type": "integer"
+          },
+          "errorSummary": {
+            "type": "string",
+            "nullable": true
+          },
+          "resultObjectKey": {
+            "type": "string",
+            "nullable": true
+          },
+          "downloadUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "workerId": {
+            "type": "string",
+            "nullable": true
+          },
+          "attemptCount": {
+            "type": "integer"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "completedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        }
+      },
+      "JobPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "page",
+          "size",
+          "totalElements",
+          "totalPages"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JobDetailView"
+            }
+          },
+          "page": {
+            "type": "integer"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "totalElements": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalPages": {
+            "type": "integer"
+          }
+        }
+      },
+      "ImportRowError": {
+        "type": "object",
+        "required": [
+          "id",
+          "jobId",
+          "lineNumber",
+          "errorCode",
+          "errorMessage",
+          "createdAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "jobId": {
+            "type": "string"
+          },
+          "lineNumber": {
+            "type": "integer"
+          },
+          "rawSku": {
+            "type": "string",
+            "nullable": true
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "errorMessage": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "RowErrorPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "page",
+          "size",
+          "totalElements",
+          "totalPages"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportRowError"
+            }
+          },
+          "page": {
+            "type": "integer"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "totalElements": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalPages": {
+            "type": "integer"
+          }
+        }
+      },
+      "JobQueueTelemetryView": {
+        "type": "object",
+        "required": [
+          "workerBrokerEnabled",
+          "activeWorkers",
+          "activeJobsInDb",
+          "jobsCompletedCount",
+          "jobsFailedCount"
+        ],
+        "properties": {
+          "workerBrokerEnabled": {
+            "type": "boolean"
+          },
+          "activeWorkers": {
+            "type": "integer"
+          },
+          "activeJobsInDb": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "oldestQueuedJobAgeMs": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "queueDepths": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "nullable": true
+          },
+          "dlqDepths": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "nullable": true
+          },
+          "jobsCompletedCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "jobsFailedCount": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ShippingQuoteRequest": {
+        "type": "object",
+        "required": [
+          "destinationAddress",
+          "itemCount"
+        ],
+        "properties": {
+          "destinationAddress": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "itemCount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          }
+        }
+      },
+      "ShippingQuote": {
+        "type": "object",
+        "required": [
+          "quoteId",
+          "feeVnd",
+          "currency",
+          "estimatedDays"
+        ],
+        "properties": {
+          "quoteId": {
+            "type": "string"
+          },
+          "feeVnd": {
+            "type": "number"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "estimatedDays": {
+            "type": "integer"
+          }
+        }
+      },
+      "InitiatePaymentRequest": {
+        "type": "object",
+        "required": [
+          "paymentToken"
+        ],
+        "properties": {
+          "paymentToken": {
+            "type": "string",
+            "maxLength": 64
+          }
+        }
+      },
+      "PaymentRecord": {
+        "type": "object",
+        "required": [
+          "paymentId",
+          "orderId",
+          "userId",
+          "amount",
+          "currency",
+          "status",
+          "idempotencyKey"
+        ],
+        "properties": {
+          "paymentId": {
+            "type": "string"
+          },
+          "orderId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "userId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "amount": {
+            "type": "number"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "CONFIRMED",
+              "FAILED",
+              "UNKNOWN",
+              "REFUNDED"
+            ]
+          },
+          "providerTransactionId": {
+            "type": "string",
+            "nullable": true
+          },
+          "idempotencyKey": {
+            "type": "string"
+          },
+          "failureReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ShippingAddress": {
+        "type": "object",
+        "required": [
+          "recipientName",
+          "recipientPhone",
+          "addressLine"
+        ],
+        "properties": {
+          "recipientName": {
+            "type": "string"
+          },
+          "recipientPhone": {
+            "type": "string"
+          },
+          "addressLine": {
+            "type": "string"
+          }
+        }
+      },
+      "Shipment": {
+        "type": "object",
+        "required": [
+          "shipmentId",
+          "orderId",
+          "orderCode",
+          "waybillCode",
+          "shippingFee",
+          "currency",
+          "status",
+          "address"
+        ],
+        "properties": {
+          "shipmentId": {
+            "type": "string"
+          },
+          "orderId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "orderCode": {
+            "type": "string"
+          },
+          "waybillCode": {
+            "type": "string"
+          },
+          "shippingFee": {
+            "type": "number"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "SHIPPING",
+              "DELIVERED",
+              "RETURNED"
+            ]
+          },
+          "address": {
+            "$ref": "#/components/schemas/ShippingAddress"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "OrderFulfillmentView": {
+        "type": "object",
+        "required": [
+          "orderId",
+          "orderCode",
+          "orderStatus",
+          "orderTotalAmount",
+          "shippingProviderDegraded",
+          "paymentProviderDegraded"
+        ],
+        "properties": {
+          "orderId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "orderCode": {
+            "type": "string"
+          },
+          "orderStatus": {
+            "type": "string"
+          },
+          "orderTotalAmount": {
+            "type": "number"
+          },
+          "payment": {
+            "$ref": "#/components/schemas/PaymentRecord",
+            "nullable": true
+          },
+          "shipment": {
+            "$ref": "#/components/schemas/Shipment",
+            "nullable": true
+          },
+          "shippingProviderDegraded": {
+            "type": "boolean"
+          },
+          "paymentProviderDegraded": {
+            "type": "boolean"
+          }
+        }
+      },
+      "LegacyOrderSnapshot": {
+        "type": "object",
+        "required": [
+          "sourceSystem",
+          "orderReference",
+          "customerName",
+          "totalAmountVnd",
+          "mappedStatus"
+        ],
+        "properties": {
+          "sourceSystem": {
+            "type": "string"
+          },
+          "orderReference": {
+            "type": "string"
+          },
+          "customerName": {
+            "type": "string"
+          },
+          "customerPhone": {
+            "type": "string",
+            "nullable": true
+          },
+          "totalAmountVnd": {
+            "type": "number"
+          },
+          "mappedStatus": {
+            "$ref": "#/components/schemas/OrderStatus"
+          },
+          "importedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ProviderResilienceSnapshot": {
+        "type": "object",
+        "required": [
+          "providerKey",
+          "circuitBreakerState",
+          "bufferedCalls",
+          "failedCalls",
+          "notPermittedCalls",
+          "bulkheadAvailableConcurrentCalls",
+          "bulkheadMaxAllowedConcurrentCalls",
+          "bulkheadRejectedCount",
+          "retryAttemptsCount",
+          "degraded"
+        ],
+        "properties": {
+          "providerKey": {
+            "type": "string"
+          },
+          "circuitBreakerState": {
+            "type": "string"
+          },
+          "failureRatePct": {
+            "type": "number",
+            "nullable": true
+          },
+          "bufferedCalls": {
+            "type": "integer"
+          },
+          "failedCalls": {
+            "type": "integer"
+          },
+          "notPermittedCalls": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "bulkheadAvailableConcurrentCalls": {
+            "type": "integer"
+          },
+          "bulkheadMaxAllowedConcurrentCalls": {
+            "type": "integer"
+          },
+          "bulkheadRejectedCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "retryAttemptsCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "lastCallLatencyMs": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "degraded": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ResilienceOverview": {
+        "type": "object",
+        "required": [
+          "resilienceMode",
+          "providers"
+        ],
+        "properties": {
+          "resilienceMode": {
+            "type": "string"
+          },
+          "providers": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ProviderResilienceSnapshot"
+            }
+          }
+        }
+      },
+      "ProjectionStatusMetric": {
+        "type": "object",
+        "required": [
+          "status",
+          "orderCount",
+          "totalAmount"
+        ],
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "orderCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalAmount": {
+            "type": "number"
+          }
+        }
+      },
+      "DailySalesMetric": {
+        "type": "object",
+        "required": [
+          "salesDate",
+          "ordersCount",
+          "completedCount",
+          "cancelledCount",
+          "grossOrderedAmount",
+          "completedRevenue"
+        ],
+        "properties": {
+          "salesDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "ordersCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "completedCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cancelledCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "grossOrderedAmount": {
+            "type": "number"
+          },
+          "completedRevenue": {
+            "type": "number"
+          }
+        }
+      },
+      "TopProductMetric": {
+        "type": "object",
+        "required": [
+          "productId",
+          "productName",
+          "unitsOrdered",
+          "unitsCompleted",
+          "unitsCancelled",
+          "completedRevenue"
+        ],
+        "properties": {
+          "productId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "productName": {
+            "type": "string"
+          },
+          "unitsOrdered": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "unitsCompleted": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "unitsCancelled": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "completedRevenue": {
+            "type": "number"
+          }
+        }
+      },
+      "DashboardAnalyticsView": {
+        "type": "object",
+        "required": [
+          "sourceModel",
+          "totalActiveProducts",
+          "totalOrders",
+          "pendingOrders",
+          "completedOrders",
+          "cancelledOrders",
+          "completedRevenue",
+          "statusBreakdown",
+          "recentDailySales",
+          "topProducts",
+          "lastUpdatedAt",
+          "eventualConsistencyNotice"
+        ],
+        "properties": {
+          "sourceModel": {
+            "type": "string"
+          },
+          "totalActiveProducts": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalOrders": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "pendingOrders": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "completedOrders": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cancelledOrders": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "completedRevenue": {
+            "type": "number"
+          },
+          "statusBreakdown": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProjectionStatusMetric"
+            }
+          },
+          "recentDailySales": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DailySalesMetric"
+            }
+          },
+          "topProducts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TopProductMetric"
+            }
+          },
+          "lastUpdatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lastRebuiltAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "eventualConsistencyNotice": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ProjectionRebuildReport": {
+        "type": "object",
+        "required": [
+          "projectedOrdersCount",
+          "projectedDaysCount",
+          "projectedProductsCount",
+          "reconciledCompletedRevenue",
+          "durationMs",
+          "rebuiltAt"
+        ],
+        "properties": {
+          "projectedOrdersCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "projectedDaysCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "projectedProductsCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "reconciledCompletedRevenue": {
+            "type": "number"
+          },
+          "durationMs": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "rebuiltAt": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       }

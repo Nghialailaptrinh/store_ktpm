@@ -1,0 +1,79 @@
+# Phase 3.3 & 3.4 Competing Consumers Worker Topology overlay.
+# Usage (1, 2, or 4 competing worker replicas):
+#   docker compose -f compose.yaml -f compose.storage.yaml -f compose.async.yaml -f compose.workers.yaml up --build --pull never -d --scale job-worker=2
+#
+# Architectural separation:
+# - `api` disables in-process background job workers (`APP_JOBS_WORKER_ENABLED=false`) so HTTP request threads
+#   and API DB connection pool are dedicated exclusively to online storefront/checkout traffic.
+# - `job-worker` reuses the exact sameModular Monolith application image (`single-store-service`) with
+#   `APP_JOBS_WORKER_ENABLED=true`, `RABBITMQ_CONSUMERS_ENABLED=false`, `RABBITMQ_OUTBOX_POLLING_ENABLED=false`,
+#   and a bounded HikariCP pool (`WORKER_DB_POOL_MAX_SIZE`, default 4 per worker) so 4 workers consume at most
+#   16 MySQL connections while competing on `store.jobs.high`, `store.jobs.normal`, `store.jobs.low` (`prefetch=1`).
+services:
+  api:
+    environment:
+      SERVER_MAX_THREADS: ${SERVER_MAX_THREADS:-200}
+      APP_JOBS_WORKER_ENABLED: ${API_JOBS_WORKER_ENABLED:-false}
+      APP_JOBS_PRIORITY_ISOLATION_ENABLED: ${APP_JOBS_PRIORITY_ISOLATION_ENABLED:-true}
+      APP_JOBS_MAX_ACTIVE_JOBS: ${APP_JOBS_MAX_ACTIVE_JOBS:-500}
+      APP_JOBS_IMPORT_BATCH_SIZE: ${APP_JOBS_IMPORT_BATCH_SIZE:-100}
+      APP_JOBS_SIMULATED_WORK_DELAY_MS: ${APP_JOBS_SIMULATED_WORK_DELAY_MS:-0}
+      APP_JOBS_BENCHMARK_SYNC_ENABLED: ${APP_JOBS_BENCHMARK_SYNC_ENABLED:-false}
+
+  job-worker:
+    build:
+      context: .
+      args:
+        APP_BUILD_STAGE: ${APP_BUILD_STAGE:-maven-build}
+        RUNTIME_BASE_IMAGE: ${RUNTIME_BASE_IMAGE:-eclipse-temurin:21-jre-alpine}
+    environment:
+      SPRING_PROFILES_ACTIVE: mysql
+      SERVER_PORT: 8080
+      DB_URL: jdbc:mysql://mysql:3306/single_store_team?useSSL=false&allowPublicKeyRetrieval=true&rewriteBatchedStatements=true&serverTimezone=Asia/Bangkok
+      REPLICA_DB_URL: ${REPLICA_DB_URL:-}
+      DB_CLUSTER_REQUIRED: ${DB_CLUSTER_REQUIRED:-false}
+      DB_POOL_MAX_SIZE: ${WORKER_DB_POOL_MAX_SIZE:-4}
+      DB_POOL_MIN_IDLE: 1
+      DB_USERNAME: ${MYSQL_USER:-single_store_team_user}
+      DB_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      RABBITMQ_ENABLED: "true"
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: "5672"
+      RABBITMQ_USERNAME: ${RABBITMQ_USER:-store_broker_user}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env for async profile}
+      RABBITMQ_CONSUMERS_ENABLED: "false"
+      RABBITMQ_OUTBOX_POLLING_ENABLED: "false"
+      OBJECT_STORAGE_MODE: s3
+      OBJECT_STORAGE_INTERNAL_ENDPOINT: http://object-storage:9000
+      OBJECT_STORAGE_PUBLIC_ENDPOINT: ${OBJECT_STORAGE_PUBLIC_ENDPOINT:-http://127.0.0.1:${STORAGE_HOST_PORT:-19000}}
+      OBJECT_STORAGE_ACCESS_KEY: ${OBJECT_STORAGE_ACCESS_KEY:?Set OBJECT_STORAGE_ACCESS_KEY in .env for storage profile}
+      OBJECT_STORAGE_SECRET_KEY: ${OBJECT_STORAGE_SECRET_KEY:?Set OBJECT_STORAGE_SECRET_KEY in .env for storage profile}
+      OBJECT_STORAGE_STAGING_BUCKET: ${OBJECT_STORAGE_STAGING_BUCKET:-store-staging}
+      OBJECT_STORAGE_VERIFIED_BUCKET: ${OBJECT_STORAGE_VERIFIED_BUCKET:-store-media}
+      OBJECT_STORAGE_CLEANUP_ENABLED: "false"
+      APP_JOBS_WORKER_ENABLED: "true"
+      APP_JOBS_PRIORITY_ISOLATION_ENABLED: ${APP_JOBS_PRIORITY_ISOLATION_ENABLED:-true}
+      APP_JOBS_HIGH_CONCURRENCY: ${WORKER_HIGH_CONCURRENCY:-1}
+      APP_JOBS_NORMAL_CONCURRENCY: ${WORKER_NORMAL_CONCURRENCY:-1}
+      APP_JOBS_LOW_CONCURRENCY: ${WORKER_LOW_CONCURRENCY:-1}
+      APP_JOBS_FIFO_CONCURRENCY: ${WORKER_FIFO_CONCURRENCY:-1}
+      APP_JOBS_IMPORT_BATCH_SIZE: ${APP_JOBS_IMPORT_BATCH_SIZE:-100}
+      APP_JOBS_SIMULATED_WORK_DELAY_MS: ${APP_JOBS_SIMULATED_WORK_DELAY_MS:-0}
+    depends_on:
+      mysql:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      object-storage:
+        condition: service_healthy
+    networks:
+      - db_net
+      - broker_net
+      - storage_net
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail --silent http://127.0.0.1:8080/api/health >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s

@@ -1,0 +1,46 @@
+# Phase 3.2 Asynchronous Event Backbone overlay (RabbitMQ + Transactional Outbox + Pub/Sub).
+# Usage: docker compose -f compose.yaml -f compose.async.yaml up --build -d --wait
+# Security invariant (Section XX): RabbitMQ AMQP (:5672) and Management (:15672) are strictly internal on `broker_net`
+# and NEVER published to the host in deployment.
+services:
+  rabbitmq:
+    image: ${RABBITMQ_IMAGE:-rabbitmq:4-management}
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-store_broker_user}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env for async profile}
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    networks:
+      - broker_net
+    healthcheck:
+      test: ["CMD", "gosu", "rabbitmq", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 20s
+
+  api:
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      RABBITMQ_ENABLED: "true"
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: "5672"
+      RABBITMQ_USERNAME: ${RABBITMQ_USER:-store_broker_user}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env for async profile}
+      RABBITMQ_CONSUMERS_ENABLED: ${RABBITMQ_CONSUMERS_ENABLED:-true}
+      RABBITMQ_OUTBOX_POLLING_ENABLED: ${RABBITMQ_OUTBOX_POLLING_ENABLED:-true}
+      RABBITMQ_OUTBOX_POLL_MS: ${RABBITMQ_OUTBOX_POLL_MS:-750}
+      APP_MESSAGING_BENCHMARK_SYNC_ENABLED: ${APP_MESSAGING_BENCHMARK_SYNC_ENABLED:-false}
+      APP_MESSAGING_BENCHMARK_SYNC_DELAY_MS: ${APP_MESSAGING_BENCHMARK_SYNC_DELAY_MS:-25}
+    networks:
+      - broker_net
+
+networks:
+  broker_net:
+    driver: bridge
+    internal: true
+
+volumes:
+  rabbitmq_data:

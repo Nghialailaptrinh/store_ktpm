@@ -30,6 +30,9 @@ def sql(query):
     return result.stdout.strip()
 
 
+DIRECT_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
 def request(base_url, path, method="GET", body=None, token=None):
     headers = {"Content-Type": "application/json"}
     if token:
@@ -37,7 +40,7 @@ def request(base_url, path, method="GET", body=None, token=None):
     data = None if body is None else json.dumps(body).encode("utf-8")
     req = urllib.request.Request(base_url.rstrip("/") + path, data=data, headers=headers, method=method)
     try:
-        with urllib.request.urlopen(req, timeout=30) as response:
+        with DIRECT_OPENER.open(req, timeout=30) as response:
             raw = response.read()
             return response.status, json.loads(raw) if raw else None
     except urllib.error.HTTPError as error:

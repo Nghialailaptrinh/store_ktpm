@@ -5,7 +5,10 @@ import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
 import vn.edu.sales.application.port.out.CartStore;
 
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 @Repository
 public class JdbcCartStore implements CartStore {
@@ -25,17 +28,47 @@ public class JdbcCartStore implements CartStore {
 
     @Override
     public List<Line> findByUserForUpdate(Long userId) {
-        return jdbc.query(SELECT + " FOR UPDATE", MAPPER, userId);
+        // Lock ONLY cart_items rows in deterministic ascending product_id order (no JOIN lock-order inversion),
+        // AND retain the `FOR UPDATE` current-read quantities directly so MySQL InnoDB REPEATABLE READ
+        // never serves deleted/stale cart_items from an earlier MVCC Read View snapshot!
+        Map<Long, Integer> lockedQuantities = new LinkedHashMap<>();
+        jdbc.query(
+                "SELECT product_id, quantity FROM cart_items WHERE user_id=? ORDER BY product_id FOR UPDATE",
+                rs -> {
+                    lockedQuantities.put(rs.getLong("product_id"), rs.getInt("quantity"));
+                },
+                userId
+        );
+        if (lockedQuantities.isEmpty()) {
+            return List.of();
+        }
+        String placeholders = String.join(",", Collections.nCopies(lockedQuantities.size(), "?"));
+        String productSql = "SELECT id, sku, name, price, stock_quantity, status FROM products WHERE id IN ("
+                + placeholders + ") ORDER BY id";
+        return jdbc.query(
+                productSql,
+                (rs, rowNum) -> {
+                    long pid = rs.getLong("id");
+                    return new Line(
+                            pid,
+                            rs.getString("sku"),
+                            rs.getString("name"),
+                            rs.getBigDecimal("price"),
+                            rs.getInt("stock_quantity"),
+                            rs.getString("status"),
+                            lockedQuantities.get(pid)
+                    );
+                },
+                lockedQuantities.keySet().toArray()
+        );
     }
 
     @Override
     public void put(Long userId, Long productId, int quantity) {
-        int updated = jdbc.update("UPDATE cart_items SET quantity=?,updated_at=CURRENT_TIMESTAMP " +
-                "WHERE user_id=? AND product_id=?", quantity, userId, productId);
-        if (updated == 0) {
-            jdbc.update("INSERT INTO cart_items(user_id,product_id,quantity) VALUES(?,?,?)",
-                    userId, productId, quantity);
-        }
+        jdbc.update(
+                "INSERT INTO cart_items(user_id,product_id,quantity,updated_at) VALUES(?,?,?,CURRENT_TIMESTAMP) " +
+                "ON DUPLICATE KEY UPDATE quantity=VALUES(quantity), updated_at=CURRENT_TIMESTAMP",
+                userId, productId, quantity);
     }
 
     @Override

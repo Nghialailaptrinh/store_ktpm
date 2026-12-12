@@ -1,6 +1,7 @@
 package vn.edu.sales.application.service;
 
 import vn.edu.sales.application.port.out.CartStore;
+import vn.edu.sales.application.port.out.CustomerCommandLock;
 import vn.edu.sales.application.port.out.ProductRepository;
 import vn.edu.sales.application.port.out.TransactionRunner;
 import vn.edu.sales.application.port.out.UserRepository;
@@ -20,22 +21,25 @@ public class CartService {
     private final ProductRepository products;
     private final OrderService orders;
     private final TransactionRunner transactions;
+    private final CustomerCommandLock locks;
 
     public CartService(CartStore carts, UserRepository users, ProductRepository products,
-                       OrderService orders, TransactionRunner transactions) {
+                       OrderService orders, TransactionRunner transactions, CustomerCommandLock locks) {
         this.carts = carts;
         this.users = users;
         this.products = products;
         this.orders = orders;
         this.transactions = transactions;
+        this.locks = locks;
     }
 
     public List<CartStore.Line> mine(String email) { return carts.findByUser(customerId(email)); }
 
     public List<CartStore.Line> put(String email, Long productId, int quantity) {
         if (quantity < 1) throw new IllegalArgumentException("Số lượng phải lớn hơn 0");
+        Long userId = customerId(email);
         return transactions.execute(() -> {
-            Long userId = customerId(email);
+            locks.lock(userId);
             var product = products.findById(productId).filter(p -> p.status() == ProductStatus.ACTIVE)
                     .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy sản phẩm: " + productId));
             if (quantity > product.stockQuantity())
@@ -45,20 +49,59 @@ public class CartService {
         });
     }
 
-    public void remove(String email, Long productId) { carts.remove(customerId(email), productId); }
+    public List<CartStore.Line> increment(String email, Long productId, int delta) {
+        if (delta < 1) throw new IllegalArgumentException("Số lượng phải lớn hơn 0");
+        Long userId = customerId(email);
+        return transactions.execute(() -> {
+            locks.lock(userId);
+            var product = products.findById(productId).filter(p -> p.status() == ProductStatus.ACTIVE)
+                    .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy sản phẩm: " + productId));
+            int existing = carts.findByUserForUpdate(userId).stream()
+                    .filter(line -> line.productId().equals(productId))
+                    .mapToInt(CartStore.Line::quantity)
+                    .findFirst()
+                    .orElse(0);
+            int targetQuantity = Math.addExact(existing, delta);
+            if (targetQuantity > product.stockQuantity())
+                throw new BusinessConflictException("Số lượng vượt tồn kho hiện tại");
+            carts.put(userId, productId, targetQuantity);
+            return carts.findByUser(userId);
+        });
+    }
 
-    public void clear(String email) { carts.clear(customerId(email)); }
+    public void remove(String email, Long productId) {
+        Long userId = customerId(email);
+        transactions.execute(() -> {
+            locks.lock(userId);
+            carts.remove(userId, productId);
+            return null;
+        });
+    }
+
+    public void clear(String email) {
+        Long userId = customerId(email);
+        transactions.execute(() -> {
+            locks.lock(userId);
+            carts.clear(userId);
+            return null;
+        });
+    }
 
     public Order checkout(String email, String recipientName, String recipientPhone, String shippingAddress) {
+        Long userId = customerId(email);
         return transactions.execute(() -> {
-            Long userId = customerId(email);
-            List<CartStore.Line> lines = carts.findByUserForUpdate(userId);
-            if (lines.isEmpty()) throw new BusinessConflictException("Giỏ hàng trống");
-            Order order = orders.create(email, recipientName, recipientPhone, shippingAddress,
-                    lines.stream().map(line -> new OrderService.CreateLine(line.productId(), line.quantity())).toList());
-            carts.clear(userId);
-            return order;
+            locks.lock(userId);
+            return checkoutWithinUserLock(userId, email, recipientName, recipientPhone, shippingAddress);
         });
+    }
+
+    Order checkoutWithinUserLock(Long userId, String email, String recipientName, String recipientPhone, String shippingAddress) {
+        List<CartStore.Line> lines = carts.findByUserForUpdate(userId);
+        if (lines.isEmpty()) throw new BusinessConflictException("Giỏ hàng trống");
+        Order order = orders.create(email, recipientName, recipientPhone, shippingAddress,
+                lines.stream().map(line -> new OrderService.CreateLine(line.productId(), line.quantity())).toList());
+        carts.clear(userId);
+        return order;
     }
 
     private Long customerId(String email) {

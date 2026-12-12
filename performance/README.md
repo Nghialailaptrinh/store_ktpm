@@ -54,12 +54,22 @@ Không dùng tải ghi liên tục không nghỉ để suy ra kết quả tươn
   nghiệm thu; 0 dòng ERROR theo regex không chứng minh tuyệt đối không có lỗi.
 - Muốn tuyên bố chạy đủ bốn pha, phải có đủ bốn dòng và log/CSV tương ứng.
 
-## Kiểm tra offline
+## Kiểm tra offline & Benchmark Kiến trúc (`ARCH-0` → `ARCH-5`)
 
 ```powershell
-python -m unittest performance.test_report
+# 1. Cài đặt dependency Python cho benchmark (R01)
+python -m pip install -r performance/requirements.txt
+
+# 2. Chạy unit tests cho report, Docker metrics collector (R04) & methodology (R05)
+python -m unittest discover -s performance -p "test_*.py"
+
+# 3. Quick mode (smoke / regression nhanh, dataset 600 sản phẩm, 3 lần lặp)
+python performance/run_architecture_benchmarks.py --mode quick --skip-package
+
+# 4. Full mode (sustained-load nghiệm thu: warm-up 30s, đo 60s x 3 lần lặp, dataset 2.000 sản phẩm)
+python performance/run_architecture_benchmarks.py --mode full --skip-package
 ```
 
-Đây chỉ là test converter với fixture, không phát sinh số liệu hiệu năng thật.
-Locust CSV: https://docs.locust.io/en/2.32.1/retrieving-stats.html.
-Kaggle notebook: https://www.kaggle.com/docs/notebooks.
+- Trên Kaggle CPU Notebook (không có Docker daemon), import [kaggle_load_test.ipynb](kaggle_load_test.ipynb) để chạy trực tiếp `MySQL 8.x + Spring Boot 3.5 (Java 21, -Xms512m -Xmx1024m, Pool=20) + Python Telemetry Sidecar` qua [kaggle_run.py](kaggle_run.py) (`KAGGLE_CACHE_ENABLED=0` so với `KAGGLE_CACHE_ENABLED=1`), tự động thu thập CPU/RAM (`psutil`), SQL/Cache telemetry và đối soát toàn vẹn tồn kho + `order_idempotency` trong MySQL sau mỗi pha. Các mô hình đa container (`Nginx Gateway`, `Next.js BFF`, `MySQL Primary-Replica`) được đo bằng Docker Compose qua `run_architecture_benchmarks.py` và được ghi rõ phạm vi không chạy trên Kaggle single-VM.
+- Locust CSV: https://docs.locust.io/en/2.32.1/retrieving-stats.html.
+- Kaggle notebook: https://www.kaggle.com/docs/notebooks.

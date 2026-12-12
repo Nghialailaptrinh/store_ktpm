@@ -123,6 +123,37 @@ class MySqlCheckoutConcurrencyIT {
         }
     }
 
+    @Test
+    void concurrentCheckoutRequestsWithoutIdempotencyKeyCreateExactlyOneOrderUnderRepeatableRead() throws Exception {
+        var executor = Executors.newFixedThreadPool(2);
+        var start = new CountDownLatch(1);
+        try {
+            var first = executor.submit(() -> checkoutWithoutKey(start));
+            var second = executor.submit(() -> checkoutWithoutKey(start));
+            start.countDown();
+
+            MvcResult response1 = first.get(30, TimeUnit.SECONDS);
+            MvcResult response2 = second.get(30, TimeUnit.SECONDS);
+            assertThat(java.util.List.of(response1.getResponse().getStatus(), response2.getResponse().getStatus()))
+                    .containsExactlyInAnyOrder(201, 409);
+
+            MvcResult conflict = response1.getResponse().getStatus() == 409 ? response1 : response2;
+            assertThat(json.readTree(conflict.getResponse().getContentAsString()).path("code").asText())
+                    .isEqualTo("BUSINESS_CONFLICT");
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM orders WHERE user_id = ?", Integer.class, userId))
+                    .isEqualTo(1);
+            assertThat(jdbc.queryForObject("SELECT stock_quantity FROM products WHERE id = ?", Integer.class, productId))
+                    .isEqualTo(8);
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM inventory_movements WHERE product_id = ? AND movement_type = 'SALE'",
+                    Integer.class, productId)).isEqualTo(1);
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM cart_items WHERE user_id = ?", Integer.class, userId))
+                    .isZero();
+        } finally {
+            executor.shutdownNow();
+            assertThat(executor.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
+        }
+    }
+
     private MvcResult checkout(CountDownLatch start) throws Exception {
         if (!start.await(10, TimeUnit.SECONDS)) {
             throw new IllegalStateException("Timed out waiting to start concurrent checkout");
@@ -130,6 +161,17 @@ class MySqlCheckoutConcurrencyIT {
         return mvc.perform(post("/api/cart/checkout")
                         .header("Authorization", authorization)
                         .header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(CHECKOUT))
+                .andReturn();
+    }
+
+    private MvcResult checkoutWithoutKey(CountDownLatch start) throws Exception {
+        if (!start.await(10, TimeUnit.SECONDS)) {
+            throw new IllegalStateException("Timed out waiting to start concurrent checkout without key");
+        }
+        return mvc.perform(post("/api/cart/checkout")
+                        .header("Authorization", authorization)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(CHECKOUT))
                 .andReturn();

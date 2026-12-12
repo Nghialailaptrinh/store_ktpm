@@ -14,8 +14,8 @@ public class ApplicationBeanConfig {
 
     @Bean
     CartService cartService(CartStore carts, UserRepository users, ProductRepository products,
-                            OrderService orders, TransactionRunner transactions) {
-        return new CartService(carts, users, products, orders, transactions);
+                            OrderService orders, TransactionRunner transactions, CustomerCommandLock locks) {
+        return new CartService(carts, users, products, orders, transactions, locks);
     }
 
     @Bean
@@ -26,22 +26,32 @@ public class ApplicationBeanConfig {
     @Bean
     ProductService productService(ProductRepository products, InventoryStore inventory,
                                   TransactionRunner transactions, UserRepository users,
-                                  ProductReadCache productCache) {
-        return new ProductService(products, inventory, transactions, users, productCache);
+                                  ProductReadCache productCache, ProductQueryService productQueryService,
+                                  DomainEventOutboxPort outbox) {
+        return new ProductService(products, inventory, transactions, users, productCache, productQueryService, outbox);
     }
 
     @Bean
     OrderService orderService(OrderRepository orderRepository, ProductRepository productRepository,
                               UserRepository userRepository, TransactionRunner transactionRunner,
                               InventoryStore inventoryStore, OrderSearchStore orderSearchStore,
-                              OrderReadStore orderReadStore, ProductReadCache productCache) {
+                              OrderQueryService orderQueryService, ProductReadCache productCache,
+                              DomainEventOutboxPort outbox) {
         return new OrderService(orderRepository, productRepository, userRepository,
-                transactionRunner, inventoryStore, orderSearchStore, orderReadStore, productCache);
+                transactionRunner, inventoryStore, orderSearchStore, orderQueryService, productCache, outbox);
     }
 
     @Bean
     OrderQueryService orderQueryService(OrderReadStore orderReadStore) {
         return new OrderQueryService(orderReadStore);
+    }
+
+    @Bean
+    AdminDashboardQueryService adminDashboardQueryService(
+            AdminDashboardReadStore readStore,
+            SalesProjectionPort salesProjectionPort
+    ) {
+        return new AdminDashboardQueryService(readStore, salesProjectionPort);
     }
 
     @Bean
@@ -52,8 +62,19 @@ public class ApplicationBeanConfig {
     @Bean
     InventoryService inventoryService(InventoryStore inventory, ProductRepository products,
                                       UserRepository users, TransactionRunner transactions,
-                                      ProductReadCache productCache) {
-        return new InventoryService(inventory, products, users, transactions, productCache);
+                                      ProductReadCache productCache, DomainEventOutboxPort outbox) {
+        return new InventoryService(inventory, products, users, transactions, productCache, outbox);
+    }
+
+    @Bean
+    AdminMessagingService adminMessagingService(MessagingOperationsPort messaging) {
+        return new AdminMessagingService(messaging);
+    }
+
+    @Bean
+    NotificationService notificationService(NotificationStore notifications, UserRepository users,
+                                            TransactionRunner transactions) {
+        return new NotificationService(notifications, users, transactions);
     }
 
     @Bean

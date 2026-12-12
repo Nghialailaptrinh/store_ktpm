@@ -1,0 +1,81 @@
+# Primary-Replica Database Cluster + Observability Sidecar overlay (F03, F05, H02, H06)
+# Usage: docker compose -f compose.yaml -f compose.cluster.yaml up --build -d --wait
+services:
+  mysql:
+    environment:
+      # MySQL 8.4 CHANGE REPLICATION SOURCE TO enforces <= 32 bytes for MYSQL_REPLICA_PASSWORD.
+      MYSQL_REPLICA_PASSWORD: ${MYSQL_REPLICA_PASSWORD:?Set MYSQL_REPLICA_PASSWORD in .env for cluster mode}
+      MYSQL_REPLICA_MONITOR_PASSWORD: ${MYSQL_REPLICA_MONITOR_PASSWORD:-${MYSQL_REPLICA_PASSWORD}}
+
+  mysql-replica:
+    image: mysql:8.4
+    # Do NOT pass --super-read-only=ON on CLI command, otherwise mysql docker-entrypoint.sh fails
+    # when initializing root@localhost on a fresh volume (H06.8.5). Instead, provision-cluster.sh
+    # enables `SET PERSIST read_only = ON; SET PERSIST super_read_only = ON;` right after GTID snapshot bootstrap,
+    # and replica-healthcheck.sh verifies `1:1` before marking mysql-replica healthy.
+    command:
+      - --server-id=2
+      - --log-bin=mysql-replica-bin
+      - --relay-log=mysql-relay-bin
+      - --binlog-format=ROW
+      - --gtid-mode=ON
+      - --enforce-gtid-consistency=ON
+      - --skip-replica-start=OFF
+    environment:
+      # Omit MYSQL_DATABASE and MYSQL_USER so docker-entrypoint.sh creates zero conflicting local GTIDs;
+      # provision-cluster.sh streams a consistent MVCC snapshot + GTID_PURGED from Primary.
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+      MYSQL_REPLICA_PASSWORD: ${MYSQL_REPLICA_PASSWORD:?Set MYSQL_REPLICA_PASSWORD in .env for cluster mode}
+      MYSQL_REPLICA_MONITOR_PASSWORD: ${MYSQL_REPLICA_MONITOR_PASSWORD:-${MYSQL_REPLICA_PASSWORD}}
+      MYSQL_APP_DATABASE: single_store_team
+      MYSQL_APP_USER: ${MYSQL_USER:-single_store_team_user}
+      MYSQL_APP_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+      MYSQL_PRIMARY_HOST: mysql
+      MYSQL_PRIMARY_PORT: "3306"
+    volumes:
+      - mysql_replica_data:/var/lib/mysql
+      - ./deploy/mysql/init-replica.sh:/docker-entrypoint-initdb.d/10-init-replica.sh:ro
+      - ./deploy/mysql/provision-cluster.sh:/usr/local/bin/provision-cluster.sh:ro
+      - ./deploy/mysql/replica-healthcheck.sh:/usr/local/bin/replica-healthcheck.sh:ro
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - db_net
+    healthcheck:
+      test: ["CMD", "/bin/sh", "/usr/local/bin/replica-healthcheck.sh"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 35s
+
+  api:
+    depends_on:
+      mysql:
+        condition: service_healthy
+      mysql-replica:
+        condition: service_healthy
+    environment:
+      DB_CLUSTER_REQUIRED: "true"
+      REPLICA_DB_URL: ${REPLICA_DB_URL:-jdbc:mysql://mysql-replica:3306/single_store_team?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Bangkok}
+      REPLICA_DB_USERNAME: ${REPLICA_DB_USERNAME:-replica_monitor}
+      REPLICA_DB_PASSWORD: ${REPLICA_DB_PASSWORD:-${MYSQL_REPLICA_MONITOR_PASSWORD:-${MYSQL_REPLICA_PASSWORD}}}
+      REPLICA_MAX_LAG_SECONDS: ${REPLICA_MAX_LAG_SECONDS:-10}
+      APP_DATASOURCE_REPLICA_MAXIMUM_POOL_SIZE: ${REPLICA_POOL_MAX_SIZE:-20}
+
+  telemetry-sidecar:
+    image: ${SIDECAR_IMAGE:-python:3.12-alpine}
+    network_mode: "service:api"
+    environment:
+      SIDECAR_TARGET_URL: http://127.0.0.1:8080/api/internal/telemetry
+      SIDECAR_INTERVAL_SEC: "10"
+      SIDECAR_MAX_LOG_BYTES: "2097152"
+    volumes:
+      - ./deploy/sidecar/telemetry_collector.py:/app/telemetry_collector.py:ro
+    command: ["python3", "/app/telemetry_collector.py"]
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  mysql_replica_data:

@@ -36,7 +36,7 @@ class OpenApiContractTest(unittest.TestCase):
 
     def test_operations_match_all_production_controllers(self):
         expected = {}
-        codes = {"CREATED": "201", "NO_CONTENT": "204"}
+        codes = {"CREATED": "201", "ACCEPTED": "202", "NO_CONTENT": "204"}
         for source in JAVA.rglob("*Controller.java"):
             text = source.read_text(encoding="utf-8")
             base = re.search(r'@RequestMapping\("([^"]+)"\)', text)
@@ -52,7 +52,7 @@ class OpenApiContractTest(unittest.TestCase):
                 expected[(prefix + suffix, method)] = codes.get(status.group(1), "200") if status else "200"
         actual = {(p, m): op for p, m, op in operations()}
         self.assertEqual(set(actual), set(expected))
-        self.assertEqual(len(actual), 28)
+        self.assertEqual(len(actual), 75)
         for key, status in expected.items():
             self.assertIn(status, actual[key]["responses"], key)
 
@@ -91,7 +91,7 @@ class OpenApiContractTest(unittest.TestCase):
             else:
                 self.assertEqual(op["security"], [{"bearerAuth": []}])
                 role = (["CUSTOMER", "ADMIN"] if path.startswith("/api/users/")
-                        else ["ADMIN"] if path.startswith(("/api/admin/", "/api/products"))
+                        else ["ADMIN"] if path.startswith(("/api/admin/", "/api/products", "/api/internal/"))
                         else ["CUSTOMER"])
                 self.assertEqual(op["x-roles"], role, (method, path))
                 self.assertIn("401", op["responses"])

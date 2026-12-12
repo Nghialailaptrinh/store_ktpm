@@ -195,7 +195,7 @@ class OrderCommandServiceTest {
         final Order dummyOrder;
 
         FakeCartService(Order dummyOrder) {
-            super(null, null, null, null, null);
+            super(null, null, null, null, null, null);
             this.dummyOrder = dummyOrder;
         }
 
@@ -203,6 +203,11 @@ class OrderCommandServiceTest {
         public Order checkout(String email, String recipientName, String recipientPhone, String shippingAddress) {
             checkoutCallCount.incrementAndGet();
             return dummyOrder;
+        }
+
+        @Override
+        Order checkoutWithinUserLock(Long userId, String email, String recipientName, String recipientPhone, String shippingAddress) {
+            return checkout(email, recipientName, recipientPhone, shippingAddress);
         }
     }
 }

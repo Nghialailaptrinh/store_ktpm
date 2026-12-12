@@ -1,15 +1,44 @@
 import {
     AdjustmentRequest,
-    CreateProductRequest, OrderResponse,
+    CreateProductRequest,
     PagedOrders, PagedProducts, ProductResponse,
     UpdateProductRequest,
     UpdateStockRequest
 } from "@/lib/types/api";
 import http from "@/lib/http/client";
-import {InventoryMovement, Order, OrderStatus, Paged, Product} from "@/lib/types/models";
+import {
+    AcceptedJob,
+    AdminProductImagesOverview,
+    BackgroundJobItem,
+    CsvUploadIntent,
+    ImportRowErrorItem,
+    InventoryMovement,
+    JobPriority,
+    JobQueueTelemetry,
+    LegacyOrderSnapshotItem,
+    Order,
+    OrderFulfillmentView,
+    OrderStatus,
+    Paged,
+    PaymentRecordItem,
+    ProductImageItem,
+    ReportExportType,
+    ResilienceOverview,
+    ShipmentItem,
+    UploadIntent,
+} from "@/lib/types/models";
 
 class AdminApi {
-     createProduct(data: CreateProductRequest) {
+    getDashboardSummary(): Promise<{
+        totalActiveProducts: number;
+        totalOrders: number;
+        pendingOrders: number;
+        completedRevenue: number;
+    }> {
+        return http.get("/api/admin/dashboard/summary");
+    }
+
+    createProduct(data: CreateProductRequest) {
         return  http.post<ProductResponse>("/api/products", data);
     }
 
@@ -29,17 +58,13 @@ class AdminApi {
          const params = new URLSearchParams();
          const trimmedKeyword = keyword?.trim();
          if (trimmedKeyword) {
-            params.set("q", trimmedKeyword) ;
+            params.set("q", trimmedKeyword);
          }
-
-         const endpoint = trimmedKeyword
-            ? "/api/products/search" : "/api/products";
-
          params.set("page", String(page));
          params.set("size", String(size));
 
          return http.get<PagedProducts>(
-             endpoint+ "?" + params.toString()
+             "/api/admin/products?" + params.toString()
          );
     }
 
@@ -112,8 +137,108 @@ class AdminApi {
         };
     }
 
+    getProductImagesOverview(productId: number): Promise<AdminProductImagesOverview> {
+        return http.get<AdminProductImagesOverview>(`/api/admin/products/${productId}/images`);
+    }
 
+    createProductImageUploadIntent(
+        productId: number,
+        payload: { fileName: string; contentType: string; sizeBytes: number }
+    ): Promise<UploadIntent> {
+        return http.post<UploadIntent>(`/api/admin/products/${productId}/images/upload-intents`, payload);
+    }
 
+    completeProductImageUpload(
+        productId: number,
+        imageId: string,
+        payload: { primary?: boolean; displayOrder?: number } = {}
+    ): Promise<ProductImageItem> {
+        return http.post<ProductImageItem>(
+            `/api/admin/products/${productId}/images/${encodeURIComponent(imageId)}/complete`,
+            payload
+        );
+    }
+
+    updateProductImage(
+        productId: number,
+        imageId: string,
+        payload: { primary?: boolean; displayOrder?: number }
+    ): Promise<ProductImageItem> {
+        return http.patch<ProductImageItem>(
+            `/api/admin/products/${productId}/images/${encodeURIComponent(imageId)}`,
+            payload
+        );
+    }
+
+    deleteProductImage(productId: number, imageId: string): Promise<void> {
+        return http.delete(`/api/admin/products/${productId}/images/${encodeURIComponent(imageId)}`);
+    }
+
+    createCsvImportUploadIntent(payload: { fileName: string; sizeBytes: number }): Promise<CsvUploadIntent> {
+        return http.post<CsvUploadIntent>("/api/admin/import-jobs/upload-intents", payload);
+    }
+
+    submitImportJob(payload: {
+        objectKey?: string;
+        csvContent?: string;
+        checksum?: string;
+        priority?: JobPriority;
+    }): Promise<AcceptedJob> {
+        return http.post<AcceptedJob>("/api/admin/import-jobs", payload);
+    }
+
+    getImportJob(jobId: string): Promise<BackgroundJobItem> {
+        return http.get<BackgroundJobItem>(`/api/admin/import-jobs/${encodeURIComponent(jobId)}`);
+    }
+
+    getImportRowErrors(jobId: string, page: number = 0, size: number = 20): Promise<Paged<ImportRowErrorItem>> {
+        return http.get<Paged<ImportRowErrorItem>>(
+            `/api/admin/import-jobs/${encodeURIComponent(jobId)}/errors?page=${page}&size=${size}`
+        );
+    }
+
+    submitReportJob(payload: { reportType: ReportExportType; priority?: JobPriority }): Promise<AcceptedJob> {
+        return http.post<AcceptedJob>("/api/admin/report-jobs", payload);
+    }
+
+    listJobs(page: number = 0, size: number = 15): Promise<Paged<BackgroundJobItem>> {
+        return http.get<Paged<BackgroundJobItem>>(`/api/admin/jobs?page=${page}&size=${size}`);
+    }
+
+    getJob(jobId: string): Promise<BackgroundJobItem> {
+        return http.get<BackgroundJobItem>(`/api/admin/jobs/${encodeURIComponent(jobId)}`);
+    }
+
+    cancelJob(jobId: string): Promise<BackgroundJobItem> {
+        return http.post<BackgroundJobItem>(`/api/admin/jobs/${encodeURIComponent(jobId)}/cancel`, {});
+    }
+
+    getJobQueueTelemetry(): Promise<JobQueueTelemetry> {
+        return http.get<JobQueueTelemetry>("/api/admin/jobs/queue-telemetry");
+    }
+
+    getResilienceOverview(): Promise<ResilienceOverview> {
+        return http.get<ResilienceOverview>("/api/admin/integrations/resilience");
+    }
+
+    getOrderFulfillment(orderId: number): Promise<OrderFulfillmentView> {
+        return http.get<OrderFulfillmentView>(`/api/admin/integrations/orders/${orderId}/fulfillment`);
+    }
+
+    reconcileOrderPayment(orderId: number): Promise<PaymentRecordItem> {
+        return http.post<PaymentRecordItem>(`/api/admin/integrations/orders/${orderId}/payments/reconcile`, {});
+    }
+
+    createOrSyncOrderShipment(orderId: number): Promise<ShipmentItem> {
+        return http.post<ShipmentItem>(`/api/admin/integrations/orders/${orderId}/shipment`, {});
+    }
+
+    importLegacyOrder(legacyCode: string): Promise<LegacyOrderSnapshotItem> {
+        return http.post<LegacyOrderSnapshotItem>(
+            `/api/admin/integrations/legacy-orders/${encodeURIComponent(legacyCode.trim())}/import`,
+            {}
+        );
+    }
 }
 const adminApi = new AdminApi();
 

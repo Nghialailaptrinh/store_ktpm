@@ -1,12 +1,13 @@
+/* eslint-disable @next/next/no-img-element */
 'use client';
 
 import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useAuth } from '@/features/auth/context/auth';
-import { getProductById } from '@/features/catalog/api/catalogApi';
+import { getProductById, getProductImages } from '@/features/catalog/api/catalogApi';
 import { addItemToCart } from '@/features/cart/api/cartApi';
 import { formatVND } from '@/lib/format';
-import type { Product } from '@/lib/types/models';
+import type { Product, ProductImageItem } from '@/lib/types/models';
 
 export default function ProductDetailPage() {
   const { id } = useParams();
@@ -14,6 +15,8 @@ export default function ProductDetailPage() {
   const { isAuthenticated } = useAuth();
 
   const [product, setProduct] = useState<Product | null>(null);
+  const [images, setImages] = useState<ProductImageItem[]>([]);
+  const [activeImageUrl, setActiveImageUrl] = useState<string | null>(null);
   const [quantity, setQuantity] = useState(1);
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState('');
@@ -25,10 +28,17 @@ export default function ProductDetailPage() {
     let active = true;
     setLoading(true);
     setError('');
-    getProductById(Number(id))
-      .then((data) => {
+    const productId = Number(id);
+    Promise.all([
+      getProductById(productId),
+      getProductImages(productId).catch(() => [] as ProductImageItem[]),
+    ])
+      .then(([data, gallery]) => {
         if (!active) return;
         setProduct(data);
+        setImages(gallery);
+        const primary = gallery.find((img) => img.primary)?.url ?? gallery[0]?.url ?? data.primaryImageUrl ?? null;
+        setActiveImageUrl(primary);
         setQuantity(data.stockQuantity > 0 ? 1 : 0);
       })
       .catch((e: Error) => {
@@ -81,6 +91,53 @@ export default function ProductDetailPage() {
 
   return (
     <section className="product-detail">
+      {(activeImageUrl || images.length > 0) && (
+        <div
+          className="product-gallery"
+          data-testid="product-image-gallery"
+          style={{ marginBottom: '18px' }}
+        >
+          {activeImageUrl && (
+            <img
+              src={activeImageUrl}
+              alt={product.name}
+              data-testid="product-detail-main-image"
+              style={{
+                width: '100%',
+                maxWidth: '420px',
+                height: '280px',
+                objectFit: 'cover',
+                borderRadius: '10px',
+                border: '1px solid #e2e8f0',
+              }}
+            />
+          )}
+          {images.length > 1 && (
+            <div style={{ display: 'flex', gap: '8px', marginTop: '10px', flexWrap: 'wrap' }}>
+              {images.map((img) => (
+                <button
+                  key={img.imageId}
+                  type="button"
+                  onClick={() => setActiveImageUrl(img.url)}
+                  style={{
+                    padding: '2px',
+                    border: activeImageUrl === img.url ? '2px solid #2563eb' : '1px solid #cbd5e1',
+                    borderRadius: '6px',
+                    background: 'transparent',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <img
+                    src={img.url}
+                    alt={product.name}
+                    style={{ width: '56px', height: '56px', objectFit: 'cover', borderRadius: '4px' }}
+                  />
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       <div className="product-detail-info">
         <span className="muted">{product.sku}</span>
         <h1>{product.name}</h1>

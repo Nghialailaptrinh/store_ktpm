@@ -1,5 +1,7 @@
 package vn.edu.sales.infrastructure.persistence;
 
+import vn.edu.sales.application.model.OrderPage;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -74,8 +76,8 @@ class OrderQueryPerformanceIT {
             );
         }
 
-        OrderService.OrderPage firstPage = orderQueryService.findMine(alice.id(), 0, 10);
-        OrderService.OrderPage thirdPage = orderQueryService.findMine(alice.id(), 2, 10);
+        OrderPage firstPage = orderQueryService.findMine(alice.id(), 0, 10);
+        OrderPage thirdPage = orderQueryService.findMine(alice.id(), 2, 10);
 
         assertThat(firstPage.totalElements()).isEqualTo(25);
         assertThat(firstPage.totalPages()).isEqualTo(3);

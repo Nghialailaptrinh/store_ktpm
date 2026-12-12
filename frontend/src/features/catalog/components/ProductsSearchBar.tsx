@@ -1,7 +1,5 @@
 'use client';
 
-import { useState } from 'react';
-
 export default function ProductsSearchBar({ defaultValue, onSearch }: { defaultValue: string; onSearch: (query: string) => void }) {
   return (
     <form

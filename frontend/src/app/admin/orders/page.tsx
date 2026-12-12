@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import {ORDER_STATUS_LABEL, } from "@/lib/order"
-import { Order, OrderStatus } from "@/lib/types/models";
+import { LegacyOrderSnapshotItem, Order, OrderFulfillmentView, OrderStatus } from "@/lib/types/models";
 import adminApi from "@/features/admin/api/adminApi";
 import OrderStatusSelect from "@/features/admin/components/OrderStatusSelect";
 import { ApiRequestError } from "@/lib/http/client";
@@ -31,6 +31,49 @@ export default function AdminOrdersPage() {
     const [updatingOrderId, setUpdatingOrderId] = useState<number | null>(
         null
     );
+    const [fulfillmentMap, setFulfillmentMap] = useState<Record<number, OrderFulfillmentView>>({});
+    const [legacyCodeInput, setLegacyCodeInput] = useState<string>("LEG-2025-0001");
+    const [legacyResult, setLegacyResult] = useState<LegacyOrderSnapshotItem | null>(null);
+    const [legacyError, setLegacyError] = useState<string | null>(null);
+
+    const handleInspectFulfillment = async (orderId: number) => {
+        try {
+            const view = await adminApi.getOrderFulfillment(orderId);
+            setFulfillmentMap((prev) => ({ ...prev, [orderId]: view }));
+        } catch (err) {
+            alert(err instanceof ApiRequestError ? err.message : "Không tải được trạng thái tích hợp.");
+        }
+    };
+
+    const handleAdminSyncShipment = async (orderId: number) => {
+        try {
+            await adminApi.createOrSyncOrderShipment(orderId);
+            await handleInspectFulfillment(orderId);
+        } catch (err) {
+            alert(err instanceof ApiRequestError ? err.message : "Đồng bộ vận đơn thất bại.");
+        }
+    };
+
+    const handleAdminReconcilePayment = async (orderId: number) => {
+        try {
+            await adminApi.reconcileOrderPayment(orderId);
+            await handleInspectFulfillment(orderId);
+        } catch (err) {
+            alert(err instanceof ApiRequestError ? err.message : "Đối soát thanh toán thất bại.");
+        }
+    };
+
+    const handleImportLegacy = async (e: React.FormEvent) => {
+        e.preventDefault();
+        setLegacyError(null);
+        setLegacyResult(null);
+        try {
+            const imported = await adminApi.importLegacyOrder(legacyCodeInput);
+            setLegacyResult(imported);
+        } catch (err) {
+            setLegacyError(err instanceof ApiRequestError ? err.message : "Tra cứu hệ thống cũ thất bại.");
+        }
+    };
 
     // Load orders
     const loadOrders = async (
@@ -177,6 +220,39 @@ export default function AdminOrdersPage() {
     return (
         <div className="admin-orders-page">
             <h1>Quản lý đơn hàng</h1>
+
+            <form
+                onSubmit={handleImportLegacy}
+                className="card"
+                data-testid="legacy-order-import-form"
+                style={{ marginBottom: "1rem", padding: "0.85rem 1rem" }}
+            >
+                <div style={{ display: "flex", alignItems: "center", gap: "0.6rem", flexWrap: "wrap" }}>
+                    <strong>Đối chiếu đơn Hệ thống cũ (ACL Legacy Shop):</strong>
+                    <input
+                        type="text"
+                        value={legacyCodeInput}
+                        onChange={(ev) => setLegacyCodeInput(ev.target.value)}
+                        placeholder="Ví dụ: LEG-2025-0001"
+                        style={{ padding: "0.35rem 0.6rem" }}
+                    />
+                    <button type="submit" className="btn secondary">
+                        Tra cứu &amp; Nhập qua ACL
+                    </button>
+                </div>
+                {legacyResult && (
+                    <p style={{ margin: "0.5rem 0 0", fontSize: "0.86rem", color: "#065f46" }}>
+                        Đã dịch qua ACL ({legacyResult.sourceSystem}): Mã <strong>{legacyResult.orderReference}</strong> · Khách:{" "}
+                        {legacyResult.customerName} · Tổng: {formatCurrency(legacyResult.totalAmountVnd)} · Trạng thái Store:{" "}
+                        {ORDER_STATUS_LABEL[legacyResult.mappedStatus]}
+                    </p>
+                )}
+                {legacyError && (
+                    <p style={{ margin: "0.5rem 0 0", fontSize: "0.86rem", color: "#b91c1c" }}>
+                        {legacyError}
+                    </p>
+                )}
+            </form>
 
             {/* Search and filter */}
             <form
@@ -350,6 +426,43 @@ export default function AdminOrdersPage() {
                                         <span className="order-updating">
                                             Đang cập nhật...
                                         </span>
+                                    )}
+                                    <div style={{ display: "flex", gap: "0.45rem", flexWrap: "wrap", marginTop: "0.5rem" }}>
+                                        <button
+                                            type="button"
+                                            className="btn secondary"
+                                            onClick={() => void handleInspectFulfillment(order.id)}
+                                        >
+                                            Thanh toán &amp; Vận đơn
+                                        </button>
+                                        {order.status !== "CANCELLED" && (
+                                            <button
+                                                type="button"
+                                                className="btn secondary"
+                                                onClick={() => void handleAdminSyncShipment(order.id)}
+                                            >
+                                                Đồng bộ vận đơn
+                                            </button>
+                                        )}
+                                        {fulfillmentMap[order.id]?.payment?.status === "UNKNOWN" && (
+                                            <button
+                                                type="button"
+                                                className="btn secondary"
+                                                onClick={() => void handleAdminReconcilePayment(order.id)}
+                                            >
+                                                Đối soát UNKNOWN
+                                            </button>
+                                        )}
+                                    </div>
+                                    {fulfillmentMap[order.id] && (
+                                        <div style={{ fontSize: "0.83rem", marginTop: "0.45rem", color: "#374151" }}>
+                                            TT: <strong>{fulfillmentMap[order.id].payment?.status ?? "COD"}</strong> · Vận đơn:{" "}
+                                            <strong>
+                                                {fulfillmentMap[order.id].shipment
+                                                    ? `${fulfillmentMap[order.id].shipment?.waybillCode} (${fulfillmentMap[order.id].shipment?.status})`
+                                                    : "Chưa tạo"}
+                                            </strong>
+                                        </div>
                                     )}
                                 </div>
                             </div>

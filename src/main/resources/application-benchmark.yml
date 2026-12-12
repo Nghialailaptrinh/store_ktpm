@@ -17,6 +17,5 @@ app:
   seed:
     enabled: false
   security:
-    auth-rate-limit-per-minute: ${AUTH_RATE_LIMIT_PER_MINUTE:50000}
     rate-limit:
       max-requests-per-minute: ${AUTH_RATE_LIMIT_PER_MINUTE:50000}

@@ -1,4 +1,5 @@
 .idea/
+.vscode/
 *.iml
 .env
 .env.*
@@ -10,6 +11,8 @@ frontend/node_modules/
 frontend/.next/
 frontend/next-env.d.ts
 frontend/tsconfig.tsbuildinfo
+frontend/playwright-report/
+frontend/test-results/
 *.log
 .DS_Store
 __pycache__/

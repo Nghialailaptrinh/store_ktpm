@@ -1,9 +1,10 @@
 package vn.edu.sales.infrastructure.persistence.order;
 
+import vn.edu.sales.application.model.OrderPage;
+
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import vn.edu.sales.application.port.out.OrderReadStore;
-import vn.edu.sales.application.service.OrderService;
 import vn.edu.sales.domain.model.Order;
 import vn.edu.sales.domain.model.OrderItem;
 import vn.edu.sales.domain.model.OrderStatus;
@@ -21,8 +22,12 @@ public class JdbcOrderReadStore implements OrderReadStore {
         this.jdbc = jdbc;
     }
 
+    /**
+     * Strong consistency (PRIMARY): order history must immediately reflect newly placed or cancelled
+     * orders even when Read Replica lags behind Primary (F04.3.1).
+     */
     @Override
-    public OrderService.OrderPage findPage(Long userId, OrderStatus status, String code, int page, int size) {
+    public OrderPage findPage(Long userId, OrderStatus status, String code, int page, int size) {
         if (page < 0 || size < 1 || size > 100) {
             throw new IllegalArgumentException("page phải >= 0 và size trong khoảng 1-100");
         }
@@ -50,7 +55,7 @@ public class JdbcOrderReadStore implements OrderReadStore {
         long totalElements = totalBoxed == null ? 0L : totalBoxed;
         int totalPages = totalElements == 0 ? 0 : (int) ((totalElements + size - 1) / size);
         if (totalElements == 0 || (long) page * size >= totalElements) {
-            return new OrderService.OrderPage(List.of(), page, size, totalElements, totalPages);
+            return new OrderPage(List.of(), page, size, totalElements, totalPages);
         }
 
         List<Object> pageParams = new ArrayList<>(params.size() + 2);
@@ -75,7 +80,7 @@ public class JdbcOrderReadStore implements OrderReadStore {
                 toLocalDateTime(rs.getTimestamp("updated_at"))
         ), pageParams.toArray());
 
-        return new OrderService.OrderPage(attachItems(headers), page, size, totalElements, totalPages);
+        return new OrderPage(attachItems(headers), page, size, totalElements, totalPages);
     }
 
     @Override

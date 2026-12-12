@@ -1,0 +1,92 @@
+# Outbound Ambassador Proxy (Phase 3.7 - Section X)
+# Responsibilities:
+#   - Outbound routing allowlist ONLY to approved external provider paths (/ext/shipping/v1/, /ext/payment/v1/, /ext/email/v1/, /ext/legacy-shop/v1/)
+#   - Injects provider API credential (X-Provider-Api-Key) without exposing it to application business code or logs
+#   - Propagates X-Request-Id correlation header and marks X-Outbound-Ambassador
+#   - Enforces transport timeouts while disabling proxy-level retries (proxy_next_upstream off) so Resilience4j owns retry semantics
+#   - Logs outbound network latency WITHOUT logging Authorization or API keys
+
+map $http_x_request_id $amb_corr_id {
+    "~^[A-Za-z0-9._-]{1,64}$" $http_x_request_id;
+    default                   $request_id;
+}
+
+log_format ambassador_telemetry '$time_iso8601 corr_id=$amb_corr_id method=$request_method '
+                                'uri="$uri" status=$status req_time=$request_time '
+                                'upstream_time=$upstream_response_time bytes=$body_bytes_sent';
+
+upstream external_provider_upstream {
+    server ${AMBASSADOR_UPSTREAM_HOST}:${AMBASSADOR_UPSTREAM_PORT};
+    keepalive 24;
+}
+
+server {
+    listen 8095;
+    server_name _;
+
+    access_log /var/log/nginx/access.log ambassador_telemetry;
+
+    client_max_body_size 128k;
+    proxy_connect_timeout 2s;
+    proxy_send_timeout 5s;
+    proxy_read_timeout 5s;
+
+    # Single-layer retry discipline (Section X.4): Application Resilience4j owns retries; Ambassador never multiplies retries.
+    proxy_next_upstream off;
+    proxy_intercept_errors off;
+
+    location = /ambassador/health {
+        access_log off;
+        types { }
+        default_type application/json;
+        return 200 '{"status":"UP","component":"outbound-ambassador"}';
+    }
+
+    location ^~ /ext/shipping/v1/ {
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Request-Id $amb_corr_id;
+        proxy_set_header X-Outbound-Ambassador "store-ambassador";
+        proxy_set_header X-Provider-Api-Key "${AMBASSADOR_PROVIDER_API_KEY}";
+        proxy_pass http://external_provider_upstream;
+    }
+
+    location ^~ /ext/payment/v1/ {
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Request-Id $amb_corr_id;
+        proxy_set_header X-Outbound-Ambassador "store-ambassador";
+        proxy_set_header X-Provider-Api-Key "${AMBASSADOR_PROVIDER_API_KEY}";
+        proxy_pass http://external_provider_upstream;
+    }
+
+    location ^~ /ext/email/v1/ {
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Request-Id $amb_corr_id;
+        proxy_set_header X-Outbound-Ambassador "store-ambassador";
+        proxy_set_header X-Provider-Api-Key "${AMBASSADOR_PROVIDER_API_KEY}";
+        proxy_pass http://external_provider_upstream;
+    }
+
+    location ^~ /ext/legacy-shop/v1/ {
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Request-Id $amb_corr_id;
+        proxy_set_header X-Outbound-Ambassador "store-ambassador";
+        proxy_set_header X-Provider-Api-Key "${AMBASSADOR_PROVIDER_API_KEY}";
+        proxy_pass http://external_provider_upstream;
+    }
+
+    # Strict outbound destination allowlist: reject all unlisted paths so Ambassador can never become an open proxy
+    location / {
+        types { }
+        default_type application/json;
+        add_header X-Request-Id $amb_corr_id always;
+        return 403 '{"timestamp":"$time_iso8601","status":403,"code":"AMBASSADOR_UPSTREAM_FORBIDDEN","message":"Outbound destination is not in Ambassador allowlist","fields":null}';
+    }
+}

@@ -1,5 +1,7 @@
 package vn.edu.sales.api.order;
 
+import vn.edu.sales.application.model.OrderPage;
+
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
@@ -107,7 +109,7 @@ public class OrderController {
 
     public record PagedOrders(List<OrderResponse> items, int page, int size,
                               long totalElements, int totalPages) {
-        public static PagedOrders from(OrderService.OrderPage result) {
+        public static PagedOrders from(OrderPage result) {
             return new PagedOrders(result.items().stream().map(OrderResponse::from).toList(),
                     result.page(), result.size(), result.totalElements(), result.totalPages());
         }

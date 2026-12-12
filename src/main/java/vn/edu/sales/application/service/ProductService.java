@@ -11,30 +11,48 @@ import vn.edu.sales.domain.model.UserStatus;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 
 public class ProductService {
+    private static final int LOW_STOCK_THRESHOLD = 5;
+
     private final ProductRepository productRepository;
     private final InventoryStore inventory;
     private final TransactionRunner transactions;
     private final UserRepository users;
     private final ProductReadCache cache;
     private final ProductQueryService queryService;
+    private final DomainEventOutboxPort outbox;
 
     public ProductService(ProductRepository productRepository, InventoryStore inventory,
                           TransactionRunner transactions, UserRepository users) {
-        this(productRepository, inventory, transactions, users, null);
+        this(productRepository, inventory, transactions, users, null, new ProductQueryService(productRepository, null), null);
     }
 
     public ProductService(ProductRepository productRepository, InventoryStore inventory,
                           TransactionRunner transactions, UserRepository users,
                           ProductReadCache cache) {
+        this(productRepository, inventory, transactions, users, cache, new ProductQueryService(productRepository, cache), null);
+    }
+
+    public ProductService(ProductRepository productRepository, InventoryStore inventory,
+                          TransactionRunner transactions, UserRepository users,
+                          ProductReadCache cache, ProductQueryService queryService) {
+        this(productRepository, inventory, transactions, users, cache, queryService, null);
+    }
+
+    public ProductService(ProductRepository productRepository, InventoryStore inventory,
+                          TransactionRunner transactions, UserRepository users,
+                          ProductReadCache cache, ProductQueryService queryService,
+                          DomainEventOutboxPort outbox) {
         this.productRepository = productRepository;
         this.inventory = inventory;
         this.transactions = transactions;
         this.users = users;
         this.cache = cache;
-        this.queryService = new ProductQueryService(productRepository, cache);
+        this.queryService = queryService;
+        this.outbox = outbox;
     }
 
     public List<Product> getAllActive() {
@@ -61,6 +79,7 @@ public class ProductService {
             Product saved = productRepository.save(product);
             if (stockQuantity > 0) inventory.record(saved.id(), null, "OPENING_BALANCE", stockQuantity,
                     0, stockQuantity, newReference("OPEN"), "Tồn kho ban đầu", actorId);
+            emitProductEvent("ProductCreated", "product.created", saved, null);
             if (cache != null) {
                 cache.evict(saved.id());
             }
@@ -75,6 +94,7 @@ public class ProductService {
             Product saved = productRepository.save(new Product(existing.id(), existing.sku(), name.trim(),
                     normalizeDescription(description), price, stockQuantity, existing.status(), existing.version()));
             recordAdjustment(existing, stockQuantity, actorId);
+            emitProductEvent("ProductUpdated", "product.updated", saved, existing);
             if (cache != null) {
                 cache.evict(id);
             }
@@ -88,6 +108,7 @@ public class ProductService {
             Product existing = locked(id);
             Product saved = productRepository.save(existing.withStock(stockQuantity));
             recordAdjustment(existing, stockQuantity, actorId);
+            emitProductEvent("ProductUpdated", "product.updated", saved, existing);
             if (cache != null) {
                 cache.evict(id);
             }
@@ -98,12 +119,55 @@ public class ProductService {
     public void delete(Long id) {
         transactions.execute(() -> {
             Product existing = locked(id);
-            productRepository.save(existing.inactive());
+            Product saved = productRepository.save(existing.inactive());
+            emitProductEvent("ProductUpdated", "product.updated", saved, existing);
             if (cache != null) {
                 cache.evict(id);
             }
             return null;
         });
+    }
+
+    private void emitProductEvent(String eventType, String routingKey, Product saved, Product previous) {
+        if (outbox == null || saved == null || saved.id() == null) {
+            return;
+        }
+        long ver = saved.version() == null ? 1L : saved.version() + 1L;
+        outbox.enqueue(
+                eventType,
+                routingKey,
+                "PRODUCT",
+                String.valueOf(saved.id()),
+                ver,
+                Map.of(
+                        "productId", saved.id(),
+                        "sku", saved.sku(),
+                        "name", saved.name(),
+                        "price", saved.price(),
+                        "stockQuantity", saved.stockQuantity(),
+                        "status", saved.status().name()
+                )
+        );
+        boolean crossedIntoLowStock = saved.status() == ProductStatus.ACTIVE
+                && saved.stockQuantity() <= LOW_STOCK_THRESHOLD
+                && (previous == null || saved.stockQuantity() < previous.stockQuantity());
+        if (crossedIntoLowStock) {
+            outbox.enqueue(
+                    "StockBelowThreshold",
+                    "inventory.low-stock",
+                    "PRODUCT",
+                    String.valueOf(saved.id()),
+                    ver,
+                    Map.of(
+                            "productId", saved.id(),
+                            "sku", saved.sku(),
+                            "name", saved.name(),
+                            "stockBefore", previous == null ? 0 : previous.stockQuantity(),
+                            "stockAfter", saved.stockQuantity(),
+                            "threshold", LOW_STOCK_THRESHOLD
+                    )
+            );
+        }
     }
 
     private String normalizeDescription(String description) {

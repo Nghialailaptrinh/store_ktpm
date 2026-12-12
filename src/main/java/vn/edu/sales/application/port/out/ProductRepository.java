@@ -12,6 +12,10 @@ public interface ProductRepository {
 
     ProductPage searchActive(String query, int page, int size);
 
+    default ProductPage searchActiveStrong(String query, int page, int size) {
+        return searchActive(query, page, size);
+    }
+
     Optional<Product> findById(Long id);
 
     List<Product> findAllByIdsForUpdate(List<Long> ids);
@@ -19,4 +23,12 @@ public interface ProductRepository {
     List<Product> saveAll(List<Product> products);
 
     boolean existsBySku(String sku);
+
+    default List<Product> findLowStockActive(int threshold, int limit) {
+        return findAllActive().stream()
+                .filter(p -> p.stockQuantity() <= threshold)
+                .sorted(java.util.Comparator.comparingInt(Product::stockQuantity).thenComparing(Product::id))
+                .limit(limit)
+                .toList();
+    }
 }

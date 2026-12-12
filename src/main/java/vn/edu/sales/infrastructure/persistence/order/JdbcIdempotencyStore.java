@@ -36,8 +36,11 @@ public class JdbcIdempotencyStore implements IdempotencyStore {
 
     @Override
     public Optional<IdempotencyRecord> findCompleted(Long userId, IdempotencyOperation operation, String key) {
+        // OrderCommandService.executeOnce() always locks the users(id) row FOR UPDATE as the
+        // first statement of the transaction, serializing same-user commands without acquiring
+        // InnoDB REPEATABLE READ supremum gap locks across distinct users on non-existent keys.
         String sql = "SELECT user_id, operation, request_key, request_hash, order_id, created_at " +
-                "FROM order_idempotency WHERE user_id = ? AND operation = ? AND request_key = ? FOR UPDATE";
+                "FROM order_idempotency WHERE user_id = ? AND operation = ? AND request_key = ?";
         List<IdempotencyRecord> results = jdbc.query(sql, MAPPER, userId, operation.name(), key);
         return results.isEmpty() ? Optional.empty() : Optional.of(results.get(0));
     }

@@ -45,3 +45,9 @@ spring:
 app:
   seed:
     enabled: false
+  datasource:
+    replica:
+      url: ${REPLICA_DB_URL:}
+      username: ${REPLICA_DB_USERNAME:}
+      password: ${REPLICA_DB_PASSWORD:}
+      max-lag-seconds: ${REPLICA_MAX_LAG_SECONDS:10}

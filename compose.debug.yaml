@@ -1,0 +1,23 @@
+# Optional local development / CI single-DB debug port bindings:
+# Usage: docker compose -f compose.yaml -f compose.debug.yaml up -d --wait
+# Attaches mysql to an isolated non-internal `debug_net` so Docker can bind loopback 127.0.0.1:MYSQL_HOST_PORT,
+# while production `compose.yaml` keeps mysql strictly on `internal: true` `db_net`.
+services:
+  mysql:
+    networks:
+      - db_net
+      - debug_net
+    ports:
+      - "127.0.0.1:${MYSQL_HOST_PORT:-3309}:3306"
+
+  api:
+    ports:
+      - "127.0.0.1:${API_HOST_PORT:-18081}:8080"
+
+  frontend:
+    ports:
+      - "127.0.0.1:${FRONTEND_HOST_PORT:-3000}:3000"
+
+networks:
+  debug_net:
+    driver: bridge

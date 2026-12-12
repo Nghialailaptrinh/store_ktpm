@@ -68,7 +68,91 @@ app:
       max-pages: ${PRODUCT_CACHE_MAX_PAGES:500}
       page-ttl-seconds: ${PRODUCT_CACHE_PAGE_TTL_SECONDS:30}
   security:
-    auth-rate-limit-per-minute: ${AUTH_RATE_LIMIT_PER_MINUTE:300}
+    rate-limit:
+      max-requests-per-minute: ${AUTH_RATE_LIMIT_PER_MINUTE:300}
+      trusted-proxies: ${TRUSTED_PROXY_CIDRS:}
+    throttling:
+      enabled: ${APP_THROTTLING_ENABLED:true}
+      high-active-requests: ${APP_THROTTLING_HIGH_ACTIVE:60}
+      low-active-requests: ${APP_THROTTLING_LOW_ACTIVE:25}
+      high-db-waiting: ${APP_THROTTLING_HIGH_DB_WAIT:4}
+      low-db-waiting: ${APP_THROTTLING_LOW_DB_WAIT:0}
+      high-job-backlog: ${APP_THROTTLING_HIGH_JOB_BACKLOG:250}
+      low-job-backlog: ${APP_THROTTLING_LOW_JOB_BACKLOG:100}
+      hard-max-active-requests: ${APP_THROTTLING_HARD_MAX_ACTIVE:180}
+  health:
+    max-safe-outbox-backlog: ${APP_HEALTH_MAX_SAFE_OUTBOX_BACKLOG:5000}
+  storage:
+    mode: ${OBJECT_STORAGE_MODE:memory}
+    internal-endpoint: ${OBJECT_STORAGE_INTERNAL_ENDPOINT:http://127.0.0.1:19000}
+    public-endpoint: ${OBJECT_STORAGE_PUBLIC_ENDPOINT:http://127.0.0.1:19000}
+    access-key: ${OBJECT_STORAGE_ACCESS_KEY:}
+    secret-key: ${OBJECT_STORAGE_SECRET_KEY:}
+    region: ${OBJECT_STORAGE_REGION:us-east-1}
+    staging-bucket: ${OBJECT_STORAGE_STAGING_BUCKET:store-staging}
+    verified-bucket: ${OBJECT_STORAGE_VERIFIED_BUCKET:store-media}
+    upload-url-ttl-seconds: ${OBJECT_STORAGE_UPLOAD_TTL_SECONDS:300}
+    download-url-ttl-seconds: ${OBJECT_STORAGE_DOWNLOAD_TTL_SECONDS:1800}
+    max-image-bytes: ${OBJECT_STORAGE_MAX_IMAGE_BYTES:5242880}
+    benchmark-multipart-enabled: ${APP_STORAGE_BENCHMARK_MULTIPART_ENABLED:false}
+    cleanup-enabled: ${OBJECT_STORAGE_CLEANUP_ENABLED:true}
+    cleanup-interval-ms: ${OBJECT_STORAGE_CLEANUP_INTERVAL_MS:60000}
+  instance:
+    id: ${APP_INSTANCE_ID:}
+  messaging:
+    enabled: ${RABBITMQ_ENABLED:false}
+    consumers-enabled: ${RABBITMQ_CONSUMERS_ENABLED:true}
+    outbox-polling-enabled: ${RABBITMQ_OUTBOX_POLLING_ENABLED:true}
+    host: ${RABBITMQ_HOST:127.0.0.1}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USERNAME:guest}
+    password: ${RABBITMQ_PASSWORD:guest}
+    virtual-host: ${RABBITMQ_VHOST:/}
+    outbox-poll-interval-ms: ${RABBITMQ_OUTBOX_POLL_MS:750}
+    outbox-batch-size: ${RABBITMQ_OUTBOX_BATCH_SIZE:50}
+    outbox-lease-seconds: ${RABBITMQ_OUTBOX_LEASE_SECONDS:30}
+    consumer-max-attempts: ${RABBITMQ_CONSUMER_MAX_ATTEMPTS:3}
+    confirm-timeout-ms: ${RABBITMQ_CONFIRM_TIMEOUT_MS:5000}
+    benchmark-sync-enabled: ${APP_MESSAGING_BENCHMARK_SYNC_ENABLED:false}
+    benchmark-sync-dispatch-delay-ms: ${APP_MESSAGING_BENCHMARK_SYNC_DELAY_MS:25}
+  jobs:
+    worker-enabled: ${APP_JOBS_WORKER_ENABLED:true}
+    priority-isolation-enabled: ${APP_JOBS_PRIORITY_ISOLATION_ENABLED:true}
+    high-concurrency: ${APP_JOBS_HIGH_CONCURRENCY:2}
+    normal-concurrency: ${APP_JOBS_NORMAL_CONCURRENCY:2}
+    low-concurrency: ${APP_JOBS_LOW_CONCURRENCY:1}
+    fifo-concurrency: ${APP_JOBS_FIFO_CONCURRENCY:2}
+    max-attempts: ${APP_JOBS_MAX_ATTEMPTS:2}
+    simulated-work-delay-ms: ${APP_JOBS_SIMULATED_WORK_DELAY_MS:0}
+    max-csv-bytes: ${APP_JOBS_MAX_CSV_BYTES:15728640}
+    max-active-jobs: ${APP_JOBS_MAX_ACTIVE_JOBS:500}
+    import-batch-size: ${APP_JOBS_IMPORT_BATCH_SIZE:100}
+    benchmark-sync-enabled: ${APP_JOBS_BENCHMARK_SYNC_ENABLED:false}
+  integration:
+    enabled: ${APP_INTEGRATION_ENABLED:false}
+    base-url: ${APP_INTEGRATION_BASE_URL:http://127.0.0.1:18090}
+    provider-api-key: ${APP_INTEGRATION_PROVIDER_API_KEY:}
+    resilience-mode: ${APP_INTEGRATION_RESILIENCE_MODE:R3}
+    bulkhead-isolated: ${APP_INTEGRATION_BULKHEAD_ISOLATED:true}
+    outbound-email-rate-limit-enabled: ${APP_INTEGRATION_OUTBOUND_EMAIL_RATE_LIMIT_ENABLED:true}
+    connect-timeout-ms: ${APP_INTEGRATION_CONNECT_TIMEOUT_MS:500}
+    read-timeout-ms: ${APP_INTEGRATION_READ_TIMEOUT_MS:900}
+    email-rate-limit-rps: ${APP_INTEGRATION_EMAIL_RATE_LIMIT_RPS:18}
+    email-rate-limit-wait-ms: ${APP_INTEGRATION_EMAIL_RATE_LIMIT_WAIT_MS:2500}
+    retry:
+      max-attempts: ${APP_INTEGRATION_RETRY_MAX_ATTEMPTS:3}
+      initial-backoff-ms: ${APP_INTEGRATION_RETRY_BACKOFF_MS:120}
+    circuit-breaker:
+      sliding-window-size: ${APP_INTEGRATION_CB_WINDOW_SIZE:10}
+      minimum-calls: ${APP_INTEGRATION_CB_MIN_CALLS:6}
+      failure-rate-threshold: ${APP_INTEGRATION_CB_FAILURE_THRESHOLD:50.0}
+      wait-open-ms: ${APP_INTEGRATION_CB_WAIT_OPEN_MS:5000}
+      half-open-calls: ${APP_INTEGRATION_CB_HALF_OPEN_CALLS:3}
+    bulkhead:
+      shipping-max-concurrent: ${APP_INTEGRATION_SHIPPING_BULKHEAD_MAX:6}
+      payment-max-concurrent: ${APP_INTEGRATION_PAYMENT_BULKHEAD_MAX:6}
+      email-max-concurrent: ${APP_INTEGRATION_EMAIL_BULKHEAD_MAX:8}
+      max-wait-ms: ${APP_INTEGRATION_BULKHEAD_WAIT_MS:40}
 
 springdoc:
   swagger-ui:

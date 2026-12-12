@@ -4,7 +4,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import vn.edu.sales.application.port.out.ProductReadCache;
-import vn.edu.sales.infrastructure.cache.CaffeineProductCache;
+import vn.edu.sales.infrastructure.cache.InMemoryProductCache;
 
 import java.time.Duration;
 
@@ -18,7 +18,7 @@ public class CacheConfig {
             @Value("${app.cache.product.max-pages:500}") long maxPages,
             @Value("${app.cache.product.page-ttl-seconds:30}") long pageTtlSeconds
     ) {
-        return new CaffeineProductCache(
+        return new InMemoryProductCache(
                 enabled,
                 maxItems,
                 Duration.ofSeconds(itemTtlSeconds),
