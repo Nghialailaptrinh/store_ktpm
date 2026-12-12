@@ -257,6 +257,9 @@ public class OrderService {
         }
         map.put("status", order.status().name());
         map.put("totalAmount", order.totalAmount());
+        if (order.createdAt() != null) {
+            map.put("salesDate", order.createdAt().toLocalDate().toString());
+        }
         map.put("itemCount", order.items().size());
         List<Map<String, Object>> lineMaps = order.items().stream().map(it -> {
             Map<String, Object> lm = new LinkedHashMap<>();

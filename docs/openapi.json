@@ -3794,6 +3794,159 @@
           }
         ]
       }
+    },
+    "/api/admin/dashboard/projection-summary": {
+      "get": {
+        "tags": [
+          "Orders"
+        ],
+        "operationId": "getAdminDashboardProjectionSummary",
+        "summary": "Đọc thống kê Dashboard từ CQRS Read Model Projection (Eventual Consistency)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 14,
+              "minimum": 1,
+              "maximum": 90
+            }
+          },
+          {
+            "name": "topProducts",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 5,
+              "minimum": 1,
+              "maximum": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardAnalyticsView"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/admin/dashboard/analytics-live": {
+      "get": {
+        "tags": [
+          "Orders"
+        ],
+        "operationId": "getAdminDashboardLiveAnalytics",
+        "summary": "Đọc thống kê tổng hợp trực tiếp từ bảng giao dịch orders và order_items (Baseline so sánh với CQRS)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 14,
+              "minimum": 1,
+              "maximum": 90
+            }
+          },
+          {
+            "name": "topProducts",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 5,
+              "minimum": 1,
+              "maximum": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardAnalyticsView"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/admin/dashboard/projections/rebuild": {
+      "post": {
+        "tags": [
+          "Orders"
+        ],
+        "operationId": "rebuildAdminDashboardProjections",
+        "summary": "Tái lập và đối soát toàn bộ CQRS Read Model từ nguồn dữ liệu giao dịch chính thức",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Tái lập projection thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectionRebuildReport"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -5967,6 +6120,207 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/ProviderResilienceSnapshot"
             }
+          }
+        }
+      },
+      "ProjectionStatusMetric": {
+        "type": "object",
+        "required": [
+          "status",
+          "orderCount",
+          "totalAmount"
+        ],
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "orderCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalAmount": {
+            "type": "number"
+          }
+        }
+      },
+      "DailySalesMetric": {
+        "type": "object",
+        "required": [
+          "salesDate",
+          "ordersCount",
+          "completedCount",
+          "cancelledCount",
+          "grossOrderedAmount",
+          "completedRevenue"
+        ],
+        "properties": {
+          "salesDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "ordersCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "completedCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cancelledCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "grossOrderedAmount": {
+            "type": "number"
+          },
+          "completedRevenue": {
+            "type": "number"
+          }
+        }
+      },
+      "TopProductMetric": {
+        "type": "object",
+        "required": [
+          "productId",
+          "productName",
+          "unitsOrdered",
+          "unitsCompleted",
+          "unitsCancelled",
+          "completedRevenue"
+        ],
+        "properties": {
+          "productId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "productName": {
+            "type": "string"
+          },
+          "unitsOrdered": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "unitsCompleted": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "unitsCancelled": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "completedRevenue": {
+            "type": "number"
+          }
+        }
+      },
+      "DashboardAnalyticsView": {
+        "type": "object",
+        "required": [
+          "sourceModel",
+          "totalActiveProducts",
+          "totalOrders",
+          "pendingOrders",
+          "completedOrders",
+          "cancelledOrders",
+          "completedRevenue",
+          "statusBreakdown",
+          "recentDailySales",
+          "topProducts",
+          "lastUpdatedAt",
+          "eventualConsistencyNotice"
+        ],
+        "properties": {
+          "sourceModel": {
+            "type": "string"
+          },
+          "totalActiveProducts": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalOrders": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "pendingOrders": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "completedOrders": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cancelledOrders": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "completedRevenue": {
+            "type": "number"
+          },
+          "statusBreakdown": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProjectionStatusMetric"
+            }
+          },
+          "recentDailySales": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DailySalesMetric"
+            }
+          },
+          "topProducts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TopProductMetric"
+            }
+          },
+          "lastUpdatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lastRebuiltAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "eventualConsistencyNotice": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ProjectionRebuildReport": {
+        "type": "object",
+        "required": [
+          "projectedOrdersCount",
+          "projectedDaysCount",
+          "projectedProductsCount",
+          "reconciledCompletedRevenue",
+          "durationMs",
+          "rebuiltAt"
+        ],
+        "properties": {
+          "projectedOrdersCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "projectedDaysCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "projectedProductsCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "reconciledCompletedRevenue": {
+            "type": "number"
+          },
+          "durationMs": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "rebuiltAt": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       }

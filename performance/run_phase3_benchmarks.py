@@ -3675,13 +3675,467 @@ def run_bm_p3_12_horizontal_scaling(*, repetitions: int = 3, ops_per_rep: int = 
             subprocess.run([*base_cmd, "down", "--volumes", "--remove-orphans"], cwd=REPO_ROOT, check=False)
 
 
+def _mysql_exec_sql(project_name: str, root_password: str, sql: str, database: str = "single_store_team") -> str:
+    cid_proc = subprocess.run(
+        [
+            "docker", "ps",
+            "--filter", f"label=com.docker.compose.project={project_name}",
+            "--filter", "label=com.docker.compose.service=mysql",
+            "-q",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    cids = [ln.strip() for ln in cid_proc.stdout.splitlines() if ln.strip()]
+    if not cids:
+        raise RuntimeError(f"No running mysql container for {project_name}")
+    proc = subprocess.run(
+        ["docker", "exec", "-i", "-e", f"MYSQL_PWD={root_password}", cids[0], "mysql", "-N", "-B", "-uroot", database],
+        input=sql,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(f"MySQL exec failed (rc={proc.returncode}): {proc.stderr.strip()}")
+    return proc.stdout.strip()
+
+
+def _mysql_global_status_snapshot(project_name: str, root_password: str) -> dict[str, int]:
+    out = _mysql_exec_sql(
+        project_name,
+        root_password,
+        "SHOW GLOBAL STATUS WHERE Variable_name IN ('Questions', 'Com_select', 'Innodb_rows_read');",
+    )
+    snap: dict[str, int] = {}
+    for line in out.splitlines():
+        parts = line.strip().split("\t")
+        if len(parts) == 2 and parts[1].isdigit():
+            snap[parts[0]] = int(parts[1])
+    return snap
+
+
+def _views_equal_business_metrics(live_view: dict, proj_view: dict) -> bool:
+    scalar_keys = (
+        "totalActiveProducts",
+        "totalOrders",
+        "pendingOrders",
+        "completedOrders",
+        "cancelledOrders",
+    )
+    for k in scalar_keys:
+        if int(live_view.get(k, -1)) != int(proj_view.get(k, -2)):
+            return False
+    if round(float(live_view.get("completedRevenue", -1.0)), 2) != round(float(proj_view.get("completedRevenue", -2.0)), 2):
+        return False
+    if len(live_view.get("statusBreakdown", [])) != len(proj_view.get("statusBreakdown", [])):
+        return False
+    for ls, ps in zip(live_view["statusBreakdown"], proj_view["statusBreakdown"]):
+        if ls["status"] != ps["status"] or int(ls["orderCount"]) != int(ps["orderCount"]):
+            return False
+        if round(float(ls["totalAmount"]), 2) != round(float(ps["totalAmount"]), 2):
+            return False
+    if len(live_view.get("recentDailySales", [])) != len(proj_view.get("recentDailySales", [])):
+        return False
+    for ld, pd in zip(live_view["recentDailySales"], proj_view["recentDailySales"]):
+        if (
+            ld["salesDate"] != pd["salesDate"]
+            or int(ld["ordersCount"]) != int(pd["ordersCount"])
+            or int(ld["completedCount"]) != int(pd["completedCount"])
+            or int(ld["cancelledCount"]) != int(pd["cancelledCount"])
+            or round(float(ld["completedRevenue"]), 2) != round(float(pd["completedRevenue"]), 2)
+        ):
+            return False
+    if len(live_view.get("topProducts", [])) != len(proj_view.get("topProducts", [])):
+        return False
+    for lt, pt in zip(live_view["topProducts"], proj_view["topProducts"]):
+        if (
+            int(lt["productId"]) != int(pt["productId"])
+            or int(lt["unitsOrdered"]) != int(pt["unitsOrdered"])
+            or int(lt["unitsCompleted"]) != int(pt["unitsCompleted"])
+            or int(lt["unitsCancelled"]) != int(pt["unitsCancelled"])
+            or round(float(lt["completedRevenue"]), 2) != round(float(pt["completedRevenue"]), 2)
+        ):
+            return False
+    return True
+
+
+def run_bm_p3_13_cqrs_dashboard(
+    *,
+    repetitions: int = 3,
+    queries_per_rep: int = 240,
+    concurrency: int = 16,
+    seeded_orders: int = 15000,
+) -> dict:
+    """BM-P3-13 (P3-CQRS): Live Transactional SQL Aggregation vs CQRS Event-Driven Read Model Projection
+    on 15,000 orders + 45,000 order_items in MySQL 8.4 + RabbitMQ 4.0.
+    """
+    if not JAR_PATH.is_file():
+        raise RuntimeError(f"Missing Spring Boot JAR at {JAR_PATH}")
+
+    project_name = "store-bmp313-cqrs"
+    gateway_port = 18217
+    admin_email = "bench-p313@example.test"
+    admin_pw = "BenchCqrs@2026!"
+    mysql_pw = secrets.token_hex(20)
+    root_pw = secrets.token_hex(20)
+    jwt_secret = base64.b64encode(secrets.token_bytes(48)).decode("ascii")
+    rmq_pw = secrets.token_hex(16)
+
+    compose_files = [
+        str(REPO_ROOT / "compose.yaml"),
+        str(REPO_ROOT / "compose.async.yaml"),
+    ]
+
+    with tempfile.TemporaryDirectory() as tmp:
+        env_file = Path(tmp) / "bmp313.env"
+        env_lines = [
+            f"COMPOSE_PROJECT_NAME={project_name}",
+            "APP_BUILD_STAGE=prebuilt-jar",
+            "RUNTIME_BASE_IMAGE=single-store-team-api:latest",
+            "EDGE_SUBNET=172.29.248.0/28",
+            "GATEKEEPER_IPV4=172.29.248.10",
+            f"GATEWAY_HOST_PORT={gateway_port}",
+            "MYSQL_USER=bench_p313_user",
+            f"MYSQL_PASSWORD={mysql_pw}",
+            f"MYSQL_ROOT_PASSWORD={root_pw}",
+            f"JWT_SECRET={jwt_secret}",
+            f"BOOTSTRAP_ADMIN_EMAIL={admin_email}",
+            f"BOOTSTRAP_ADMIN_PASSWORD={admin_pw}",
+            "RABBITMQ_USER=store_p313_rmq",
+            f"RABBITMQ_PASSWORD={rmq_pw}",
+            "RABBITMQ_OUTBOX_POLL_MS=150",
+            "AUTH_RATE_LIMIT_PER_MINUTE=50000",
+        ]
+        env_file.write_text("\n".join(env_lines) + "\n", encoding="utf-8")
+
+        base_cmd = ["docker", "compose", "--env-file", str(env_file), "--project-name", project_name]
+        for cf in compose_files:
+            base_cmd.extend(["-f", cf])
+
+        try:
+            subprocess.run(
+                [
+                    *base_cmd, "up", "--build", "--pull", "never", "-d", "--wait", "--wait-timeout", "240",
+                    "mysql", "rabbitmq", "api", "gatekeeper",
+                ],
+                cwd=REPO_ROOT,
+                check=True,
+            )
+            gw_base = f"http://127.0.0.1:{gateway_port}"
+            _, admin_auth = http_json(
+                f"{gw_base}/api/auth/login",
+                method="POST",
+                body={"email": admin_email, "password": admin_pw},
+            )
+            admin_hdr = {"Authorization": f"Bearer {admin_auth['accessToken']}"}
+
+            _, buyer_reg = http_json(
+                f"{gw_base}/api/auth/register",
+                method="POST",
+                body={
+                    "fullName": "CQRS Benchmark Buyer",
+                    "email": "cqrs-bench-buyer@example.test",
+                    "password": "Buyer@2026Pass!",
+                },
+            )
+            buyer_hdr = {"Authorization": f"Bearer {buyer_reg['accessToken']}"}
+            _, buyer_me = http_json(f"{gw_base}/api/users/me", headers=buyer_hdr)
+            buyer_user_id = int(buyer_me["id"])
+
+            product_ids: list[int] = []
+            for p_idx in range(50):
+                _, p_created = http_json(
+                    f"{gw_base}/api/products",
+                    method="POST",
+                    headers=admin_hdr,
+                    body={
+                        "sku": f"CQRS-SKU-{p_idx:03d}",
+                        "name": f"CQRS Product {p_idx:02d}",
+                        "description": "Large dataset analytics item",
+                        "price": 100000 + (p_idx * 15000),
+                        "stockQuantity": 200000,
+                    },
+                )
+                product_ids.append(int(p_created["id"]))
+            min_pid = min(product_ids)
+
+            # Fast set-based seed of 15,000 historical orders + 45,000 order_items in MySQL 8.4
+            seed_t0 = time.perf_counter()
+            seed_sql = f"""
+SET SESSION cte_max_recursion_depth = {seeded_orders + 100};
+START TRANSACTION;
+INSERT INTO orders (
+    order_code, user_id, recipient_name, recipient_phone, shipping_address,
+    status, total_amount, created_at, updated_at
+)
+WITH RECURSIVE seq AS (
+    SELECT 1 AS n
+    UNION ALL
+    SELECT n + 1 FROM seq WHERE n < {seeded_orders}
+)
+SELECT CONCAT('ORD-CQRS-', LPAD(n, 6, '0')),
+       {buyer_user_id},
+       CONCAT('Customer #', n),
+       '0901234567',
+       'Hà Nội, Việt Nam',
+       CASE (n MOD 10)
+           WHEN 0 THEN 'CANCELLED'
+           WHEN 1 THEN 'PENDING'
+           WHEN 2 THEN 'CONFIRMED'
+           WHEN 3 THEN 'SHIPPING'
+           ELSE 'COMPLETED'
+       END,
+       0.00,
+       DATE_SUB(UTC_TIMESTAMP(6), INTERVAL (n MOD 30) DAY),
+       DATE_SUB(UTC_TIMESTAMP(6), INTERVAL (n MOD 30) DAY)
+FROM seq;
+
+INSERT INTO order_items (order_id, product_id, product_name, unit_price, quantity)
+SELECT o.id,
+       p.id,
+       p.name,
+       p.price,
+       1 + ((o.id + slots.slot) MOD 3)
+FROM orders o
+CROSS JOIN (SELECT 0 AS slot UNION ALL SELECT 1 UNION ALL SELECT 2) slots
+JOIN products p ON p.id = ({min_pid} + ((o.id * 7 + slots.slot * 13) MOD 50))
+WHERE o.order_code LIKE 'ORD-CQRS-%';
+
+UPDATE orders o
+JOIN (
+    SELECT order_id, SUM(unit_price * quantity) AS order_sum
+    FROM order_items
+    GROUP BY order_id
+) agg ON agg.order_id = o.id
+SET o.total_amount = agg.order_sum
+WHERE o.order_code LIKE 'ORD-CQRS-%';
+COMMIT;
+ANALYZE TABLE products, orders, order_items;
+"""
+            _mysql_exec_sql(project_name, root_pw, seed_sql)
+            seed_elapsed_sec = round(time.perf_counter() - seed_t0, 3)
+
+            # 1. Rebuild & Reconciliation from authoritative tables
+            reb_t0 = time.perf_counter()
+            _, rebuild_report = http_json(
+                f"{gw_base}/api/admin/dashboard/projections/rebuild",
+                method="POST",
+                headers=admin_hdr,
+                timeout=30.0,
+            )
+            rebuild_http_ms = round((time.perf_counter() - reb_t0) * 1000.0, 2)
+
+            _, live_after_rebuild = http_json(
+                f"{gw_base}/api/admin/dashboard/analytics-live?days=14&topProducts=10",
+                headers=admin_hdr,
+            )
+            _, proj_after_rebuild = http_json(
+                f"{gw_base}/api/admin/dashboard/projection-summary?days=14&topProducts=10",
+                headers=admin_hdr,
+            )
+            accuracy_after_rebuild = _views_equal_business_metrics(live_after_rebuild, proj_after_rebuild)
+            if not accuracy_after_rebuild:
+                raise RuntimeError(
+                    f"Projection mismatch after rebuild! live={live_after_rebuild} vs proj={proj_after_rebuild}"
+                )
+
+            # 2. Measure live async incremental projection lag & update overhead across Outbox -> RabbitMQ -> Consumer
+            prev_completed_orders = int(proj_after_rebuild["completedOrders"])
+            _, new_order = http_json(
+                f"{gw_base}/api/orders",
+                method="POST",
+                headers={**buyer_hdr, "Idempotency-Key": f"cqrs-live-lag-{uuid.uuid4().hex[:10]}"},
+                body={
+                    "recipientName": "Live Event Buyer",
+                    "recipientPhone": "0909888777",
+                    "shippingAddress": "Quận 1, TP.HCM",
+                    "items": [
+                        {"productId": product_ids[0], "quantity": 2},
+                        {"productId": product_ids[1], "quantity": 1},
+                    ],
+                },
+            )
+            new_oid = int(new_order["id"])
+            for next_st in ("CONFIRMED", "SHIPPING"):
+                http_json(
+                    f"{gw_base}/api/admin/orders/{new_oid}/status",
+                    method="PATCH",
+                    headers=admin_hdr,
+                    body={"status": next_st},
+                )
+
+            lag_t0 = time.perf_counter()
+            http_json(
+                f"{gw_base}/api/admin/orders/{new_oid}/status",
+                method="PATCH",
+                headers=admin_hdr,
+                body={"status": "COMPLETED"},
+            )
+            freshness_lag_ms = None
+            deadline = time.perf_counter() + 10.0
+            while time.perf_counter() < deadline:
+                _, cur_proj = http_json(
+                    f"{gw_base}/api/admin/dashboard/projection-summary?days=14&topProducts=10",
+                    headers=admin_hdr,
+                )
+                if int(cur_proj["completedOrders"]) == prev_completed_orders + 1 and int(cur_proj["totalOrders"]) == seeded_orders + 1:
+                    freshness_lag_ms = round((time.perf_counter() - lag_t0) * 1000.0, 2)
+                    break
+                time.sleep(0.015)
+
+            if freshness_lag_ms is None:
+                raise RuntimeError("Timed out waiting for RabbitMQ analytics consumer to update CQRS projection")
+
+            _, live_after_event = http_json(
+                f"{gw_base}/api/admin/dashboard/analytics-live?days=14&topProducts=10",
+                headers=admin_hdr,
+            )
+            _, proj_after_event = http_json(
+                f"{gw_base}/api/admin/dashboard/projection-summary?days=14&topProducts=10",
+                headers=admin_hdr,
+            )
+            accuracy_after_incremental_events = _views_equal_business_metrics(live_after_event, proj_after_event)
+            if not accuracy_after_incremental_events:
+                raise RuntimeError(
+                    f"Projection mismatch after incremental events! live={live_after_event} vs proj={proj_after_event}"
+                )
+
+            # 3. Sustained Concurrent Read Benchmark: Mode A (Live Transactional SQL) vs Mode B (CQRS Read Model)
+            logical_cpus = psutil.cpu_count(logical=True) or 1
+
+            def benchmark_endpoint(label: str, path: str) -> dict:
+                # Warm-up 20 requests
+                for _ in range(20):
+                    http_json(f"{gw_base}{path}", headers=admin_hdr)
+
+                reps = []
+                for rep in range(1, repetitions + 1):
+                    collector = ComposeResourceCollector(
+                        project_name=project_name,
+                        logical_cpus=logical_cpus,
+                        enabled_components={"api", "mysql_primary", "rabbitmq", "gateway"},
+                        sampling_interval_sec=0.4,
+                    )
+                    collector.start()
+                    sql_before = _mysql_global_status_snapshot(project_name, root_pw)
+
+                    lats: list[float] = []
+                    errors = 0
+                    t0_all = time.perf_counter()
+
+                    def one_read(_i: int) -> float:
+                        t0 = time.perf_counter()
+                        st, _ = http_json(f"{gw_base}{path}", headers=admin_hdr, timeout=20.0)
+                        if st != 200:
+                            raise RuntimeError(f"Expected 200 on {path}, got {st}")
+                        return (time.perf_counter() - t0) * 1000.0
+
+                    with ThreadPoolExecutor(max_workers=concurrency) as pool:
+                        futs = [pool.submit(one_read, i) for i in range(queries_per_rep)]
+                        for f in as_completed(futs):
+                            try:
+                                lats.append(f.result())
+                            except Exception:
+                                errors += 1
+
+                    elapsed = max(0.001, time.perf_counter() - t0_all)
+                    sql_after = _mysql_global_status_snapshot(project_name, root_pw)
+                    resources = collector.stop_and_summarize()
+
+                    questions_delta = max(0, sql_after.get("Questions", 0) - sql_before.get("Questions", 0))
+                    select_delta = max(0, sql_after.get("Com_select", 0) - sql_before.get("Com_select", 0))
+                    rows_read_delta = max(0, sql_after.get("Innodb_rows_read", 0) - sql_before.get("Innodb_rows_read", 0))
+
+                    reps.append({
+                        "repetition": rep,
+                        "completed_queries": len(lats),
+                        "errors": errors,
+                        "rps": round(len(lats) / elapsed, 2),
+                        "p50_ms": percentile_ms(lats, 50),
+                        "p95_ms": percentile_ms(lats, 95),
+                        "p99_ms": percentile_ms(lats, 99),
+                        "mysql_questions_delta": questions_delta,
+                        "mysql_com_select_delta": select_delta,
+                        "mysql_selects_per_request": round(select_delta / max(1, len(lats)), 2),
+                        "mysql_innodb_rows_read_delta": rows_read_delta,
+                        "mysql_innodb_rows_read_per_request": round(rows_read_delta / max(1, len(lats)), 1),
+                        "docker_resources": resources,
+                    })
+
+                return {
+                    "variant": label,
+                    "endpoint": path,
+                    "repetitions": reps,
+                    "summary": {
+                        "rps": summarize_series([r["rps"] for r in reps]),
+                        "p50_ms": summarize_series([r["p50_ms"] for r in reps]),
+                        "p95_ms": summarize_series([r["p95_ms"] for r in reps]),
+                        "p99_ms": summarize_series([r["p99_ms"] for r in reps]),
+                        "mysql_com_select_delta": summarize_series([float(r["mysql_com_select_delta"]) for r in reps]),
+                        "mysql_innodb_rows_read_delta": summarize_series([float(r["mysql_innodb_rows_read_delta"]) for r in reps]),
+                        "mysql_innodb_rows_read_per_request": summarize_series([r["mysql_innodb_rows_read_per_request"] for r in reps]),
+                        "errors": sum(r["errors"] for r in reps),
+                    },
+                }
+
+            mode_a_live_sql = benchmark_endpoint(
+                "A_LIVE_TRANSACTIONAL_SQL_AGGREGATION",
+                "/api/admin/dashboard/analytics-live?days=14&topProducts=10",
+            )
+            mode_b_cqrs_proj = benchmark_endpoint(
+                "B_CQRS_EVENT_DRIVEN_PROJECTION",
+                "/api/admin/dashboard/projection-summary?days=14&topProducts=10",
+            )
+
+            report = {
+                "benchmark_id": "BM-P3-13",
+                "namespace": "P3-CQRS",
+                "metadata": git_metadata(),
+                "dataset": {
+                    "active_products": 50,
+                    "total_orders": seeded_orders + 1,
+                    "total_order_items": seeded_orders * 3 + 2,
+                    "seed_elapsed_sec": seed_elapsed_sec,
+                },
+                "workload": {
+                    "dashboard_queries_per_repetition": queries_per_rep,
+                    "concurrency": concurrency,
+                    "window_days": 14,
+                    "top_products_limit": 10,
+                    "repetitions": repetitions,
+                },
+                "projection_lifecycle_and_accuracy": {
+                    "rebuild_server_duration_ms": rebuild_report["durationMs"],
+                    "rebuild_http_roundtrip_ms": rebuild_http_ms,
+                    "rebuilt_orders_count": rebuild_report["projectedOrdersCount"],
+                    "rebuilt_days_count": rebuild_report["projectedDaysCount"],
+                    "rebuilt_products_count": rebuild_report["projectedProductsCount"],
+                    "reconciled_completed_revenue_vnd": rebuild_report["reconciledCompletedRevenue"],
+                    "live_vs_projection_100pct_equal_after_rebuild": accuracy_after_rebuild,
+                    "incremental_event_freshness_lag_ms": freshness_lag_ms,
+                    "live_vs_projection_100pct_equal_after_incremental_events": accuracy_after_incremental_events,
+                },
+                "mode_a_live_transactional_sql": mode_a_live_sql,
+                "mode_b_cqrs_projection": mode_b_cqrs_proj,
+            }
+            RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+            out_json = RESULTS_DIR / "bm_p3_13_cqrs_dashboard.json"
+            out_json.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+            print(f"Saved BM-P3-13 raw results to {out_json}")
+            return report
+        finally:
+            subprocess.run([*base_cmd, "down", "--volumes", "--remove-orphans"], cwd=REPO_ROOT, check=False)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run Phase 3 architecture A/B benchmarks")
     parser.add_argument(
         "--benchmark",
         choices=(
             "BM-P3-01", "BM-P3-02", "BM-P3-03", "BM-P3-04", "BM-P3-05", "BM-P3-06",
-            "BM-P3-07", "BM-P3-08", "BM-P3-09", "BM-P3-10", "BM-P3-11", "BM-P3-12", "BM-P3-14",
+            "BM-P3-07", "BM-P3-08", "BM-P3-09", "BM-P3-10", "BM-P3-11", "BM-P3-12", "BM-P3-13", "BM-P3-14",
         ),
         required=True,
     )
@@ -3771,6 +4225,14 @@ def main() -> None:
             "correctness_and_failover": res["multi_instance_correctness_and_failover"],
             "group_a_fixed_budget": {k: v["summary"] for k, v in res["group_a_fixed_total_budget_3cpu_20conns"].items()},
             "group_b_scaled": {k: v["summary"] for k, v in res["group_b_scaled_resources_1_5cpu_10conns_per_instance"].items()},
+        }, indent=2))
+    elif args.benchmark == "BM-P3-13":
+        res = run_bm_p3_13_cqrs_dashboard(repetitions=args.repetitions)
+        print(json.dumps({
+            "dataset": res["dataset"],
+            "lifecycle_and_accuracy": res["projection_lifecycle_and_accuracy"],
+            "mode_a_live_sql": res["mode_a_live_transactional_sql"]["summary"],
+            "mode_b_cqrs_projection": res["mode_b_cqrs_projection"]["summary"],
         }, indent=2))
     elif args.benchmark == "BM-P3-14":
         res = run_bm_p3_14_waf_overhead(repetitions=args.repetitions)

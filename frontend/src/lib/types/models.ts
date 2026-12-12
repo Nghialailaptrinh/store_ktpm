@@ -336,3 +336,53 @@ export interface ResilienceOverview {
   providers: Record<string, ProviderResilienceSnapshot>;
 }
 
+export interface ProjectionStatusMetric {
+  status: string;
+  orderCount: number;
+  totalAmount: number;
+}
+
+export interface DailySalesMetric {
+  salesDate: string;
+  ordersCount: number;
+  completedCount: number;
+  cancelledCount: number;
+  grossOrderedAmount: number;
+  completedRevenue: number;
+}
+
+export interface TopProductMetric {
+  productId: number;
+  productName: string;
+  unitsOrdered: number;
+  unitsCompleted: number;
+  unitsCancelled: number;
+  completedRevenue: number;
+}
+
+export interface DashboardAnalyticsView {
+  sourceModel: string;
+  totalActiveProducts: number;
+  totalOrders: number;
+  pendingOrders: number;
+  completedOrders: number;
+  cancelledOrders: number;
+  completedRevenue: number;
+  statusBreakdown: ProjectionStatusMetric[];
+  recentDailySales: DailySalesMetric[];
+  topProducts: TopProductMetric[];
+  lastUpdatedAt: string;
+  lastRebuiltAt: string | null;
+  eventualConsistencyNotice: boolean;
+}
+
+export interface ProjectionRebuildReport {
+  projectedOrdersCount: number;
+  projectedDaysCount: number;
+  projectedProductsCount: number;
+  reconciledCompletedRevenue: number;
+  durationMs: number;
+  rebuiltAt: string;
+}
+
+

@@ -47,8 +47,11 @@ public class ApplicationBeanConfig {
     }
 
     @Bean
-    AdminDashboardQueryService adminDashboardQueryService(AdminDashboardReadStore readStore) {
-        return new AdminDashboardQueryService(readStore);
+    AdminDashboardQueryService adminDashboardQueryService(
+            AdminDashboardReadStore readStore,
+            SalesProjectionPort salesProjectionPort
+    ) {
+        return new AdminDashboardQueryService(readStore, salesProjectionPort);
     }
 
     @Bean

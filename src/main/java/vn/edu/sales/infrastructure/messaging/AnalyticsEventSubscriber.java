@@ -46,7 +46,7 @@ public class AnalyticsEventSubscriber implements TransactionalEventSubscriber {
         }
         Map<String, Object> payload = env.payload();
         Object statusObj = payload.get("status");
-        if (statusObj != null) {
+        if ("ORDER".equalsIgnoreCase(env.aggregateType()) && statusObj != null) {
             latestOrderStatusByAggregate.put(env.aggregateId(), String.valueOf(statusObj));
         }
         TransactionalEventSubscriber delegate = this.projectionDelegate;

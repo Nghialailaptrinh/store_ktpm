@@ -261,3 +261,54 @@ CREATE TABLE IF NOT EXISTS legacy_order_imports (
 
 CREATE INDEX IF NOT EXISTS idx_h2_payments_order ON payments (order_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_h2_shipments_status ON shipments (status, updated_at);
+
+CREATE TABLE IF NOT EXISTS daily_sales_summary (
+    sales_date DATE NOT NULL PRIMARY KEY,
+    orders_count BIGINT NOT NULL DEFAULT 0,
+    cancelled_count BIGINT NOT NULL DEFAULT 0,
+    completed_count BIGINT NOT NULL DEFAULT 0,
+    gross_ordered_amount DECIMAL(17,2) NOT NULL DEFAULT 0.00,
+    completed_revenue DECIMAL(17,2) NOT NULL DEFAULT 0.00,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS product_sales_summary (
+    product_id BIGINT NOT NULL PRIMARY KEY,
+    product_name VARCHAR(160) NOT NULL,
+    units_ordered BIGINT NOT NULL DEFAULT 0,
+    units_cancelled BIGINT NOT NULL DEFAULT 0,
+    units_completed BIGINT NOT NULL DEFAULT 0,
+    completed_revenue DECIMAL(17,2) NOT NULL DEFAULT 0.00,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS order_status_summary (
+    status VARCHAR(24) NOT NULL PRIMARY KEY,
+    order_count BIGINT NOT NULL DEFAULT 0,
+    total_amount DECIMAL(17,2) NOT NULL DEFAULT 0.00,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS projected_order_states (
+    order_id BIGINT NOT NULL PRIMARY KEY,
+    sales_date DATE NOT NULL,
+    applied_status VARCHAR(24) NOT NULL,
+    applied_version BIGINT NOT NULL,
+    total_amount DECIMAL(15,2) NOT NULL,
+    items_json TEXT NOT NULL,
+    revenue_counted TINYINT NOT NULL DEFAULT 0,
+    cancelled_counted TINYINT NOT NULL DEFAULT 0,
+    items_ordered_counted TINYINT NOT NULL DEFAULT 0,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS projection_checkpoints (
+    projection_name VARCHAR(64) NOT NULL PRIMARY KEY,
+    active_products_count BIGINT NOT NULL DEFAULT 0,
+    last_event_id VARCHAR(36),
+    last_event_at TIMESTAMP,
+    last_rebuilt_at TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_h2_proj_prod_revenue ON product_sales_summary (completed_revenue DESC, units_completed DESC);

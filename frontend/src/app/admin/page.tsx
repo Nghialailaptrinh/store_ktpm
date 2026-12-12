@@ -1,12 +1,16 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { getStoredToken } from "@/lib/http/client";
+import http, { getStoredToken } from "@/lib/http/client";
 import type { OrderResponse, ProductResponse } from "@/lib/types/api";
 import type {
     AdminOperationsOverviewBffResponse,
     AdminOverviewBffResponse,
 } from "@/lib/types/bff";
+import type {
+    DashboardAnalyticsView,
+    ProjectionRebuildReport,
+} from "@/lib/types/models";
 
 interface DashboardStatistics {
     totalActiveProducts: number;
@@ -35,6 +39,9 @@ export default function AdminDashboard() {
     const [lowStockProducts, setLowStockProducts] = useState<ProductResponse[] | null>([]);
     const [warnings, setWarnings] = useState<string[]>([]);
     const [operations, setOperations] = useState<AdminOperationsOverviewBffResponse | null>(null);
+    const [projection, setProjection] = useState<DashboardAnalyticsView | null>(null);
+    const [isRebuildingProjection, setIsRebuildingProjection] = useState(false);
+    const [rebuildMessage, setRebuildMessage] = useState<string | null>(null);
     const [statistics, setStatistics] =
         useState<DashboardStatistics>(initialStatistics);
     const [isLoading, setIsLoading] = useState(true);
@@ -52,7 +59,7 @@ export default function AdminDashboard() {
                 const authHeaders: Record<string, string> = token
                     ? { Authorization: `Bearer ${token}` }
                     : {};
-                const [res, opsRes] = await Promise.all([
+                const [res, opsRes, projPayload] = await Promise.all([
                     fetch("/bff/admin/overview", {
                         headers: authHeaders,
                         cache: "no-store",
@@ -61,6 +68,11 @@ export default function AdminDashboard() {
                         headers: authHeaders,
                         cache: "no-store",
                     }).catch(() => null),
+                    http
+                        .get<DashboardAnalyticsView>(
+                            "/api/admin/dashboard/projection-summary?days=7&topProducts=5"
+                        )
+                        .catch(() => null),
                 ]);
                 const body = await res.json();
                 if (!res.ok) {
@@ -84,6 +96,7 @@ export default function AdminDashboard() {
                 setLowStockProducts(overview.lowStockProducts);
                 setWarnings(overview.warnings ?? []);
                 setOperations(opsPayload);
+                setProjection(projPayload);
 
                 setStatistics({
                     totalActiveProducts: overview.summary.totalActiveProducts,
@@ -328,11 +341,140 @@ export default function AdminDashboard() {
         );
     }
 
+    async function handleRebuildProjection() {
+        try {
+            setIsRebuildingProjection(true);
+            setRebuildMessage(null);
+            const report = await http.post<ProjectionRebuildReport>(
+                "/api/admin/dashboard/projections/rebuild",
+                null
+            );
+            const refreshed = await http.get<DashboardAnalyticsView>(
+                "/api/admin/dashboard/projection-summary?days=7&topProducts=5"
+            );
+            setProjection(refreshed);
+            setRebuildMessage(
+                `Đã đối soát ${report.projectedOrdersCount.toLocaleString("vi-VN")} đơn trong ${report.durationMs} ms.`
+            );
+        } catch (err) {
+            setRebuildMessage(
+                err instanceof Error
+                    ? `Không thể tái lập Read Model: ${err.message}`
+                    : "Không thể tái lập Read Model"
+            );
+        } finally {
+            setIsRebuildingProjection(false);
+        }
+    }
+
+    function renderCqrsProjectionPanel() {
+        if (isLoading || error || !projection) {
+            return null;
+        }
+        return (
+            <section className="dashboardSection" data-testid="cqrs-projection-panel">
+                <div
+                    style={{
+                        display: "flex",
+                        flexWrap: "wrap",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: "0.75rem",
+                        marginBottom: "0.75rem",
+                    }}
+                >
+                    <h2 className="sectionTitle" style={{ marginBottom: 0 }}>
+                        Phân tích doanh thu CQRS Read Model
+                    </h2>
+                    <button
+                        type="button"
+                        data-testid="rebuild-projection-btn"
+                        disabled={isRebuildingProjection}
+                        onClick={() => void handleRebuildProjection()}
+                        style={{
+                            padding: "0.4rem 0.85rem",
+                            borderRadius: "6px",
+                            border: "1px solid #cbd5e1",
+                            background: "#f8fafc",
+                            cursor: isRebuildingProjection ? "not-allowed" : "pointer",
+                            fontWeight: 600,
+                        }}
+                    >
+                        {isRebuildingProjection ? "Đang đối soát..." : "Đối soát / Tái lập Projection"}
+                    </button>
+                </div>
+
+                <p
+                    data-testid="cqrs-freshness-notice"
+                    style={{ fontSize: "0.88rem", color: "#475569", marginBottom: "0.75rem" }}
+                >
+                    Dữ liệu thống kê CQRS được cập nhật bất đồng bộ từ luồng sự kiện (Eventual Consistency, có thể trễ ngắn so với giao dịch tức thời). Cập nhật lúc:{" "}
+                    <strong>{new Date(projection.lastUpdatedAt).toLocaleString("vi-VN")}</strong>
+                    {projection.lastRebuiltAt && (
+                        <>
+                            {" · "}Đối soát gần nhất:{" "}
+                            <strong>{new Date(projection.lastRebuiltAt).toLocaleString("vi-VN")}</strong>
+                        </>
+                    )}
+                </p>
+
+                {rebuildMessage && (
+                    <p
+                        role="status"
+                        data-testid="cqrs-rebuild-status"
+                        style={{ fontSize: "0.88rem", color: "#0f766e", marginBottom: "0.75rem" }}
+                    >
+                        {rebuildMessage}
+                    </p>
+                )}
+
+                <div className="statisticsGrid" style={{ marginBottom: "1rem" }}>
+                    {projection.statusBreakdown.map((item) => (
+                        <div key={item.status} className="statisticsCard">
+                            <h3>Trạng thái {item.status}</h3>
+                            <p style={{ fontSize: "1rem" }}>
+                                {item.orderCount.toLocaleString("vi-VN")} đơn · {formatCurrency(item.totalAmount)}
+                            </p>
+                        </div>
+                    ))}
+                </div>
+
+                {projection.topProducts.length > 0 && (
+                    <div className="recentOrdersTable">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Top sản phẩm</th>
+                                    <th>SL đặt</th>
+                                    <th>SL hoàn tất</th>
+                                    <th>SL đã hủy</th>
+                                    <th>Doanh thu hoàn tất</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {projection.topProducts.map((tp) => (
+                                    <tr key={tp.productId}>
+                                        <td>{tp.productName}</td>
+                                        <td>{tp.unitsOrdered.toLocaleString("vi-VN")}</td>
+                                        <td>{tp.unitsCompleted.toLocaleString("vi-VN")}</td>
+                                        <td>{tp.unitsCancelled.toLocaleString("vi-VN")}</td>
+                                        <td>{formatCurrency(tp.completedRevenue)}</td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                )}
+            </section>
+        );
+    }
+
     return (
         <main className="adminDashboard">
             <h1 className="dashboardTitle">Admin Dashboard</h1>
 
             {renderStatistics()}
+            {renderCqrsProjectionPanel()}
             {renderOperationsOverview()}
             {renderLowStockAlerts()}
             {renderRecentOrders()}

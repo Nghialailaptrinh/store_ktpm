@@ -2,6 +2,7 @@ package vn.edu.sales.api.order;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -9,6 +10,7 @@ import vn.edu.sales.api.product.ProductController.PagedProducts;
 import vn.edu.sales.api.product.ProductController.ProductResponse;
 import vn.edu.sales.application.port.out.AdminDashboardReadStore;
 import vn.edu.sales.application.port.out.ProductPage;
+import vn.edu.sales.application.port.out.SalesProjectionPort;
 import vn.edu.sales.application.service.AdminDashboardQueryService;
 import vn.edu.sales.application.service.ProductImageService;
 import vn.edu.sales.application.service.ProductQueryService;
@@ -52,6 +54,27 @@ public class AdminDashboardController {
                 summary.pendingOrders(),
                 summary.completedRevenue()
         );
+    }
+
+    @GetMapping("/dashboard/projection-summary")
+    public SalesProjectionPort.DashboardAnalyticsView projectionSummary(
+            @RequestParam(defaultValue = "14") int days,
+            @RequestParam(defaultValue = "5") int topProducts
+    ) {
+        return dashboardService.getProjectedAnalytics(days, topProducts);
+    }
+
+    @GetMapping("/dashboard/analytics-live")
+    public SalesProjectionPort.DashboardAnalyticsView liveTransactionalAnalytics(
+            @RequestParam(defaultValue = "14") int days,
+            @RequestParam(defaultValue = "5") int topProducts
+    ) {
+        return dashboardService.getLiveTransactionalAnalytics(days, topProducts);
+    }
+
+    @PostMapping("/dashboard/projections/rebuild")
+    public SalesProjectionPort.RebuildReport rebuildProjections() {
+        return dashboardService.rebuildProjections();
     }
 
     @GetMapping("/products")

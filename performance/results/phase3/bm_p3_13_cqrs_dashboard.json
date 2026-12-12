@@ -1,0 +1,872 @@
+{
+  "benchmark_id": "BM-P3-13",
+  "namespace": "P3-CQRS",
+  "metadata": {
+    "commit_sha": "26862593757093ebb7570cddf7998e135abd2075",
+    "branch": "feature/phase3-advanced-architecture",
+    "working_tree_dirty": true,
+    "boot_jar_sha256": "13b9d5e5dbc679592d5476a05218cdc02e056d833094fd9eb053571f5901c78d",
+    "os": "Windows 11 (10.0.26300)",
+    "logical_cpus": 20,
+    "total_ram_gib": 15.71,
+    "timestamp_utc": "2026-12-12T14:29:45Z"
+  },
+  "dataset": {
+    "active_products": 50,
+    "total_orders": 15001,
+    "total_order_items": 45002,
+    "seed_elapsed_sec": 1.771
+  },
+  "workload": {
+    "dashboard_queries_per_repetition": 240,
+    "concurrency": 16,
+    "window_days": 14,
+    "top_products_limit": 10,
+    "repetitions": 3
+  },
+  "projection_lifecycle_and_accuracy": {
+    "rebuild_server_duration_ms": 545,
+    "rebuild_http_roundtrip_ms": 570.72,
+    "rebuilt_orders_count": 15000,
+    "rebuilt_days_count": 30,
+    "rebuilt_products_count": 50,
+    "reconciled_completed_revenue_vnd": 25785000000.0,
+    "live_vs_projection_100pct_equal_after_rebuild": true,
+    "incremental_event_freshness_lag_ms": 226.66,
+    "live_vs_projection_100pct_equal_after_incremental_events": true
+  },
+  "mode_a_live_transactional_sql": {
+    "variant": "A_LIVE_TRANSACTIONAL_SQL_AGGREGATION",
+    "endpoint": "/api/admin/dashboard/analytics-live?days=14&topProducts=10",
+    "repetitions": [
+      {
+        "repetition": 1,
+        "completed_queries": 240,
+        "errors": 0,
+        "rps": 48.26,
+        "p50_ms": 319.18,
+        "p95_ms": 365.58,
+        "p99_ms": 563.12,
+        "mysql_questions_delta": 1195,
+        "mysql_com_select_delta": 1032,
+        "mysql_selects_per_request": 4.3,
+        "mysql_innodb_rows_read_delta": 21613680,
+        "mysql_innodb_rows_read_per_request": 90057.0,
+        "docker_resources": {
+          "cpu_unit_convention": "cpu_*_pct follows Docker convention (100% = 1 full logical core; host has 20 logical CPUs, max=2000%). cpu_host_normalized_*_pct divides by 20 (0..100% of host capacity). total_resources.memory_peak_mib is computed from simultaneous point-in-time snapshots.",
+          "sampling_interval_sec": 0.5,
+          "collection_duration_sec": 6.21,
+          "sample_count": 3,
+          "resource_measurement_status": "MEASURED",
+          "container_resources": {
+            "api": {
+              "cpu_avg_pct": 55.87,
+              "cpu_p95_pct": 103.27,
+              "cpu_peak_pct": 103.27,
+              "cpu_host_normalized_avg_pct": 2.79,
+              "cpu_host_normalized_peak_pct": 5.16,
+              "cpu_quota_cores": null,
+              "cpuset_cpus": null,
+              "memory_avg_mib": 683.37,
+              "memory_peak_mib": 688.9,
+              "sample_count": 3,
+              "measurement_status": "MEASURED"
+            },
+            "mysql_primary": {
+              "cpu_avg_pct": 1000.86,
+              "cpu_p95_pct": 1481.93,
+              "cpu_peak_pct": 1481.93,
+              "cpu_host_normalized_avg_pct": 50.04,
+              "cpu_host_normalized_peak_pct": 74.1,
+              "cpu_quota_cores": null,
+              "cpuset_cpus": null,
+              "memory_avg_mib": 671.37,
+              "memory_peak_mib": 673.0,
+              "sample_count": 3,
+              "measurement_status": "MEASURED"
+            },
+            "mysql_replica": {
+              "cpu_avg_pct": null,
+              "cpu_p95_pct": null,
+              "cpu_peak_pct": null,
+              "cpu_host_normalized_avg_pct": null,
+              "cpu_host_normalized_peak_pct": null,
+              "cpu_quota_cores": null,
+              "cpuset_cpus": null,
+              "memory_avg_mib": null,
+              "memory_peak_mib": null,
+              "sample_count": 0,
+              "measurement_status": "NOT_ENABLED"
+            },
+            "gateway": {
+              "cpu_avg_pct": 3.64,
+              "cpu_p95_pct": 7.03,
+              "cpu_peak_pct": 7.03,
+              "cpu_host_normalized_avg_pct": 0.18,
+              "cpu_host_normalized_peak_pct": 0.35,
+              "cpu_quota_cores": null,
+              "cpuset_cpus": null,
+              "memory_avg_mib": 20.35,
+              "memory_peak_mib": 21.07,
+              "sample_count": 3,
+              "measurement_status": "MEASURED"
+            },
+            "frontend": {
+              "cpu_avg_pct": 7.66,
+              "cpu_p95_pct": 22.96,
+              "cpu_peak_pct": 22.96,
+              "cpu_host_normalized_avg_pct": 0.38,
+              "cpu_host_normalized_peak_pct": 1.15,
+              "cpu_quota_cores": null,
+              "cpuset_cpus": null,
+              "memory_avg_mib": 36.1,
+              "memory_peak_mib": 36.91,
+              "sample_count": 3,
+              "measurement_status": "MEASURED"
+            },
+            "sidecar": {
+              "cpu_avg_pct": null,
+              "cpu_p95_pct": null,
+              "cpu_peak_pct": null,
+              "cpu_host_normalized_avg_pct": null,
+              "cpu_host_normalized_peak_pct": null,
+              "cpu_quota_cores": null,
+              "cpuset_cpus": null,
+              "memory_avg_mib": null,
+              "memory_peak_mib": null,
+              "sample_count": 0,
+              "measurement_status": "NOT_ENABLED"
+            },
+            "rabbitmq": {
+              "cpu_avg_pct": 193.4,
+              "cpu_p95_pct": 578.92,
+              "cpu_peak_pct": 578.92,
+              "cpu_host_normalized_avg_pct": 9.67,
+              "cpu_host_normalized_peak_pct": 28.95,
+              "cpu_quota_cores": null,
+              "cpuset_cpus": null,
+              "memory_avg_mib": 132.0,
+              "memory_peak_mib": 132.6,
+              "sample_count": 3,
+              "measurement_status": "MEASURED"
+            }
+          },
+          "total_resources": {
+            "cpu_avg_pct": 1261.43,
+            "cpu_peak_pct": 1575.44,
+            "cpu_host_normalized_avg_pct": 63.07,
+            "cpu_host_normalized_peak_pct": 78.77,
+            "memory_avg_mib": 1543.18,
+            "memory_peak_mib": 1551.73
+          }
+        }
+      },
+      {
+        "repetition": 2,
+        "completed_queries": 240,
+        "errors": 0,
+        "rps": 46.35,
+        "p50_ms": 324.07,
+        "p95_ms": 427.5,
+        "p99_ms": 479.29,
+        "mysql_questions_delta": 1159,
+        "mysql_com_select_delta": 1010,
+        "mysql_selects_per_request": 4.21,
+        "mysql_innodb_rows_read_delta": 21613680,
+        "mysql_innodb_rows_read_per_request": 90057.0,
+        "docker_resources": {
+          "cpu_unit_convention": "cpu_*_pct follows Docker convention (100% = 1 full logical core; host has 20 logical CPUs, max=2000%). cpu_host_normalized_*_pct divides by 20 (0..100% of host capacity). total_resources.memory_peak_mib is computed from simultaneous point-in-time snapshots.",
+          "sampling_interval_sec": 0.5,
+          "collection_duration_sec": 7.83,
+          "sample_count": 4,
+          "resource_measurement_status": "MEASURED",
+          "container_resources": {
+            "api": {
+              "cpu_avg_pct": 44.87,
+              "cpu_p95_pct": 92.89,
+              "cpu_peak_pct": 92.89,
+              "cpu_host_normalized_avg_pct": 2.24,
+              "cpu_host_normalized_peak_pct": 4.64,
+              "cpu_quota_cores": null,
+              "cpuset_cpus": null,
+              "memory_avg_mib": 729.53,
+              "memory_peak_mib": 730.2,
+              "sample_count": 4,
+              "measurement_status": "MEASURED"
+            },
+            "mysql_primary": {
+              "cpu_avg_pct": 953.66,
+              "cpu_p95_pct": 1495.95,
+              "cpu_peak_pct": 1495.95,
+              "cpu_host_normalized_avg_pct": 47.68,
+              "cpu_host_normalized_peak_pct": 74.8,
+              "cpu_quota_cores": null,
+              "cpuset_cpus": null,
+              "memory_avg_mib": 674.42,
+              "memory_peak_mib": 677.2,
+              "sample_count": 4,
+              "measurement_status": "MEASURED"
+            },
+            "mysql_replica": {
+              "cpu_avg_pct": null,
+              "cpu_p95_pct": null,
+              "cpu_peak_pct": null,
+              "cpu_host_normalized_avg_pct": null,
+              "cpu_host_normalized_peak_pct": null,
+              "cpu_quota_cores": null,
+              "cpuset_cpus": null,
+              "memory_avg_mib": null,
+              "memory_peak_mib": null,
+              "sample_count": 0,
+              "measurement_status": "NOT_ENABLED"
+            },
+            "gateway": {
+              "cpu_avg_pct": 2.11,
+              "cpu_p95_pct": 3.86,
+              "cpu_peak_pct": 3.86,
+              "cpu_host_normalized_avg_pct": 0.11,
+              "cpu_host_normalized_peak_pct": 0.19,
+              "cpu_quota_cores": null,
+              "cpuset_cpus": null,
+              "memory_avg_mib": 20.89,
+              "memory_peak_mib": 21.29,
+              "sample_count": 4,
+              "measurement_status": "MEASURED"
+            },
+            "frontend": {
+              "cpu_avg_pct": 0.0,
+              "cpu_p95_pct": 0.01,
+              "cpu_peak_pct": 0.01,
+              "cpu_host_normalized_avg_pct": 0.0,
+              "cpu_host_normalized_peak_pct": 0.0,
+              "cpu_quota_cores": null,
+              "cpuset_cpus": null,
+              "memory_avg_mib": 36.77,
+              "memory_peak_mib": 36.77,
+              "sample_count": 4,
+              "measurement_status": "MEASURED"
+            },
+            "sidecar": {
+              "cpu_avg_pct": null,
+              "cpu_p95_pct": null,
+              "cpu_peak_pct": null,
+              "cpu_host_normalized_avg_pct": null,
+              "cpu_host_normalized_peak_pct": null,
+              "cpu_quota_cores": null,
+              "cpuset_cpus": null,
+              "memory_avg_mib": null,
+              "memory_peak_mib": null,
+              "sample_count": 0,
+              "measurement_status": "NOT_ENABLED"
+            },
+            "rabbitmq": {
+              "cpu_avg_pct": 79.31,
+              "cpu_p95_pct": 315.55,
+              "cpu_peak_pct": 315.55,
+              "cpu_host_normalized_avg_pct": 3.97,
+              "cpu_host_normalized_peak_pct": 15.78,
+              "cpu_quota_cores": null,
+              "cpuset_cpus": null,
+              "memory_avg_mib": 131.93,
+              "memory_peak_mib": 132.0,
+              "sample_count": 4,
+              "measurement_status": "MEASURED"
+            }
+          },
+          "total_resources": {
+            "cpu_avg_pct": 1079.96,
+            "cpu_peak_pct": 1558.17,
+            "cpu_host_normalized_avg_pct": 54.0,
+            "cpu_host_normalized_peak_pct": 77.91,
+            "memory_avg_mib": 1593.54,
+            "memory_peak_mib": 1596.99
+          }
+        }
+      },
+      {
+        "repetition": 3,
+        "completed_queries": 240,
+        "errors": 0,
+        "rps": 44.7,
+        "p50_ms": 341.51,
+        "p95_ms": 417.19,
+        "p99_ms": 435.33,
+        "mysql_questions_delta": 1163,
+        "mysql_com_select_delta": 1010,
+        "mysql_selects_per_request": 4.21,
+        "mysql_innodb_rows_read_delta": 21613680,
+        "mysql_innodb_rows_read_per_request": 90057.0,
+        "docker_resources": {
+          "cpu_unit_convention": "cpu_*_pct follows Docker convention (100% = 1 full logical core; host has 20 logical CPUs, max=2000%). cpu_host_normalized_*_pct divides by 20 (0..100% of host capacity). total_resources.memory_peak_mib is computed from simultaneous point-in-time snapshots.",
+          "sampling_interval_sec": 0.5,
+          "collection_duration_sec": 7.81,
+          "sample_count": 4,
+          "resource_measurement_status": "MEASURED",
+          "container_resources": {
+            "api": {
+              "cpu_avg_pct": 29.88,
+              "cpu_p95_pct": 40.95,
+              "cpu_peak_pct": 40.95,
+              "cpu_host_normalized_avg_pct": 1.49,
+              "cpu_host_normalized_peak_pct": 2.05,
+              "cpu_quota_cores": null,
+              "cpuset_cpus": null,
+              "memory_avg_mib": 731.5,
+              "memory_peak_mib": 731.8,
+              "sample_count": 4,
+              "measurement_status": "MEASURED"
+            },
+            "mysql_primary": {
+              "cpu_avg_pct": 1022.27,
+              "cpu_p95_pct": 1443.15,
+              "cpu_peak_pct": 1443.15,
+              "cpu_host_normalized_avg_pct": 51.11,
+              "cpu_host_normalized_peak_pct": 72.16,
+              "cpu_quota_cores": null,
+              "cpuset_cpus": null,
+              "memory_avg_mib": 673.55,
+              "memory_peak_mib": 673.6,
+              "sample_count": 4,
+              "measurement_status": "MEASURED"
+            },
+            "mysql_replica": {
+              "cpu_avg_pct": null,
+              "cpu_p95_pct": null,
+              "cpu_peak_pct": null,
+              "cpu_host_normalized_avg_pct": null,
+              "cpu_host_normalized_peak_pct": null,
+              "cpu_quota_cores": null,
+              "cpuset_cpus": null,
+              "memory_avg_mib": null,
+              "memory_peak_mib": null,
+              "sample_count": 0,
+              "measurement_status": "NOT_ENABLED"
+            },
+            "gateway": {
+              "cpu_avg_pct": 2.26,
+              "cpu_p95_pct": 3.33,
+              "cpu_peak_pct": 3.33,
+              "cpu_host_normalized_avg_pct": 0.11,
+              "cpu_host_normalized_peak_pct": 0.17,
+              "cpu_quota_cores": null,
+              "cpuset_cpus": null,
+              "memory_avg_mib": 21.0,
+              "memory_peak_mib": 21.25,
+              "sample_count": 4,
+              "measurement_status": "MEASURED"
+            },
+            "frontend": {
+              "cpu_avg_pct": 5.38,
+              "cpu_p95_pct": 21.47,
+              "cpu_peak_pct": 21.47,
+              "cpu_host_normalized_avg_pct": 0.27,
+              "cpu_host_normalized_peak_pct": 1.07,
+              "cpu_quota_cores": null,
+              "cpuset_cpus": null,
+              "memory_avg_mib": 37.12,
+              "memory_peak_mib": 37.28,
+              "sample_count": 4,
+              "measurement_status": "MEASURED"
+            },
+            "sidecar": {
+              "cpu_avg_pct": null,
+              "cpu_p95_pct": null,
+              "cpu_peak_pct": null,
+              "cpu_host_normalized_avg_pct": null,
+              "cpu_host_normalized_peak_pct": null,
+              "cpu_quota_cores": null,
+              "cpuset_cpus": null,
+              "memory_avg_mib": null,
+              "memory_peak_mib": null,
+              "sample_count": 0,
+              "measurement_status": "NOT_ENABLED"
+            },
+            "rabbitmq": {
+              "cpu_avg_pct": 89.56,
+              "cpu_p95_pct": 357.59,
+              "cpu_peak_pct": 357.59,
+              "cpu_host_normalized_avg_pct": 4.48,
+              "cpu_host_normalized_peak_pct": 17.88,
+              "cpu_quota_cores": null,
+              "cpuset_cpus": null,
+              "memory_avg_mib": 131.5,
+              "memory_peak_mib": 131.7,
+              "sample_count": 4,
+              "measurement_status": "MEASURED"
+            }
+          },
+          "total_resources": {
+            "cpu_avg_pct": 1149.35,
+            "cpu_peak_pct": 1756.57,
+            "cpu_host_normalized_avg_pct": 57.47,
+            "cpu_host_normalized_peak_pct": 87.83,
+            "memory_avg_mib": 1594.67,
+            "memory_peak_mib": 1595.01
+          }
+        }
+      }
+    ],
+    "summary": {
+      "rps": {
+        "median": 46.35,
+        "min": 44.7,
+        "max": 48.26,
+        "spread": 3.56
+      },
+      "p50_ms": {
+        "median": 324.07,
+        "min": 319.18,
+        "max": 341.51,
+        "spread": 22.33
+      },
+      "p95_ms": {
+        "median": 417.19,
+        "min": 365.58,
+        "max": 427.5,
+        "spread": 61.92
+      },
+      "p99_ms": {
+        "median": 479.29,
+        "min": 435.33,
+        "max": 563.12,
+        "spread": 127.79
+      },
+      "mysql_com_select_delta": {
+        "median": 1010.0,
+        "min": 1010.0,
+        "max": 1032.0,
+        "spread": 22.0
+      },
+      "mysql_innodb_rows_read_delta": {
+        "median": 21613680.0,
+        "min": 21613680.0,
+        "max": 21613680.0,
+        "spread": 0.0
+      },
+      "mysql_innodb_rows_read_per_request": {
+        "median": 90057.0,
+        "min": 90057.0,
+        "max": 90057.0,
+        "spread": 0.0
+      },
+      "errors": 0
+    }
+  },
+  "mode_b_cqrs_projection": {
+    "variant": "B_CQRS_EVENT_DRIVEN_PROJECTION",
+    "endpoint": "/api/admin/dashboard/projection-summary?days=14&topProducts=10",
+    "repetitions": [
+      {
+        "repetition": 1,
+        "completed_queries": 240,
+        "errors": 0,
+        "rps": 691.95,
+        "p50_ms": 20.56,
+        "p95_ms": 30.44,
+        "p99_ms": 37.48,
+        "mysql_questions_delta": 990,
+        "mysql_com_select_delta": 967,
+        "mysql_selects_per_request": 4.03,
+        "mysql_innodb_rows_read_delta": 7200,
+        "mysql_innodb_rows_read_per_request": 30.0,
+        "docker_resources": {
+          "cpu_unit_convention": "cpu_*_pct follows Docker convention (100% = 1 full logical core; host has 20 logical CPUs, max=2000%). cpu_host_normalized_*_pct divides by 20 (0..100% of host capacity). total_resources.memory_peak_mib is computed from simultaneous point-in-time snapshots.",
+          "sampling_interval_sec": 0.5,
+          "collection_duration_sec": 1.26,
+          "sample_count": 1,
+          "resource_measurement_status": "MEASURED",
+          "container_resources": {
+            "api": {
+              "cpu_avg_pct": 155.68,
+              "cpu_p95_pct": 155.68,
+              "cpu_peak_pct": 155.68,
+              "cpu_host_normalized_avg_pct": 7.78,
+              "cpu_host_normalized_peak_pct": 7.78,
+              "cpu_quota_cores": null,
+              "cpuset_cpus": null,
+              "memory_avg_mib": 732.9,
+              "memory_peak_mib": 732.9,
+              "sample_count": 1,
+              "measurement_status": "MEASURED"
+            },
+            "mysql_primary": {
+              "cpu_avg_pct": 40.77,
+              "cpu_p95_pct": 40.77,
+              "cpu_peak_pct": 40.77,
+              "cpu_host_normalized_avg_pct": 2.04,
+              "cpu_host_normalized_peak_pct": 2.04,
+              "cpu_quota_cores": null,
+              "cpuset_cpus": null,
+              "memory_avg_mib": 673.9,
+              "memory_peak_mib": 673.9,
+              "sample_count": 1,
+              "measurement_status": "MEASURED"
+            },
+            "mysql_replica": {
+              "cpu_avg_pct": null,
+              "cpu_p95_pct": null,
+              "cpu_peak_pct": null,
+              "cpu_host_normalized_avg_pct": null,
+              "cpu_host_normalized_peak_pct": null,
+              "cpu_quota_cores": null,
+              "cpuset_cpus": null,
+              "memory_avg_mib": null,
+              "memory_peak_mib": null,
+              "sample_count": 0,
+              "measurement_status": "NOT_ENABLED"
+            },
+            "gateway": {
+              "cpu_avg_pct": 14.18,
+              "cpu_p95_pct": 14.18,
+              "cpu_peak_pct": 14.18,
+              "cpu_host_normalized_avg_pct": 0.71,
+              "cpu_host_normalized_peak_pct": 0.71,
+              "cpu_quota_cores": null,
+              "cpuset_cpus": null,
+              "memory_avg_mib": 20.35,
+              "memory_peak_mib": 20.35,
+              "sample_count": 1,
+              "measurement_status": "MEASURED"
+            },
+            "frontend": {
+              "cpu_avg_pct": 0.0,
+              "cpu_p95_pct": 0.0,
+              "cpu_peak_pct": 0.0,
+              "cpu_host_normalized_avg_pct": 0.0,
+              "cpu_host_normalized_peak_pct": 0.0,
+              "cpu_quota_cores": null,
+              "cpuset_cpus": null,
+              "memory_avg_mib": 37.06,
+              "memory_peak_mib": 37.06,
+              "sample_count": 1,
+              "measurement_status": "MEASURED"
+            },
+            "sidecar": {
+              "cpu_avg_pct": null,
+              "cpu_p95_pct": null,
+              "cpu_peak_pct": null,
+              "cpu_host_normalized_avg_pct": null,
+              "cpu_host_normalized_peak_pct": null,
+              "cpu_quota_cores": null,
+              "cpuset_cpus": null,
+              "memory_avg_mib": null,
+              "memory_peak_mib": null,
+              "sample_count": 0,
+              "measurement_status": "NOT_ENABLED"
+            },
+            "rabbitmq": {
+              "cpu_avg_pct": 577.95,
+              "cpu_p95_pct": 577.95,
+              "cpu_peak_pct": 577.95,
+              "cpu_host_normalized_avg_pct": 28.9,
+              "cpu_host_normalized_peak_pct": 28.9,
+              "cpu_quota_cores": null,
+              "cpuset_cpus": null,
+              "memory_avg_mib": 132.1,
+              "memory_peak_mib": 132.1,
+              "sample_count": 1,
+              "measurement_status": "MEASURED"
+            }
+          },
+          "total_resources": {
+            "cpu_avg_pct": 788.58,
+            "cpu_peak_pct": 788.58,
+            "cpu_host_normalized_avg_pct": 39.43,
+            "cpu_host_normalized_peak_pct": 39.43,
+            "memory_avg_mib": 1596.31,
+            "memory_peak_mib": 1596.31
+          }
+        }
+      },
+      {
+        "repetition": 2,
+        "completed_queries": 240,
+        "errors": 0,
+        "rps": 738.8,
+        "p50_ms": 18.38,
+        "p95_ms": 30.2,
+        "p99_ms": 35.44,
+        "mysql_questions_delta": 985,
+        "mysql_com_select_delta": 966,
+        "mysql_selects_per_request": 4.03,
+        "mysql_innodb_rows_read_delta": 7200,
+        "mysql_innodb_rows_read_per_request": 30.0,
+        "docker_resources": {
+          "cpu_unit_convention": "cpu_*_pct follows Docker convention (100% = 1 full logical core; host has 20 logical CPUs, max=2000%). cpu_host_normalized_*_pct divides by 20 (0..100% of host capacity). total_resources.memory_peak_mib is computed from simultaneous point-in-time snapshots.",
+          "sampling_interval_sec": 0.5,
+          "collection_duration_sec": 1.69,
+          "sample_count": 1,
+          "resource_measurement_status": "MEASURED",
+          "container_resources": {
+            "api": {
+              "cpu_avg_pct": 26.33,
+              "cpu_p95_pct": 26.33,
+              "cpu_peak_pct": 26.33,
+              "cpu_host_normalized_avg_pct": 1.32,
+              "cpu_host_normalized_peak_pct": 1.32,
+              "cpu_quota_cores": null,
+              "cpuset_cpus": null,
+              "memory_avg_mib": 736.3,
+              "memory_peak_mib": 736.3,
+              "sample_count": 1,
+              "measurement_status": "MEASURED"
+            },
+            "mysql_primary": {
+              "cpu_avg_pct": 9.94,
+              "cpu_p95_pct": 9.94,
+              "cpu_peak_pct": 9.94,
+              "cpu_host_normalized_avg_pct": 0.5,
+              "cpu_host_normalized_peak_pct": 0.5,
+              "cpu_quota_cores": null,
+              "cpuset_cpus": null,
+              "memory_avg_mib": 673.7,
+              "memory_peak_mib": 673.7,
+              "sample_count": 1,
+              "measurement_status": "MEASURED"
+            },
+            "mysql_replica": {
+              "cpu_avg_pct": null,
+              "cpu_p95_pct": null,
+              "cpu_peak_pct": null,
+              "cpu_host_normalized_avg_pct": null,
+              "cpu_host_normalized_peak_pct": null,
+              "cpu_quota_cores": null,
+              "cpuset_cpus": null,
+              "memory_avg_mib": null,
+              "memory_peak_mib": null,
+              "sample_count": 0,
+              "measurement_status": "NOT_ENABLED"
+            },
+            "gateway": {
+              "cpu_avg_pct": 0.06,
+              "cpu_p95_pct": 0.06,
+              "cpu_peak_pct": 0.06,
+              "cpu_host_normalized_avg_pct": 0.0,
+              "cpu_host_normalized_peak_pct": 0.0,
+              "cpu_quota_cores": null,
+              "cpuset_cpus": null,
+              "memory_avg_mib": 20.43,
+              "memory_peak_mib": 20.43,
+              "sample_count": 1,
+              "measurement_status": "MEASURED"
+            },
+            "frontend": {
+              "cpu_avg_pct": 14.28,
+              "cpu_p95_pct": 14.28,
+              "cpu_peak_pct": 14.28,
+              "cpu_host_normalized_avg_pct": 0.71,
+              "cpu_host_normalized_peak_pct": 0.71,
+              "cpu_quota_cores": null,
+              "cpuset_cpus": null,
+              "memory_avg_mib": 37.97,
+              "memory_peak_mib": 37.97,
+              "sample_count": 1,
+              "measurement_status": "MEASURED"
+            },
+            "sidecar": {
+              "cpu_avg_pct": null,
+              "cpu_p95_pct": null,
+              "cpu_peak_pct": null,
+              "cpu_host_normalized_avg_pct": null,
+              "cpu_host_normalized_peak_pct": null,
+              "cpu_quota_cores": null,
+              "cpuset_cpus": null,
+              "memory_avg_mib": null,
+              "memory_peak_mib": null,
+              "sample_count": 0,
+              "measurement_status": "NOT_ENABLED"
+            },
+            "rabbitmq": {
+              "cpu_avg_pct": 0.25,
+              "cpu_p95_pct": 0.25,
+              "cpu_peak_pct": 0.25,
+              "cpu_host_normalized_avg_pct": 0.01,
+              "cpu_host_normalized_peak_pct": 0.01,
+              "cpu_quota_cores": null,
+              "cpuset_cpus": null,
+              "memory_avg_mib": 131.8,
+              "memory_peak_mib": 131.8,
+              "sample_count": 1,
+              "measurement_status": "MEASURED"
+            }
+          },
+          "total_resources": {
+            "cpu_avg_pct": 50.86,
+            "cpu_peak_pct": 50.86,
+            "cpu_host_normalized_avg_pct": 2.54,
+            "cpu_host_normalized_peak_pct": 2.54,
+            "memory_avg_mib": 1600.2,
+            "memory_peak_mib": 1600.2
+          }
+        }
+      },
+      {
+        "repetition": 3,
+        "completed_queries": 240,
+        "errors": 0,
+        "rps": 703.82,
+        "p50_ms": 18.33,
+        "p95_ms": 29.8,
+        "p99_ms": 35.47,
+        "mysql_questions_delta": 985,
+        "mysql_com_select_delta": 966,
+        "mysql_selects_per_request": 4.03,
+        "mysql_innodb_rows_read_delta": 7200,
+        "mysql_innodb_rows_read_per_request": 30.0,
+        "docker_resources": {
+          "cpu_unit_convention": "cpu_*_pct follows Docker convention (100% = 1 full logical core; host has 20 logical CPUs, max=2000%). cpu_host_normalized_*_pct divides by 20 (0..100% of host capacity). total_resources.memory_peak_mib is computed from simultaneous point-in-time snapshots.",
+          "sampling_interval_sec": 0.5,
+          "collection_duration_sec": 1.7,
+          "sample_count": 1,
+          "resource_measurement_status": "MEASURED",
+          "container_resources": {
+            "api": {
+              "cpu_avg_pct": 48.05,
+              "cpu_p95_pct": 48.05,
+              "cpu_peak_pct": 48.05,
+              "cpu_host_normalized_avg_pct": 2.4,
+              "cpu_host_normalized_peak_pct": 2.4,
+              "cpu_quota_cores": null,
+              "cpuset_cpus": null,
+              "memory_avg_mib": 737.5,
+              "memory_peak_mib": 737.5,
+              "sample_count": 1,
+              "measurement_status": "MEASURED"
+            },
+            "mysql_primary": {
+              "cpu_avg_pct": 8.24,
+              "cpu_p95_pct": 8.24,
+              "cpu_peak_pct": 8.24,
+              "cpu_host_normalized_avg_pct": 0.41,
+              "cpu_host_normalized_peak_pct": 0.41,
+              "cpu_quota_cores": null,
+              "cpuset_cpus": null,
+              "memory_avg_mib": 673.3,
+              "memory_peak_mib": 673.3,
+              "sample_count": 1,
+              "measurement_status": "MEASURED"
+            },
+            "mysql_replica": {
+              "cpu_avg_pct": null,
+              "cpu_p95_pct": null,
+              "cpu_peak_pct": null,
+              "cpu_host_normalized_avg_pct": null,
+              "cpu_host_normalized_peak_pct": null,
+              "cpu_quota_cores": null,
+              "cpuset_cpus": null,
+              "memory_avg_mib": null,
+              "memory_peak_mib": null,
+              "sample_count": 0,
+              "measurement_status": "NOT_ENABLED"
+            },
+            "gateway": {
+              "cpu_avg_pct": 0.22,
+              "cpu_p95_pct": 0.22,
+              "cpu_peak_pct": 0.22,
+              "cpu_host_normalized_avg_pct": 0.01,
+              "cpu_host_normalized_peak_pct": 0.01,
+              "cpu_quota_cores": null,
+              "cpuset_cpus": null,
+              "memory_avg_mib": 20.18,
+              "memory_peak_mib": 20.18,
+              "sample_count": 1,
+              "measurement_status": "MEASURED"
+            },
+            "frontend": {
+              "cpu_avg_pct": 0.0,
+              "cpu_p95_pct": 0.0,
+              "cpu_peak_pct": 0.0,
+              "cpu_host_normalized_avg_pct": 0.0,
+              "cpu_host_normalized_peak_pct": 0.0,
+              "cpu_quota_cores": null,
+              "cpuset_cpus": null,
+              "memory_avg_mib": 37.7,
+              "memory_peak_mib": 37.7,
+              "sample_count": 1,
+              "measurement_status": "MEASURED"
+            },
+            "sidecar": {
+              "cpu_avg_pct": null,
+              "cpu_p95_pct": null,
+              "cpu_peak_pct": null,
+              "cpu_host_normalized_avg_pct": null,
+              "cpu_host_normalized_peak_pct": null,
+              "cpu_quota_cores": null,
+              "cpuset_cpus": null,
+              "memory_avg_mib": null,
+              "memory_peak_mib": null,
+              "sample_count": 0,
+              "measurement_status": "NOT_ENABLED"
+            },
+            "rabbitmq": {
+              "cpu_avg_pct": 0.2,
+              "cpu_p95_pct": 0.2,
+              "cpu_peak_pct": 0.2,
+              "cpu_host_normalized_avg_pct": 0.01,
+              "cpu_host_normalized_peak_pct": 0.01,
+              "cpu_quota_cores": null,
+              "cpuset_cpus": null,
+              "memory_avg_mib": 131.8,
+              "memory_peak_mib": 131.8,
+              "sample_count": 1,
+              "measurement_status": "MEASURED"
+            }
+          },
+          "total_resources": {
+            "cpu_avg_pct": 56.71,
+            "cpu_peak_pct": 56.71,
+            "cpu_host_normalized_avg_pct": 2.84,
+            "cpu_host_normalized_peak_pct": 2.84,
+            "memory_avg_mib": 1600.48,
+            "memory_peak_mib": 1600.48
+          }
+        }
+      }
+    ],
+    "summary": {
+      "rps": {
+        "median": 703.82,
+        "min": 691.95,
+        "max": 738.8,
+        "spread": 46.85
+      },
+      "p50_ms": {
+        "median": 18.38,
+        "min": 18.33,
+        "max": 20.56,
+        "spread": 2.23
+      },
+      "p95_ms": {
+        "median": 30.2,
+        "min": 29.8,
+        "max": 30.44,
+        "spread": 0.64
+      },
+      "p99_ms": {
+        "median": 35.47,
+        "min": 35.44,
+        "max": 37.48,
+        "spread": 2.04
+      },
+      "mysql_com_select_delta": {
+        "median": 966.0,
+        "min": 966.0,
+        "max": 967.0,
+        "spread": 1.0
+      },
+      "mysql_innodb_rows_read_delta": {
+        "median": 7200.0,
+        "min": 7200.0,
+        "max": 7200.0,
+        "spread": 0.0
+      },
+      "mysql_innodb_rows_read_per_request": {
+        "median": 30.0,
+        "min": 30.0,
+        "max": 30.0,
+        "spread": 0.0
+      },
+      "errors": 0
+    }
+  }
+}

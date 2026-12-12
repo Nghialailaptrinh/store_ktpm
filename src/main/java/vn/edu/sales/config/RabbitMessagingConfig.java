@@ -9,6 +9,7 @@ import org.springframework.context.annotation.Configuration;
 import vn.edu.sales.application.port.out.EmailGatewayPort;
 import vn.edu.sales.application.port.out.ProcessedEventStore;
 import vn.edu.sales.application.port.out.ProductReadCache;
+import vn.edu.sales.application.port.out.SalesProjectionPort;
 import vn.edu.sales.application.port.out.TransactionRunner;
 import vn.edu.sales.application.port.out.UserRepository;
 import vn.edu.sales.application.service.NotificationService;
@@ -49,9 +50,14 @@ public class RabbitMessagingConfig {
     @Bean
     AnalyticsEventSubscriber analyticsEventSubscriber(
             ProcessedEventStore processedEvents,
-            AtomicLong consumerOutOfOrderSkippedCounter
+            AtomicLong consumerOutOfOrderSkippedCounter,
+            @Autowired(required = false) SalesProjectionPort salesProjectionPort
     ) {
-        return new AnalyticsEventSubscriber(processedEvents, consumerOutOfOrderSkippedCounter);
+        AnalyticsEventSubscriber sub = new AnalyticsEventSubscriber(processedEvents, consumerOutOfOrderSkippedCounter);
+        if (salesProjectionPort != null) {
+            sub.setProjectionDelegate(salesProjectionPort::applyProjectedDomainEvent);
+        }
+        return sub;
     }
 
     @Bean

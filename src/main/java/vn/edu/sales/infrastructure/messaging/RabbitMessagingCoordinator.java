@@ -213,7 +213,7 @@ public class RabbitMessagingCoordinator implements MessagingOperationsPort, Init
             declareSubscriberQueue(ch,
                     RabbitTopologyConstants.ANALYTICS_QUEUE,
                     RabbitTopologyConstants.ANALYTICS_DLQ,
-                    List.of("order.*"));
+                    List.of("order.*", "shipping.status-changed", "product.*"));
 
             declareSubscriberQueue(ch,
                     RabbitTopologyConstants.SHIPPING_QUEUE,
