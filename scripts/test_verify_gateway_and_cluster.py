@@ -94,6 +94,40 @@ class VerifyGatewayAndClusterScriptTest(unittest.TestCase):
         nested_error_pages = re.findall(r"^\s{8,}error_page\b.*$", conf, flags=re.MULTILINE)
         self.assertEqual(nested_error_pages, [], f"Child location error_page overrides server handlers: {nested_error_pages}")
 
+    def test_validate_replication_password_config_enforces_32_byte_cap_without_leaking_secret(self):
+        secret_33 = "S" * 33
+        with self.assertRaises(RuntimeError) as ctx:
+            verifier.validate_replication_password_config(
+                {"MYSQL_REPLICA_PASSWORD": secret_33, "MYSQL_PASSWORD": "P" * 48}
+            )
+        self.assertIn("32 bytes (got 33 bytes)", str(ctx.exception))
+        self.assertNotIn(secret_33, str(ctx.exception))
+
+        # 32-byte replica password + 48-byte app/root passwords must pass cleanly
+        verifier.validate_replication_password_config(
+            {
+                "MYSQL_REPLICA_PASSWORD": "R" * 32,
+                "MYSQL_PASSWORD": "P" * 48,
+                "MYSQL_ROOT_PASSWORD": "M" * 48,
+            }
+        )
+
+    def test_ci_workflow_pins_supported_ubuntu_24_04_for_playwright_and_caps_replica_password_to_32_bytes(self):
+        """Regression test for Phase 3.0.1 (ERROR 3056) and Phase 3.0.2 (Playwright ubuntu26.04-x64)."""
+        ci_text = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        self.assertNotIn("runs-on: ubuntu-latest", ci_text)
+        self.assertGreaterEqual(ci_text.count("runs-on: ubuntu-24.04"), 5)
+        self.assertIn("npx playwright install --with-deps chromium", ci_text)
+        self.assertIn("npm run test:e2e", ci_text)
+
+        match = re.search(r'"MYSQL_REPLICA_PASSWORD":\s*([^\n,]+)', ci_text)
+        self.assertIsNotNone(match, "Missing MYSQL_REPLICA_PASSWORD generator in ci.yml")
+        import secrets as py_secrets
+        generated = eval(match.group(1), {"__builtins__": {}}, {"secrets": py_secrets})  # noqa: S307
+        encoded_len = len(generated.encode("utf-8"))
+        self.assertGreaterEqual(encoded_len, 16)
+        self.assertLessEqual(encoded_len, 32)
+
 
 if __name__ == "__main__":
     unittest.main()

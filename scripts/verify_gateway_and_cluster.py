@@ -590,6 +590,35 @@ def seed_precluster_and_purge(
     print(f"PASS Phase 1 seeded {precluster_sku} on Existing Single-DB Primary and purged binary logs up to {latest_bin}.")
 
 
+MAX_MYSQL_REPLICA_PASSWORD_BYTES = 32
+
+
+def validate_replication_password_config(env: dict[str, str] | None = None) -> None:
+    """Fail fast before cluster verification if MYSQL_REPLICA_PASSWORD exceeds MySQL's 32-byte limit.
+
+    Never truncates and never logs the password value; does not restrict MYSQL_PASSWORD or MYSQL_ROOT_PASSWORD.
+    """
+    source = dict(os.environ if env is None else env)
+    env_file = source.get("COMPOSE_ENV_FILE")
+    if env_file and os.path.isfile(env_file):
+        with open(env_file, encoding="utf-8") as handle:
+            for raw_line in handle:
+                line = raw_line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, val = line.split("=", 1)
+                source.setdefault(key.strip(), val.strip().strip('"').strip("'"))
+    rep_pw = source.get("MYSQL_REPLICA_PASSWORD", "")
+    if not rep_pw:
+        return
+    byte_len = len(rep_pw.encode("utf-8"))
+    if byte_len > MAX_MYSQL_REPLICA_PASSWORD_BYTES:
+        raise RuntimeError(
+            f"MYSQL_REPLICA_PASSWORD exceeds MySQL replication maximum length of "
+            f"{MAX_MYSQL_REPLICA_PASSWORD_BYTES} bytes (got {byte_len} bytes); refusing to truncate."
+        )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--mode", choices=("gateway", "cluster", "seed-precluster-and-purge"), required=True)
@@ -615,6 +644,7 @@ def main() -> None:
         if args.project_name:
             verify_upstream_down_json(args.project_name, ["compose.yaml"], args.gateway_url)
     else:
+        validate_replication_password_config()
         files = ["compose.yaml", "compose.cluster.yaml"]
         verify_gateway_flows(args.gateway_url, args.admin_email, args.admin_password)
         verify_cluster_flows(

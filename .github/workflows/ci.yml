@@ -19,7 +19,7 @@ env:
 jobs:
   # Job 1 - Backend Quality (Maven verify, ArchUnit, OpenAPI & script contracts, builds commit-pinned Boot JAR)
   backend-quality:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 14
     steps:
       - uses: actions/checkout@v4
@@ -61,7 +61,7 @@ jobs:
 
   # Job 2 - Frontend Quality (npm ci, TypeScript including E2E, ESLint, BFF/Checkout unit tests, Next.js build)
   frontend-quality:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -90,7 +90,7 @@ jobs:
   # Job 3 - Single Database Integration (Flyway, Bootstrap Admin, Competing Checkout & MySQL Concurrency ITs)
   single-db-integration:
     needs: backend-quality
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
       COMPOSE_PROJECT_NAME: single-store-db-${{ github.run_id }}-${{ github.run_attempt }}
@@ -154,7 +154,7 @@ jobs:
   # Job 4 - Gateway / Gatekeeper / BFF / Playwright E2E Integration (No backend/DB host ports exposed)
   gateway-bff-e2e:
     needs: [backend-quality, frontend-quality]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 18
     env:
       COMPOSE_PROJECT_NAME: single-store-gw-${{ github.run_id }}-${{ github.run_attempt }}
@@ -220,7 +220,7 @@ jobs:
   # Job 5 - Primary-Replica Database Cluster & Telemetry Sidecar Integration
   db-cluster-integration:
     needs: [backend-quality, frontend-quality]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
       COMPOSE_PROJECT_NAME: single-store-cluster-${{ github.run_id }}-${{ github.run_attempt }}
@@ -245,10 +245,15 @@ jobs:
           values = {
               "MYSQL_PASSWORD": secrets.token_hex(24),
               "MYSQL_ROOT_PASSWORD": secrets.token_hex(24),
-              "MYSQL_REPLICA_PASSWORD": "Rep@9" + secrets.token_hex(20),
+              "MYSQL_REPLICA_PASSWORD": "Rep@9" + secrets.token_hex(12),
               "JWT_SECRET": base64.b64encode(secrets.token_bytes(48)).decode("ascii"),
               "BOOTSTRAP_ADMIN_PASSWORD": "Cl@9" + secrets.token_hex(20),
           }
+          rep_pw_bytes = len(values["MYSQL_REPLICA_PASSWORD"].encode("utf-8"))
+          if rep_pw_bytes < 16 or rep_pw_bytes > 32:
+              raise SystemExit(
+                  f"Invalid MYSQL_REPLICA_PASSWORD length: {rep_pw_bytes} bytes (MySQL replication limit is 32 bytes)"
+              )
           for v in values.values():
               print("::add-mask::" + v)
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as out:

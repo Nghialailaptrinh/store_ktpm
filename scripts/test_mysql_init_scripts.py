@@ -99,6 +99,9 @@ class MysqlInitScriptsTest(unittest.TestCase):
         primary_gtid: str = "11111111-1111-1111-1111-111111111111:1-9",
         replica_gtid: str = "11111111-1111-1111-1111-111111111111:1-9",
         replica_status_healthy: bool = True,
+        replica_password: str = "RepSecret!'2026",
+        root_password: str = "RootSecret!'2026",
+        app_password: str = "AppSecret!'2026",
     ) -> tuple[subprocess.CompletedProcess[str], Path, Path, Path]:
         sh_bin = find_posix_sh()
         if not sh_bin:
@@ -187,11 +190,11 @@ class MysqlInitScriptsTest(unittest.TestCase):
             "MYSQLDUMP_BIN": fake_mysqldump.as_posix(),
             "MYSQL_PRIMARY_HOST": "primary-db",
             "MYSQL_PRIMARY_PORT": "3306",
-            "MYSQL_ROOT_PASSWORD": "RootSecret!'2026",
-            "MYSQL_REPLICA_PASSWORD": "RepSecret!'2026",
+            "MYSQL_ROOT_PASSWORD": root_password,
+            "MYSQL_REPLICA_PASSWORD": replica_password,
             "MYSQL_APP_DATABASE": "single_store_team",
             "MYSQL_APP_USER": "app_user",
-            "MYSQL_APP_PASSWORD": "AppSecret!'2026",
+            "MYSQL_APP_PASSWORD": app_password,
             "BOOTSTRAP_STATE_FILE": state_file.as_posix(),
             "BOOTSTRAP_TMP_DIR": snap_dir.as_posix(),
         }
@@ -269,6 +272,57 @@ class MysqlInitScriptsTest(unittest.TestCase):
             proc2, _, _, _ = self._run_provision_with_stubs(tmp_p, local_tables_before="7", primary_tables="7")
             self.assertEqual(proc2.returncode, 0, proc2.stderr)
             self.assertIn("Verified existing replica", proc2.stderr)
+
+    def test_replica_password_exceeding_32_bytes_fails_upfront_without_logging_secret_or_touching_db(self):
+        """Regression test for Phase 3.0.1 (MySQL ERROR 3056): >32-byte replication password rejected at config validation."""
+        overlong_secret = "Rep@9" + ("a" * 40)  # 45 bytes, exact shape of former CI bug
+        with tempfile.TemporaryDirectory() as tmp:
+            proc, state_file, snap_dir, call_log = self._run_provision_with_stubs(
+                Path(tmp), replica_password=overlong_secret
+            )
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("maximum length of 32 bytes (got 45 bytes)", proc.stderr)
+            self.assertNotIn(overlong_secret, proc.stderr)
+            self.assertNotIn(overlong_secret, proc.stdout)
+            self.assertFalse(state_file.exists())
+            self.assertEqual(list(snap_dir.iterdir()), [])
+            self.assertFalse(call_log.exists(), "Must fail before invoking mysql or mysqldump")
+
+    def test_init_primary_rejects_overlong_replica_password_without_leaking_secret_or_parent_flags(self):
+        sh_bin = find_posix_sh()
+        if not sh_bin:
+            self.skipTest("POSIX sh not found on host")
+        overlong_secret = "RepPrimarySecretExceeding32Bytes_XYZ!"
+        init_primary = (MYSQL_DIR / "init-primary.sh").as_posix()
+        probe = (
+            'flags_before="$-"; '
+            f'MYSQL_REPLICA_PASSWORD="{overlong_secret}" . "{init_primary}"; '
+            'rc=$?; '
+            'flags_after="$-"; '
+            'if [ "$flags_before" != "$flags_after" ]; then exit 99; fi; '
+            'exit $rc'
+        )
+        res = subprocess.run([sh_bin, "-c", probe], capture_output=True, text=True, check=False)
+        self.assertNotEqual(res.returncode, 0)
+        self.assertNotEqual(res.returncode, 99)
+        self.assertIn("maximum length of 32 bytes", res.stderr)
+        self.assertNotIn(overlong_secret, res.stderr)
+        self.assertNotIn(overlong_secret, res.stdout)
+
+    def test_exact_32_byte_replica_password_with_48_byte_root_and_app_passwords_succeeds(self):
+        """Ensures the 32-byte MySQL replication limit is NOT mechanically imposed on root or application DB users."""
+        rep_32 = "R" * 32
+        long_root_48 = "Root@" + ("x" * 43)
+        long_app_48 = "App#@" + ("y" * 43)
+        with tempfile.TemporaryDirectory() as tmp:
+            proc, state_file, _, _ = self._run_provision_with_stubs(
+                Path(tmp),
+                replica_password=rep_32,
+                root_password=long_root_48,
+                app_password=long_app_48,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(state_file.read_text(encoding="utf-8").strip(), "COMPLETED")
 
 
 if __name__ == "__main__":

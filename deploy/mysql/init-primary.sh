@@ -7,6 +7,11 @@
   set -eu
 
   if [ -n "${MYSQL_REPLICA_PASSWORD:-}" ]; then
+    rep_pw_bytes=$(printf '%s' "$MYSQL_REPLICA_PASSWORD" | wc -c | tr -d ' \t\r\n')
+    if [ "$rep_pw_bytes" -gt 32 ]; then
+      echo "ERROR: MYSQL_REPLICA_PASSWORD exceeds MySQL CHANGE REPLICATION SOURCE maximum length of 32 bytes (got ${rep_pw_bytes} bytes); refusing to truncate." >&2
+      exit 1
+    fi
     escaped_rep_pw=$(printf '%s' "$MYSQL_REPLICA_PASSWORD" | sed "s/\\\\/\\\\\\\\/g; s/'/''/g")
     monitor_raw="${MYSQL_REPLICA_MONITOR_PASSWORD:-$MYSQL_REPLICA_PASSWORD}"
     escaped_mon_pw=$(printf '%s' "$monitor_raw" | sed "s/\\\\/\\\\\\\\/g; s/'/''/g")

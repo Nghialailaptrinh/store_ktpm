@@ -21,6 +21,12 @@
     exit 1
   fi
 
+  rep_pw_bytes=$(printf '%s' "$MYSQL_REPLICA_PASSWORD" | wc -c | tr -d ' \t\r\n')
+  if [ "$rep_pw_bytes" -gt 32 ]; then
+    echo "ERROR: MYSQL_REPLICA_PASSWORD exceeds MySQL CHANGE REPLICATION SOURCE maximum length of 32 bytes (got ${rep_pw_bytes} bytes); refusing to truncate." >&2
+    exit 1
+  fi
+
   mysql_bin="${MYSQL_BIN:-mysql}"
   mysqldump_bin="${MYSQLDUMP_BIN:-mysqldump}"
   primary_host="${MYSQL_PRIMARY_HOST:-mysql}"
