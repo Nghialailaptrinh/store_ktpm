@@ -10,6 +10,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestExecutionListeners;
 import org.springframework.test.context.support.DependencyInjectionTestExecutionListener;
 import vn.edu.sales.application.port.out.InventoryStore;
+import vn.edu.sales.application.service.InventoryService;
 import vn.edu.sales.application.port.out.ProductRepository;
 import vn.edu.sales.application.port.out.TransactionRunner;
 import vn.edu.sales.application.port.out.UserRepository;
@@ -33,6 +34,7 @@ import static org.assertj.core.api.Assertions.*;
 class InventoryPersistenceTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired InventoryStore inventory;
+    @Autowired InventoryService inventoryService;
     @Autowired TransactionRunner transactions;
     @Autowired ProductRepository products;
     @Autowired UserRepository users;
@@ -61,6 +63,26 @@ class InventoryPersistenceTest {
         }
         assertThat(transactions).isInstanceOf(SpringTransactionRunner.class);
         assertThat(inventory).isInstanceOf(vn.edu.sales.infrastructure.persistence.product.JdbcInventoryStore.class);
+    }
+
+    @Test
+    void pagesTenThousandMovementsWithTimestampTiesAndTypeFilter() {
+        jdbc.update("""
+                INSERT INTO inventory_movements(product_id,movement_type,quantity_change,stock_before,
+                        stock_after,reference_code,created_at)
+                SELECT ?, CASE WHEN MOD(x,2)=0 THEN 'SALE' ELSE 'ADJUSTMENT_OUT' END, -1, 10, 9,
+                        CONCAT('TEST-',x), TIMESTAMP '2026-01-01 00:00:00' FROM SYSTEM_RANGE(1,10000) AS generated(x)
+                """, product.id());
+        var first = inventoryService.history(product.id(), 0, 20, null);
+        assertThat(first.totalElements()).isEqualTo(10000);
+        assertThat(first.items().getFirst().referenceCode()).isEqualTo("TEST-10000");
+        var last = inventoryService.history(product.id(), 249, 20, "SALE");
+        assertThat(last.totalPages()).isEqualTo(250);
+        assertThat(last.items()).hasSize(20).allMatch(m -> m.type().equals("SALE"));
+        assertThat(last.items().getLast().referenceCode()).isEqualTo("TEST-2");
+        assertThat(inventoryService.history(product.id(), 250, 20, "SALE").items()).isEmpty();
+        assertThatThrownBy(() -> inventoryService.history(product.id(), 0, 101, null))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test

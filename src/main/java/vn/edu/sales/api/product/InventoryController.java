@@ -19,9 +19,14 @@ public class InventoryController {
     public InventoryController(InventoryService service) { this.service = service; }
 
     @GetMapping
-    public List<Movement> movements(@PathVariable Long productId) {
-        return service.byProduct(productId).stream().map(Movement::from).toList();
+    public MovementPage movements(@PathVariable Long productId, @RequestParam(defaultValue = "0") int page,
+                                  @RequestParam(defaultValue = "20") int size, @RequestParam(required = false) String type) {
+        var result = service.history(productId, page, size, type);
+        return new MovementPage(result.items().stream().map(Movement::from).toList(), page, size,
+                result.totalElements(), result.totalPages());
     }
+
+    public record MovementPage(List<Movement> items, int page, int size, long totalElements, long totalPages) {}
 
     @PostMapping("/adjustments")
     @ResponseStatus(HttpStatus.CREATED)

@@ -560,8 +560,27 @@ def verify_contention_and_db_invariants(
 
     _, _, _, hot_after = http_req(base_url, f"/api/products/{hot_product_id}")
     _, _, _, idem_after = http_req(base_url, f"/api/products/{idem_product_id}")
-    _, _, _, hot_movements = http_req(base_url, f"/api/admin/products/{hot_product_id}/inventory", headers=admin_hdr)
-    _, _, _, idem_movements = http_req(base_url, f"/api/admin/products/{idem_product_id}/inventory", headers=admin_hdr)
+    def inventory_history(product_id):
+        items = []
+        page = 0
+        while True:
+            status, _, _, data = http_req(
+                base_url, f"/api/admin/products/{product_id}/inventory?page={page}&size=100", headers=admin_hdr
+            )
+            if status != 200:
+                raise RuntimeError(f"Inventory audit failed on page {page} with HTTP {status}")
+            # Older reference commits returned the entire audit history as an array.
+            if isinstance(data, list) and page == 0:
+                return data
+            items.extend(data["items"])
+            if page + 1 >= data["totalPages"]:
+                if len(items) != data["totalElements"]:
+                    raise ValueError("Incomplete inventory audit history")
+                return items
+            page += 1
+
+    hot_movements = inventory_history(hot_product_id)
+    idem_movements = inventory_history(idem_product_id)
 
     def _mtype(entry: dict) -> str:
         return str(entry.get("type") or entry.get("movementType") or "")

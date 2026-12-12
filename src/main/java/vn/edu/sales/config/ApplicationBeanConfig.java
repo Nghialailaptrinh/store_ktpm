@@ -62,8 +62,8 @@ public class ApplicationBeanConfig {
     @Bean
     InventoryService inventoryService(InventoryStore inventory, ProductRepository products,
                                       UserRepository users, TransactionRunner transactions,
-                                      ProductReadCache productCache, DomainEventOutboxPort outbox) {
-        return new InventoryService(inventory, products, users, transactions, productCache, outbox);
+                                      ProductReadCache productCache, DomainEventOutboxPort outbox, InventoryHistory history) {
+        return new InventoryService(inventory, products, users, transactions, productCache, outbox, history);
     }
 
     @Bean
