@@ -3,10 +3,12 @@ package vn.edu.sales.config;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.amqp.rabbit.connection.CachingConnectionFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import vn.edu.sales.application.port.out.BackgroundJobStore;
+import vn.edu.sales.application.port.out.DomainEventOutboxPort;
 import vn.edu.sales.application.port.out.JobWorkQueuePort;
 import vn.edu.sales.application.port.out.ObjectStoragePort;
 import vn.edu.sales.application.port.out.ProductImportBatchPort;
@@ -89,9 +91,10 @@ public class BackgroundJobConfig {
             @Value("${app.storage.download-url-ttl-seconds:1800}") long downloadTtlSeconds,
             @Value("${app.jobs.max-csv-bytes:15728640}") long maxCsvBytes,
             @Value("${app.jobs.max-active-jobs:500}") int maxActiveJobs,
-            @Value("${app.jobs.import-batch-size:100}") int importBatchSize
+            @Value("${app.jobs.import-batch-size:100}") int importBatchSize,
+            @Autowired(required = false) DomainEventOutboxPort outbox
     ) {
-        return new BackgroundJobService(
+        BackgroundJobService svc = new BackgroundJobService(
                 jobStore,
                 workQueue,
                 storage,
@@ -109,5 +112,7 @@ public class BackgroundJobConfig {
                 maxActiveJobs,
                 importBatchSize
         );
+        svc.setOutbox(outbox);
+        return svc;
     }
 }

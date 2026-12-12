@@ -586,9 +586,17 @@ public class ProductImageService {
         List<UploadSession> expired = imageStore.findExpiredPendingSessions(now, Math.max(1, batchLimit));
         int cleaned = 0;
         for (UploadSession session : expired) {
-            safeDeleteObject(stagingBucket, session.stagingObjectKey());
-            markSessionTerminal(session.id(), UploadSessionStatus.EXPIRED, null, "Hết hạn không hoàn tất xác nhận", now);
-            cleaned++;
+            boolean claimed = Boolean.TRUE.equals(transactions.execute(() ->
+                    imageStore.tryClaimExpiredPendingSession(
+                            session.id(),
+                            "Hết hạn không hoàn tất xác nhận",
+                            now
+                    )
+            ));
+            if (claimed) {
+                safeDeleteObject(stagingBucket, session.stagingObjectKey());
+                cleaned++;
+            }
         }
         return cleaned;
     }

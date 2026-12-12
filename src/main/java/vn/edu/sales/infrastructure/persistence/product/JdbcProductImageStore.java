@@ -136,6 +136,23 @@ public class JdbcProductImageStore implements ProductImageStore {
     }
 
     @Override
+    public boolean tryClaimExpiredPendingSession(String sessionId, String failureReason, Instant now) {
+        int updated = jdbc.update("""
+                UPDATE upload_sessions
+                SET status = 'EXPIRED',
+                    failure_reason = ?,
+                    completed_at = COALESCE(?, completed_at)
+                WHERE id = ? AND status = 'PENDING' AND expires_at < ?
+                """,
+                failureReason,
+                Timestamp.from(now),
+                sessionId,
+                Timestamp.from(now)
+        );
+        return updated == 1;
+    }
+
+    @Override
     public List<UploadSession> findRecentSessionsByTarget(UploadTargetType targetType, Long targetId, int limit) {
         return ReadWriteRoutingDataSource.withStrongConsistency(() -> jdbc.query("""
                 SELECT * FROM upload_sessions

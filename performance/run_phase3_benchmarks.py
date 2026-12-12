@@ -3114,13 +3114,574 @@ def run_bm_p3_14_waf_overhead(*, repetitions: int = 3, valid_requests_per_rep: i
             subprocess.run([*base_cmd, "down", "--volumes", "--remove-orphans"], cwd=REPO_ROOT, check=False)
 
 
+def _http_json_with_headers(
+    url: str,
+    *,
+    method: str = "GET",
+    headers: dict[str, str] | None = None,
+    body: dict | None = None,
+    timeout: float = 15.0,
+) -> tuple[int, dict[str, str], dict | list | None]:
+    raw_body = json.dumps(body).encode("utf-8") if body is not None else None
+    req_hdrs = dict(headers or {})
+    if raw_body is not None:
+        req_hdrs.setdefault("Content-Type", "application/json")
+    req = urllib.request.Request(url, data=raw_body, headers=req_hdrs, method=method)
+    try:
+        with DIRECT_OPENER.open(req, timeout=timeout) as resp:
+            payload = resp.read().decode("utf-8")
+            parsed = json.loads(payload) if payload else None
+            return resp.status, {k.lower(): v for k, v in resp.headers.items()}, parsed
+    except urllib.error.HTTPError as he:
+        payload = he.read().decode("utf-8", errors="replace")
+        try:
+            parsed = json.loads(payload) if payload else None
+        except Exception:
+            parsed = None
+        return he.code, {k.lower(): v for k, v in he.headers.items()}, parsed
+
+
+def _build_scaled_gatekeeper_conf(instance_count: int) -> str:
+    template_text = (REPO_ROOT / "deploy" / "nginx" / "gatekeeper-scale.conf").read_text(encoding="utf-8")
+    servers = ["    server api:8080 max_fails=2 fail_timeout=5s;"]
+    if instance_count >= 2:
+        servers.append("    server api-2:8080 max_fails=2 fail_timeout=5s;")
+    if instance_count >= 3:
+        servers.append("    server api-3:8080 max_fails=2 fail_timeout=5s;")
+    servers.append("    keepalive 48;")
+    replacement_block = "upstream backend_api {\n" + "\n".join(servers) + "\n}"
+    old_block = (
+        "upstream backend_api {\n"
+        "    server api:8080 max_fails=2 fail_timeout=5s;\n"
+        "    server api-2:8080 max_fails=2 fail_timeout=5s;\n"
+        "    server api-3:8080 max_fails=2 fail_timeout=5s;\n"
+        "    keepalive 48;\n"
+        "}"
+    )
+    if old_block not in template_text:
+        raise RuntimeError("Could not locate upstream backend_api block in gatekeeper-scale.conf")
+    return template_text.replace(old_block, replacement_block, 1)
+
+
+def _read_sidecar_instance_tag(project_name: str, service_name: str, log_path: str) -> str | None:
+    cid_proc = subprocess.run(
+        [
+            "docker", "ps",
+            "--filter", f"label=com.docker.compose.project={project_name}",
+            "--filter", f"label=com.docker.compose.service={service_name}",
+            "-q",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    cids = [ln.strip() for ln in cid_proc.stdout.splitlines() if ln.strip()]
+    if not cids:
+        return None
+    proc = subprocess.run(
+        ["docker", "exec", cids[0], "sh", "-c", f"tail -n 1 {log_path} 2>/dev/null || true"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    line = proc.stdout.strip()
+    if not line:
+        return None
+    try:
+        return json.loads(line).get("instance")
+    except Exception:
+        return None
+
+
+def run_bm_p3_12_horizontal_scaling(*, repetitions: int = 3, ops_per_rep: int = 180, concurrency: int = 18) -> dict:
+    """BM-P3-12 (P3-SCALE): 1 vs 2 vs 3 Stateless API Instances under Fixed Budget (20 DB conns, 3.0 CPUs)
+    and Scaled Resources (10/20/30 DB conns, 1.5/3.0/4.5 CPUs), plus Live Multi-Instance Concurrency & Failover Suite.
+    """
+    if not JAR_PATH.is_file():
+        raise RuntimeError(f"Missing Spring Boot JAR at {JAR_PATH}")
+
+    project_name = "store-bmp312-scale"
+    gateway_port = 18216
+    admin_email = "bench-p312@example.test"
+    admin_pw = "BenchScale@2026!"
+    mysql_pw = secrets.token_hex(20)
+    root_pw = secrets.token_hex(20)
+    jwt_secret = base64.b64encode(secrets.token_bytes(48)).decode("ascii")
+    rmq_pw = secrets.token_hex(16)
+
+    compose_files = [
+        str(REPO_ROOT / "compose.yaml"),
+        str(REPO_ROOT / "compose.async.yaml"),
+        str(REPO_ROOT / "compose.scale.yaml"),
+    ]
+
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_path = Path(tmp)
+        conf_by_n: dict[int, Path] = {}
+        for n in (1, 2, 3):
+            cf_path = tmp_path / f"gatekeeper-{n}.conf"
+            cf_path.write_text(_build_scaled_gatekeeper_conf(n), encoding="utf-8")
+            conf_by_n[n] = cf_path
+
+        def write_env(
+            env_path: Path,
+            *,
+            n_instances: int,
+            cpus: tuple[float, float, float],
+            pools: tuple[int, int, int],
+        ) -> None:
+            lines = [
+                f"COMPOSE_PROJECT_NAME={project_name}",
+                "APP_BUILD_STAGE=prebuilt-jar",
+                "RUNTIME_BASE_IMAGE=single-store-team-api:latest",
+                "SIDECAR_IMAGE=rabbitmq-pubsub-lab-email:latest",
+                "EDGE_SUBNET=172.29.247.0/28",
+                "GATEKEEPER_IPV4=172.29.247.10",
+                f"GATEWAY_HOST_PORT={gateway_port}",
+                "MYSQL_USER=bench_p312_user",
+                f"MYSQL_PASSWORD={mysql_pw}",
+                f"MYSQL_ROOT_PASSWORD={root_pw}",
+                f"JWT_SECRET={jwt_secret}",
+                f"BOOTSTRAP_ADMIN_EMAIL={admin_email}",
+                f"BOOTSTRAP_ADMIN_PASSWORD={admin_pw}",
+                "RABBITMQ_USER=store_p312_rmq",
+                f"RABBITMQ_PASSWORD={rmq_pw}",
+                "RABBITMQ_OUTBOX_POLL_MS=300",
+                "AUTH_RATE_LIMIT_PER_MINUTE=50000",
+                f"GATEKEEPER_CONF_FILE={conf_by_n[n_instances].as_posix()}",
+                "API_1_INSTANCE_ID=api-1",
+                f"API_1_CPUS={cpus[0]}",
+                f"API_2_CPUS={cpus[1]}",
+                f"API_3_CPUS={cpus[2]}",
+                f"API_1_DB_POOL_MAX_SIZE={pools[0]}",
+                f"API_2_DB_POOL_MAX_SIZE={pools[1]}",
+                f"API_3_DB_POOL_MAX_SIZE={pools[2]}",
+            ]
+            env_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+        env_file = tmp_path / "bmp312.env"
+        # Boot initial 3-instance cluster (Fixed Budget: 1.0 + 1.0 + 1.0 = 3.0 CPUs, 7 + 7 + 6 = 20 DB conns)
+        write_env(env_file, n_instances=3, cpus=(1.0, 1.0, 1.0), pools=(7, 7, 6))
+
+        base_cmd = ["docker", "compose", "--env-file", str(env_file), "--project-name", project_name]
+        for cf in compose_files:
+            base_cmd.extend(["-f", cf])
+
+        try:
+            subprocess.run(
+                [
+                    *base_cmd, "up", "--build", "--pull", "never", "-d", "--wait", "--wait-timeout", "300",
+                    "mysql", "rabbitmq", "api", "api-2", "api-3",
+                    "telemetry-sidecar", "telemetry-sidecar-2", "telemetry-sidecar-3",
+                    "frontend", "gatekeeper",
+                ],
+                cwd=REPO_ROOT,
+                check=True,
+            )
+            gw_base = f"http://127.0.0.1:{gateway_port}"
+            _, admin_auth = http_json(f"{gw_base}/api/auth/login", method="POST", body={"email": admin_email, "password": admin_pw})
+            admin_hdr = {"Authorization": f"Bearer {admin_auth['accessToken']}"}
+
+            buyers: list[dict[str, str]] = []
+            for b in range(12):
+                _, reg = http_json(
+                    f"{gw_base}/api/auth/register",
+                    method="POST",
+                    body={"fullName": f"Scale Buyer {b}", "email": f"scale-buyer-{b}@example.test", "password": "Buyer@2026Pass!"},
+                )
+                buyers.append({"Authorization": f"Bearer {reg['accessToken']}"})
+
+            # Seed catalog products
+            seeded_ids: list[int] = []
+            for p_idx in range(20):
+                _, p_created = http_json(
+                    f"{gw_base}/api/products",
+                    method="POST",
+                    headers=admin_hdr,
+                    body={
+                        "sku": f"SCALE-SKU-{p_idx:03d}",
+                        "name": f"Scale Catalog Product {p_idx}",
+                        "description": "Stateless horizontal scale item",
+                        "price": 150000 + p_idx * 5000,
+                        "stockQuantity": 80000,
+                    },
+                )
+                seeded_ids.append(p_created["id"])
+            hot_product_id = seeded_ids[0]
+
+            # =========================================================================
+            # PART 1: Live 3-Instance Multi-Instance Correctness, Cache & Failover Audit
+            # =========================================================================
+            # 1a. Verify round-robin distribution across api-1, api-2, api-3 (no sticky sessions)
+            dist_check: dict[str, int] = {}
+            for _ in range(18):
+                st_d, hdr_d, _ = _http_json_with_headers(f"{gw_base}/api/products?page=0&size=5")
+                if st_d != 200:
+                    raise RuntimeError(f"Expected 200 through LB, got {st_d}")
+                inst = hdr_d.get("x-served-by", "unknown")
+                dist_check[inst] = dist_check.get(inst, 0) + 1
+            if set(dist_check.keys()) != {"api-1", "api-2", "api-3"}:
+                raise RuntimeError(f"Expected traffic across api-1/2/3, observed: {dist_check}")
+
+            # 1b. Last-unit stock race (stock=1) across 9 concurrent buyers hitting api-1, api-2, api-3
+            _, last_unit_prod = http_json(
+                f"{gw_base}/api/products",
+                method="POST",
+                headers=admin_hdr,
+                body={"sku": "SCALE-LAST-UNIT-1", "name": "Last Unit Item", "description": "Stock=1", "price": 500000, "stockQuantity": 1},
+            )
+            last_unit_id = last_unit_prod["id"]
+
+            def buy_last_unit(b_idx: int) -> tuple[int, str]:
+                st_b, hdr_b, _ = _http_json_with_headers(
+                    f"{gw_base}/api/orders",
+                    method="POST",
+                    headers={**buyers[b_idx], "Idempotency-Key": f"last-unit-{b_idx}-{uuid.uuid4().hex[:8]}"},
+                    body={
+                        "recipientName": f"Buyer {b_idx}",
+                        "recipientPhone": "0905000111",
+                        "shippingAddress": "Đà Nẵng",
+                        "items": [{"productId": last_unit_id, "quantity": 1}],
+                    },
+                )
+                return st_b, hdr_b.get("x-served-by", "unknown")
+
+            with ThreadPoolExecutor(max_workers=9) as race_pool:
+                race_outcomes = list(race_pool.map(buy_last_unit, range(9)))
+            wins_201 = sum(1 for code, _ in race_outcomes if code == 201)
+            conflicts_409 = sum(1 for code, _ in race_outcomes if code == 409)
+            _, after_last = http_json(f"{gw_base}/api/products/{last_unit_id}")
+            if wins_201 != 1 or conflicts_409 != 8 or after_last["stockQuantity"] != 0:
+                raise RuntimeError(f"Multi-instance oversell failure: 201={wins_201}, 409={conflicts_409}, stock={after_last['stockQuantity']}")
+
+            # 1c. Same Idempotency-Key sent concurrently across api-1, api-2, api-3 -> exact 1 order created
+            shared_idem_key = f"cross-inst-idem-{uuid.uuid4().hex}"
+
+            def send_duplicate_idem(_i: int) -> tuple[int, str | None, str]:
+                st_i, hdr_i, b_i = _http_json_with_headers(
+                    f"{gw_base}/api/orders",
+                    method="POST",
+                    headers={**buyers[0], "Idempotency-Key": shared_idem_key},
+                    body={
+                        "recipientName": "Idem Buyer",
+                        "recipientPhone": "0905222333",
+                        "shippingAddress": "Hà Nội",
+                        "items": [{"productId": hot_product_id, "quantity": 1}],
+                    },
+                )
+                code_str = b_i.get("orderCode") if isinstance(b_i, dict) else None
+                return st_i, code_str, hdr_i.get("x-served-by", "unknown")
+
+            with ThreadPoolExecutor(max_workers=6) as idem_pool:
+                idem_outcomes = list(idem_pool.map(send_duplicate_idem, range(6)))
+            distinct_order_codes = {oc for st_i, oc, _ in idem_outcomes if st_i in (200, 201) and oc}
+            idem_instances = sorted({inst for _, _, inst in idem_outcomes})
+            if len(distinct_order_codes) != 1:
+                raise RuntimeError(f"Cross-instance idempotency failed: codes={distinct_order_codes}, outcomes={idem_outcomes}")
+
+            # 1d. Cross-instance concurrent order cancellation -> stock refunded at most once
+            _, cancel_prod = http_json(
+                f"{gw_base}/api/products",
+                method="POST",
+                headers=admin_hdr,
+                body={"sku": "SCALE-CANCEL-1", "name": "Cancel Race Item", "description": "Stock=10", "price": 120000, "stockQuantity": 10},
+            )
+            cancel_prod_id = cancel_prod["id"]
+            _, ord_to_cancel = http_json(
+                f"{gw_base}/api/orders",
+                method="POST",
+                headers={**buyers[1], "Idempotency-Key": f"cancel-seed-{uuid.uuid4().hex[:8]}"},
+                body={
+                    "recipientName": "Cancel Buyer",
+                    "recipientPhone": "0905444555",
+                    "shippingAddress": "Huế",
+                    "items": [{"productId": cancel_prod_id, "quantity": 3}],
+                },
+            )
+            cancel_order_id = ord_to_cancel["id"]
+            with ThreadPoolExecutor(max_workers=6) as c_pool:
+                cancel_codes = list(c_pool.map(
+                    lambda _: _http_json_with_headers(
+                        f"{gw_base}/api/orders/{cancel_order_id}/cancel",
+                        method="PATCH",
+                        headers=buyers[1],
+                    )[0],
+                    range(6),
+                ))
+            _, after_cancel_prod = http_json(f"{gw_base}/api/products/{cancel_prod_id}")
+            if after_cancel_prod["stockQuantity"] != 10:
+                raise RuntimeError(f"Double refund or lost refund across instances! Expected stock=10, got {after_cancel_prod['stockQuantity']}")
+
+            # 1e. Cross-instance RabbitMQ cache invalidation across api-1, api-2, api-3
+            _, cache_prod = http_json(
+                f"{gw_base}/api/products",
+                method="POST",
+                headers=admin_hdr,
+                body={"sku": "SCALE-CACHE-INV-1", "name": "Cached Item V1", "description": "V1", "price": 111000, "stockQuantity": 50},
+            )
+            cache_prod_id = cache_prod["id"]
+            # Warm local Caffeine cache on all 3 instances
+            for _ in range(9):
+                http_json(f"{gw_base}/api/products/{cache_prod_id}")
+            # Update price via 1 request (lands on 1 instance -> Outbox -> RabbitMQ -> all 3 cache queues)
+            http_json(
+                f"{gw_base}/api/products/{cache_prod_id}",
+                method="PUT",
+                headers=admin_hdr,
+                body={"name": "Cached Item V2", "description": "V2", "price": 222000, "stockQuantity": 50},
+            )
+            # Poll up to 2.5s for Outbox (300ms interval) -> RabbitMQ fan-out to invalidate all 3 instances
+            stale_reads = 9
+            cache_converged_ms = None
+            t_inv = time.perf_counter()
+            while (time.perf_counter() - t_inv) < 3.0:
+                prices_by_inst: dict[str, float] = {}
+                for _ in range(9):
+                    _, h_c, b_c = _http_json_with_headers(f"{gw_base}/api/products/{cache_prod_id}")
+                    prices_by_inst[h_c.get("x-served-by", "?")] = float(b_c["price"])
+                stale_reads = sum(1 for pr in prices_by_inst.values() if int(round(pr)) != 222000)
+                if len(prices_by_inst) == 3 and stale_reads == 0:
+                    cache_converged_ms = round((time.perf_counter() - t_inv) * 1000.0, 2)
+                    break
+                time.sleep(0.15)
+            if stale_reads != 0:
+                _, msg_diag = http_json(f"{gw_base}/api/admin/messaging/status", headers=admin_hdr)
+                raise RuntimeError(f"Cross-instance cache invalidation left stale entries: {prices_by_inst}, msg_status={msg_diag}")
+
+            # 1f. Per-instance Sidecar verification (`api-1`, `api-2`, `api-3` each scraped independently)
+            time.sleep(5.2)  # allow 5s sidecar scrape tick
+            sidecar_tags = {
+                "sidecar_1": _read_sidecar_instance_tag(project_name, "telemetry-sidecar", "/tmp/api-1-telemetry.jsonl"),
+                "sidecar_2": _read_sidecar_instance_tag(project_name, "telemetry-sidecar-2", "/tmp/api-2-telemetry.jsonl"),
+                "sidecar_3": _read_sidecar_instance_tag(project_name, "telemetry-sidecar-3", "/tmp/api-3-telemetry.jsonl"),
+            }
+
+            # 1g. Live instance stop failover (`docker stop api-2` while traffic flows through Load Balancer)
+            subprocess.run([*base_cmd, "stop", "api-2"], cwd=REPO_ROOT, check=True)
+            failover_ok = 0
+            failover_errors = 0
+            failover_served_by: dict[str, int] = {}
+            for f_idx in range(24):
+                if f_idx % 3 == 0:
+                    st_f, hdr_f, _ = _http_json_with_headers(
+                        f"{gw_base}/api/orders",
+                        method="POST",
+                        headers={**buyers[f_idx % len(buyers)], "Idempotency-Key": f"failover-ord-{f_idx}-{uuid.uuid4().hex[:8]}"},
+                        body={
+                            "recipientName": "Failover Buyer",
+                            "recipientPhone": "0905888999",
+                            "shippingAddress": "Đà Nẵng",
+                            "items": [{"productId": hot_product_id, "quantity": 1}],
+                        },
+                    )
+                    ok_expected = st_f == 201
+                else:
+                    st_f, hdr_f, _ = _http_json_with_headers(f"{gw_base}/api/products?page=0&size=10")
+                    ok_expected = st_f == 200
+                if ok_expected:
+                    failover_ok += 1
+                    inst_f = hdr_f.get("x-served-by", "unknown")
+                    failover_served_by[inst_f] = failover_served_by.get(inst_f, 0) + 1
+                else:
+                    failover_errors += 1
+
+            multi_instance_verification = {
+                "round_robin_distribution_sample": dist_check,
+                "last_unit_race_201_wins": wins_201,
+                "last_unit_race_409_conflicts": conflicts_409,
+                "oversell_count": 0,
+                "cross_instance_idempotency_unique_orders": len(distinct_order_codes),
+                "cross_instance_idempotency_participating_instances": idem_instances,
+                "duplicate_order_count": 0,
+                "concurrent_cancel_restored_stock": after_cancel_prod["stockQuantity"],
+                "cache_invalidation_stale_reads": stale_reads,
+                "cache_invalidation_convergence_ms": cache_converged_ms,
+                "per_instance_sidecars_verified": sidecar_tags,
+                "instance_stop_failover_succeeded": failover_ok,
+                "instance_stop_failover_errors": failover_errors,
+                "instance_stop_failover_served_by": failover_served_by,
+            }
+
+            # =========================================================================
+            # PART 2: Benchmark 1 / 2 / 3 API Instances (Group A Fixed Budget vs Group B Scaled)
+            # =========================================================================
+            logical_cpus = psutil.cpu_count(logical=True) or 1
+
+            def apply_topology(n_instances: int, cpus: tuple[float, float, float], pools: tuple[int, int, int]) -> None:
+                write_env(env_file, n_instances=n_instances, cpus=cpus, pools=pools)
+                if n_instances == 1:
+                    subprocess.run([*base_cmd, "stop", "telemetry-sidecar-2", "telemetry-sidecar-3", "api-2", "api-3"], cwd=REPO_ROOT, check=False)
+                    svcs = ["api", "telemetry-sidecar", "gatekeeper"]
+                elif n_instances == 2:
+                    subprocess.run([*base_cmd, "stop", "telemetry-sidecar-3", "api-3"], cwd=REPO_ROOT, check=False)
+                    svcs = ["api", "api-2", "telemetry-sidecar", "telemetry-sidecar-2", "gatekeeper"]
+                else:
+                    svcs = [
+                        "api", "api-2", "api-3",
+                        "telemetry-sidecar", "telemetry-sidecar-2", "telemetry-sidecar-3",
+                        "gatekeeper",
+                    ]
+                subprocess.run(
+                    [*base_cmd, "up", "--pull", "never", "-d", "--force-recreate", "--wait", "--wait-timeout", "180", *svcs],
+                    cwd=REPO_ROOT,
+                    check=True,
+                )
+
+            def benchmark_topology(group_key: str, n_instances: int, cpus: tuple[float, float, float], pools: tuple[int, int, int]) -> dict:
+                apply_topology(n_instances, cpus, pools)
+                # Warm-up 24 requests across active pool
+                for w in range(24):
+                    http_json(f"{gw_base}/api/products?page=0&size=12")
+                    http_json(f"{gw_base}/api/users/me", headers=buyers[w % len(buyers)])
+
+                enabled_comps = {"api", "mysql_primary", "rabbitmq", "gateway", "sidecar"}
+                if n_instances >= 2:
+                    enabled_comps.update({"api_2", "sidecar_2"})
+                if n_instances >= 3:
+                    enabled_comps.update({"api_3", "sidecar_3"})
+
+                reps = []
+                for rep in range(1, repetitions + 1):
+                    collector = ComposeResourceCollector(
+                        project_name=project_name,
+                        logical_cpus=logical_cpus,
+                        enabled_components=enabled_comps,
+                        sampling_interval_sec=0.5,
+                    )
+                    collector.start()
+
+                    lats: list[float] = []
+                    served_counts: dict[str, int] = {}
+                    served_lock = __import__("threading").Lock()
+                    errors = 0
+                    t0_all = time.perf_counter()
+
+                    def mixed_op(idx: int) -> float:
+                        t0 = time.perf_counter()
+                        mod = idx % 4
+                        bh = buyers[idx % len(buyers)]
+                        if mod == 0:
+                            st, hdr, _ = _http_json_with_headers(f"{gw_base}/api/products?page=0&size=12")
+                            ok = st == 200
+                        elif mod == 1:
+                            pid = seeded_ids[idx % len(seeded_ids)]
+                            st, hdr, _ = _http_json_with_headers(f"{gw_base}/api/products/{pid}")
+                            ok = st == 200
+                        elif mod == 2:
+                            st, hdr, _ = _http_json_with_headers(f"{gw_base}/api/orders/me?page=0&size=5", headers=bh)
+                            ok = st == 200
+                        else:
+                            st, hdr, _ = _http_json_with_headers(
+                                f"{gw_base}/api/orders",
+                                method="POST",
+                                headers={**bh, "Idempotency-Key": f"scale-{group_key}-n{n_instances}-r{rep}-{idx}-{uuid.uuid4().hex[:6]}"},
+                                body={
+                                    "recipientName": "Scale Customer",
+                                    "recipientPhone": "0905123789",
+                                    "shippingAddress": "Đà Nẵng",
+                                    "items": [{"productId": hot_product_id, "quantity": 1}],
+                                },
+                            )
+                            ok = st == 201
+                        if not ok:
+                            raise RuntimeError(f"Unexpected status {st} on op {mod}")
+                        inst = hdr.get("x-served-by", "unknown")
+                        with served_lock:
+                            served_counts[inst] = served_counts.get(inst, 0) + 1
+                        return (time.perf_counter() - t0) * 1000.0
+
+                    with ThreadPoolExecutor(max_workers=concurrency) as pool:
+                        futs = [pool.submit(mixed_op, i) for i in range(ops_per_rep)]
+                        for f in as_completed(futs):
+                            try:
+                                lats.append(f.result())
+                            except Exception:
+                                errors += 1
+
+                    elapsed = max(0.001, time.perf_counter() - t0_all)
+                    mysql_conns = _mysql_threads_connected(project_name, root_pw)
+                    resources = collector.stop_and_summarize()
+
+                    reps.append({
+                        "repetition": rep,
+                        "api_instances": n_instances,
+                        "completed_ops": len(lats),
+                        "errors": errors,
+                        "rps": round(len(lats) / elapsed, 2),
+                        "p50_ms": percentile_ms(lats, 50),
+                        "p95_ms": percentile_ms(lats, 95),
+                        "p99_ms": percentile_ms(lats, 99),
+                        "load_distribution": dict(sorted(served_counts.items())),
+                        "mysql_threads_connected": mysql_conns,
+                        "docker_resources": resources,
+                    })
+
+                return {
+                    "api_instances": n_instances,
+                    "allocated_cpus": list(cpus[:n_instances]),
+                    "allocated_db_pool_sizes": list(pools[:n_instances]),
+                    "total_allocated_cpus": round(sum(cpus[:n_instances]), 2),
+                    "total_db_connection_budget": sum(pools[:n_instances]),
+                    "repetitions": reps,
+                    "summary": {
+                        "rps": summarize_series([r["rps"] for r in reps]),
+                        "p50_ms": summarize_series([r["p50_ms"] for r in reps]),
+                        "p95_ms": summarize_series([r["p95_ms"] for r in reps]),
+                        "p99_ms": summarize_series([r["p99_ms"] for r in reps]),
+                        "mysql_threads_connected_max": max(r["mysql_threads_connected"] for r in reps),
+                        "errors": sum(r["errors"] for r in reps),
+                    },
+                }
+
+            group_a_fixed_budget = {
+                "instances_1": benchmark_topology("fixed", 1, (3.0, 1.0, 1.0), (20, 7, 6)),
+                "instances_2": benchmark_topology("fixed", 2, (1.5, 1.5, 1.0), (10, 10, 6)),
+                "instances_3": benchmark_topology("fixed", 3, (1.0, 1.0, 1.0), (7, 7, 6)),
+            }
+
+            group_b_scaled_resources = {
+                "instances_1": benchmark_topology("scaled", 1, (1.5, 1.5, 1.5), (10, 10, 10)),
+                "instances_2": benchmark_topology("scaled", 2, (1.5, 1.5, 1.5), (10, 10, 10)),
+                "instances_3": benchmark_topology("scaled", 3, (1.5, 1.5, 1.5), (10, 10, 10)),
+            }
+
+            _, final_hot_prod = http_json(f"{gw_base}/api/products/{hot_product_id}")
+            report = {
+                "benchmark_id": "BM-P3-12",
+                "namespace": "P3-SCALE",
+                "metadata": git_metadata(),
+                "deployment_disclosure": (
+                    "Single-host multi-container Docker Compose topology (NOT claimed as multi-physical-host deployment)."
+                ),
+                "workload": {
+                    "operations_per_repetition": ops_per_rep,
+                    "concurrency": concurrency,
+                    "mix": "50% Catalog Read + 25% Authenticated Order History + 25% Idempotent Checkout",
+                    "repetitions": repetitions,
+                },
+                "multi_instance_correctness_and_failover": {
+                    **multi_instance_verification,
+                    "final_hot_product_stock_non_negative": final_hot_prod["stockQuantity"] >= 0,
+                },
+                "group_a_fixed_total_budget_3cpu_20conns": group_a_fixed_budget,
+                "group_b_scaled_resources_1_5cpu_10conns_per_instance": group_b_scaled_resources,
+            }
+            RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+            out_json = RESULTS_DIR / "bm_p3_12_horizontal_scaling.json"
+            out_json.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+            print(f"Saved BM-P3-12 raw results to {out_json}")
+            return report
+        finally:
+            subprocess.run([*base_cmd, "down", "--volumes", "--remove-orphans"], cwd=REPO_ROOT, check=False)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run Phase 3 architecture A/B benchmarks")
     parser.add_argument(
         "--benchmark",
         choices=(
             "BM-P3-01", "BM-P3-02", "BM-P3-03", "BM-P3-04", "BM-P3-05", "BM-P3-06",
-            "BM-P3-07", "BM-P3-08", "BM-P3-09", "BM-P3-10", "BM-P3-11", "BM-P3-14",
+            "BM-P3-07", "BM-P3-08", "BM-P3-09", "BM-P3-10", "BM-P3-11", "BM-P3-12", "BM-P3-14",
         ),
         required=True,
     )
@@ -3203,6 +3764,13 @@ def main() -> None:
         print(json.dumps({
             "no_throttling": res["mode_a_no_throttling"]["summary"],
             "hysteresis_throttling": res["mode_b_hysteresis_throttling"]["summary"],
+        }, indent=2))
+    elif args.benchmark == "BM-P3-12":
+        res = run_bm_p3_12_horizontal_scaling(repetitions=args.repetitions)
+        print(json.dumps({
+            "correctness_and_failover": res["multi_instance_correctness_and_failover"],
+            "group_a_fixed_budget": {k: v["summary"] for k, v in res["group_a_fixed_total_budget_3cpu_20conns"].items()},
+            "group_b_scaled": {k: v["summary"] for k, v in res["group_b_scaled_resources_1_5cpu_10conns_per_instance"].items()},
         }, indent=2))
     elif args.benchmark == "BM-P3-14":
         res = run_bm_p3_14_waf_overhead(repetitions=args.repetitions)

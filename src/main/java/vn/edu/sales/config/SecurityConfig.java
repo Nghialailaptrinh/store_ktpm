@@ -39,8 +39,10 @@ public class SecurityConfig {
     }
 
     @Bean
-    RequestCorrelationFilter requestCorrelationFilter() {
-        return new RequestCorrelationFilter();
+    RequestCorrelationFilter requestCorrelationFilter(
+            @Value("${app.instance.id:}") String instanceId
+    ) {
+        return new RequestCorrelationFilter(instanceId);
     }
 
     @Bean

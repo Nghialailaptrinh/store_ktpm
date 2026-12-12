@@ -2,6 +2,7 @@ package vn.edu.sales.application.service;
 
 import vn.edu.sales.application.pipeline.ProductImportPipeline;
 import vn.edu.sales.application.port.out.BackgroundJobStore;
+import vn.edu.sales.application.port.out.DomainEventOutboxPort;
 import vn.edu.sales.application.port.out.JobWorkQueuePort;
 import vn.edu.sales.application.port.out.ObjectStoragePort;
 import vn.edu.sales.application.port.out.ProductImportBatchPort;
@@ -32,6 +33,7 @@ import java.time.Instant;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -55,6 +57,7 @@ public class BackgroundJobService {
     private final int maxActiveJobs;
     private final int importBatchSize;
     private final Clock clock;
+    private volatile DomainEventOutboxPort outbox;
 
     public BackgroundJobService(
             BackgroundJobStore jobStore,
@@ -543,6 +546,10 @@ public class BackgroundJobService {
         }
     }
 
+    public void setOutbox(DomainEventOutboxPort outbox) {
+        this.outbox = outbox;
+    }
+
     private void runImportJob(
             BackgroundJob job,
             JobWorkQueuePort.JobClaimCheckMessage claim,
@@ -602,6 +609,20 @@ public class BackgroundJobService {
                     job.jobId(),
                     "JOB-DONE"
             );
+            DomainEventOutboxPort sink = this.outbox;
+            if (sink != null && res.succeededRows() > 0) {
+                sink.enqueue(
+                        "ProductsBatchImported",
+                        "product.batch-imported",
+                        "PRODUCT",
+                        "BATCH",
+                        completedAt.toEpochMilli(),
+                        Map.of(
+                                "jobId", job.jobId(),
+                                "succeededRows", res.succeededRows()
+                        )
+                );
+            }
             return null;
         });
     }

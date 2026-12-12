@@ -82,6 +82,11 @@ public class RabbitMessagingCoordinator implements MessagingOperationsPort, Init
     private final AtomicLong consumerOutOfOrderSkippedCount;
     private final AtomicLong consumerFailureCount = new AtomicLong();
     private final AtomicLong dlqRoutedCount = new AtomicLong();
+    private final AtomicLong cacheInvalidationEventsReceived = new AtomicLong();
+
+    private final String instanceCacheQueueName;
+    private volatile boolean cacheInvalidationEnabled = true;
+    private volatile Consumer<DomainEventEnvelope> localCacheInvalidator;
 
     // Test hooks for deterministic fault injection (Mandatory Tests #10 & #12)
     private volatile Consumer<String> afterCommitBeforeAckHook;
@@ -123,6 +128,9 @@ public class RabbitMessagingCoordinator implements MessagingOperationsPort, Init
         this.objectMapper = objectMapper;
         this.subscribers = subscribers;
         this.consumerOutOfOrderSkippedCount = consumerOutOfOrderSkippedCounter;
+        String safeInstanceToken = this.instanceId.replaceAll("[^A-Za-z0-9._-]", "-");
+        this.instanceCacheQueueName = "store.cache.invalidate." + safeInstanceToken + "."
+                + UUID.randomUUID().toString().substring(0, 6);
 
         if (brokerEnabled && connectionFactory != null) {
             RabbitTemplate tpl = new RabbitTemplate(connectionFactory);
@@ -141,6 +149,22 @@ public class RabbitMessagingCoordinator implements MessagingOperationsPort, Init
         }
     }
 
+    public void configureCrossInstanceCacheInvalidation(
+            boolean enabled,
+            Consumer<DomainEventEnvelope> invalidator
+    ) {
+        this.cacheInvalidationEnabled = enabled;
+        this.localCacheInvalidator = invalidator;
+    }
+
+    public long getCacheInvalidationEventsReceived() {
+        return cacheInvalidationEventsReceived.get();
+    }
+
+    public String getInstanceCacheQueueName() {
+        return instanceCacheQueueName;
+    }
+
     @Override
     public void afterPropertiesSet() {
         if (!brokerEnabled || connectionFactory == null) {
@@ -151,6 +175,9 @@ public class RabbitMessagingCoordinator implements MessagingOperationsPort, Init
             for (Map.Entry<String, TransactionalEventSubscriber> entry : subscribers.entrySet()) {
                 startListenerContainer(entry.getKey(), entry.getValue());
             }
+        }
+        if (cacheInvalidationEnabled && localCacheInvalidator != null) {
+            startCacheInvalidationListener();
         }
     }
 
@@ -198,10 +225,17 @@ public class RabbitMessagingCoordinator implements MessagingOperationsPort, Init
                     RabbitTopologyConstants.AUDIT_DLQ,
                     List.of("#"));
 
+            if (cacheInvalidationEnabled && localCacheInvalidator != null) {
+                // RabbitMQ 4.0 requires non-exclusive queues to be durable=true; `x-expires` (180s) automatically
+                // deletes the per-instance cache invalidation queue after an API replica stops or scales down.
+                ch.queueDeclare(instanceCacheQueueName, true, false, false, Map.of("x-expires", 180_000));
+                ch.queueBind(instanceCacheQueueName, RabbitTopologyConstants.EVENTS_EXCHANGE, "product.#");
+            }
+
             topologyDeclared.set(true);
             return true;
         } catch (Exception ex) {
-            log.warn("RabbitMQ topology declaration deferred (broker unreachable): {}", ex.getMessage());
+            log.warn("RabbitMQ topology declaration deferred: {}", ex.toString());
             return false;
         }
     }
@@ -230,13 +264,35 @@ public class RabbitMessagingCoordinator implements MessagingOperationsPort, Init
             initialDelayString = "${app.messaging.outbox-initial-delay-ms:1000}"
     )
     public void scheduledOutboxSweep() {
-        if (!brokerEnabled || !outboxPollingEnabled) {
+        if (!brokerEnabled) {
             return;
         }
         try {
-            triggerOutboxPublishNow();
+            if (tryEnsureTopologyDeclared()) {
+                ensureListenersRunning();
+            }
+            if (outboxPollingEnabled) {
+                triggerOutboxPublishNow();
+            }
         } catch (RuntimeException ex) {
             log.debug("Scheduled outbox sweep encountered error: {}", ex.getMessage());
+        }
+    }
+
+    private void ensureListenersRunning() {
+        if (consumersEnabled) {
+            for (Map.Entry<String, TransactionalEventSubscriber> entry : subscribers.entrySet()) {
+                SimpleMessageListenerContainer existing = listenerContainers.get(entry.getKey());
+                if (existing == null || !existing.isRunning()) {
+                    startListenerContainer(entry.getKey(), entry.getValue());
+                }
+            }
+        }
+        if (cacheInvalidationEnabled && localCacheInvalidator != null) {
+            SimpleMessageListenerContainer cacheCont = listenerContainers.get(instanceCacheQueueName);
+            if (cacheCont == null || !cacheCont.isRunning()) {
+                startCacheInvalidationListener();
+            }
         }
     }
 
@@ -343,6 +399,45 @@ public class RabbitMessagingCoordinator implements MessagingOperationsPort, Init
         );
         container.start();
         listenerContainers.put(queueName, container);
+    }
+
+    private void startCacheInvalidationListener() {
+        SimpleMessageListenerContainer prev = listenerContainers.remove(instanceCacheQueueName);
+        if (prev != null) {
+            try {
+                prev.stop();
+                prev.destroy();
+            } catch (RuntimeException ignored) {
+            }
+        }
+        SimpleMessageListenerContainer container = new SimpleMessageListenerContainer(connectionFactory);
+        container.setQueueNames(instanceCacheQueueName);
+        container.setAcknowledgeMode(AcknowledgeMode.MANUAL);
+        container.setPrefetchCount(20);
+        container.setConcurrentConsumers(1);
+        container.setMaxConcurrentConsumers(1);
+        container.setMissingQueuesFatal(false);
+        container.setDeclarationRetries(5);
+        container.setRecoveryInterval(1000L);
+        container.setMessageListener((ChannelAwareMessageListener) (message, channel) -> {
+            long tag = message.getMessageProperties().getDeliveryTag();
+            try {
+                Consumer<DomainEventEnvelope> invalidator = this.localCacheInvalidator;
+                if (invalidator != null) {
+                    String rawText = new String(message.getBody(), StandardCharsets.UTF_8);
+                    DomainEventEnvelope envelope = objectMapper.readValue(rawText, DomainEventEnvelope.class);
+                    invalidator.accept(envelope);
+                    cacheInvalidationEventsReceived.incrementAndGet();
+                }
+            } catch (Exception ex) {
+                log.warn("Failed to apply cross-instance cache invalidation on {}: {}",
+                        instanceCacheQueueName, ex.getMessage());
+            } finally {
+                channel.basicAck(tag, false);
+            }
+        });
+        container.start();
+        listenerContainers.put(instanceCacheQueueName, container);
     }
 
     private void handleIncomingDelivery(

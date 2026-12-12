@@ -16,8 +16,19 @@ import java.util.regex.Pattern;
  */
 public class RequestCorrelationFilter extends OncePerRequestFilter {
     public static final String HEADER_NAME = "X-Request-Id";
+    public static final String SERVED_BY_HEADER = "X-Served-By";
     public static final String MDC_KEY = "requestId";
     private static final Pattern SAFE_ID = Pattern.compile("^[A-Za-z0-9._-]{1,64}$");
+
+    private final String instanceId;
+
+    public RequestCorrelationFilter() {
+        this("");
+    }
+
+    public RequestCorrelationFilter(String instanceId) {
+        this.instanceId = instanceId != null ? instanceId.trim() : "";
+    }
 
     @Override
     protected void doFilterInternal(
@@ -30,6 +41,9 @@ public class RequestCorrelationFilter extends OncePerRequestFilter {
                 ? incoming
                 : UUID.randomUUID().toString();
         response.setHeader(HEADER_NAME, correlationId);
+        if (!instanceId.isEmpty() && !"/api/health".equals(request.getRequestURI())) {
+            response.setHeader(SERVED_BY_HEADER, instanceId);
+        }
         MDC.put(MDC_KEY, correlationId);
         try {
             filterChain.doFilter(request, response);

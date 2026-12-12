@@ -8,9 +8,11 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import vn.edu.sales.application.port.out.EmailGatewayPort;
 import vn.edu.sales.application.port.out.ProcessedEventStore;
+import vn.edu.sales.application.port.out.ProductReadCache;
 import vn.edu.sales.application.port.out.TransactionRunner;
 import vn.edu.sales.application.port.out.UserRepository;
 import vn.edu.sales.application.service.NotificationService;
+import vn.edu.sales.application.service.ProductImageService;
 import vn.edu.sales.infrastructure.messaging.AnalyticsEventSubscriber;
 import vn.edu.sales.infrastructure.messaging.AuditEventSubscriber;
 import vn.edu.sales.infrastructure.messaging.NotificationEventSubscriber;
@@ -70,6 +72,7 @@ public class RabbitMessagingConfig {
             @Value("${app.messaging.enabled:false}") boolean brokerEnabled,
             @Value("${app.messaging.consumers-enabled:true}") boolean consumersEnabled,
             @Value("${app.messaging.outbox-polling-enabled:true}") boolean outboxPollingEnabled,
+            @Value("${app.messaging.cache-invalidation-enabled:true}") boolean cacheInvalidationEnabled,
             @Value("${app.instance.id:}") String instanceId,
             @Value("${app.messaging.outbox-batch-size:50}") int outboxBatchSize,
             @Value("${app.messaging.outbox-lease-seconds:30}") long outboxLeaseSeconds,
@@ -89,7 +92,9 @@ public class RabbitMessagingConfig {
             AnalyticsEventSubscriber analyticsSubscriber,
             ShippingEventSubscriber shippingSubscriber,
             AuditEventSubscriber auditSubscriber,
-            AtomicLong consumerOutOfOrderSkippedCounter
+            AtomicLong consumerOutOfOrderSkippedCounter,
+            @Autowired(required = false) ProductReadCache productReadCache,
+            @Autowired(required = false) ProductImageService productImageService
     ) {
         CachingConnectionFactory cf = null;
         if (brokerEnabled) {
@@ -108,7 +113,7 @@ public class RabbitMessagingConfig {
         subscribers.put(RabbitTopologyConstants.SHIPPING_QUEUE, shippingSubscriber);
         subscribers.put(RabbitTopologyConstants.AUDIT_QUEUE, auditSubscriber);
 
-        return new RabbitMessagingCoordinator(
+        RabbitMessagingCoordinator coordinator = new RabbitMessagingCoordinator(
                 brokerEnabled,
                 consumersEnabled,
                 outboxPollingEnabled,
@@ -126,5 +131,49 @@ public class RabbitMessagingConfig {
                 subscribers,
                 consumerOutOfOrderSkippedCounter
         );
+
+        coordinator.configureCrossInstanceCacheInvalidation(cacheInvalidationEnabled, envelope -> {
+            if ("ProductsBatchImported".equals(envelope.eventType())) {
+                if (productReadCache != null) {
+                    productReadCache.clear();
+                }
+                if (productImageService != null) {
+                    productImageService.clearPrimaryImageCache();
+                }
+                return;
+            }
+            Long productId = extractProductId(envelope.payload(), envelope.aggregateId());
+            if (productId != null) {
+                if (productReadCache != null) {
+                    productReadCache.evict(productId);
+                }
+                if (productImageService != null) {
+                    productImageService.evictPrimaryImageCache(productId);
+                }
+            }
+        });
+        return coordinator;
+    }
+
+    private static Long extractProductId(Map<String, Object> payload, String aggregateId) {
+        if (payload != null) {
+            Object raw = payload.get("productId");
+            if (raw instanceof Number n) {
+                return n.longValue();
+            }
+            if (raw instanceof String s && !s.isBlank()) {
+                try {
+                    return Long.parseLong(s.trim());
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
+        if (aggregateId != null && !aggregateId.isBlank()) {
+            try {
+                return Long.parseLong(aggregateId.trim());
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return null;
     }
 }

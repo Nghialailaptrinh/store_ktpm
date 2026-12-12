@@ -32,6 +32,8 @@ SERVICE_TO_CANONICAL: dict[str, str] = {
     "gatekeeper": "gateway",
     "frontend": "frontend",
     "telemetry-sidecar": "sidecar",
+    "telemetry-sidecar-2": "sidecar_2",
+    "telemetry-sidecar-3": "sidecar_3",
     "object-storage": "object_storage",
     "rabbitmq": "rabbitmq",
     "job-worker": "job_worker",

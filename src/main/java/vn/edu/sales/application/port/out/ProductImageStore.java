@@ -30,6 +30,11 @@ public interface ProductImageStore {
 
     List<UploadSession> findExpiredPendingSessions(Instant now, int limit);
 
+    default boolean tryClaimExpiredPendingSession(String sessionId, String failureReason, Instant now) {
+        updateUploadSessionStatus(sessionId, UploadSessionStatus.EXPIRED, null, null, failureReason, now);
+        return true;
+    }
+
     List<UploadSession> findRecentSessionsByTarget(UploadTargetType targetType, Long targetId, int limit);
 
     ProductImage insertProductImage(ProductImage image);
