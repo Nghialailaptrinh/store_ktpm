@@ -25,7 +25,7 @@ public final class ProviderHttpTransport {
     private final HttpClient httpClient;
     private final ObjectMapper objectMapper;
     private volatile String baseUrl;
-    private final String providerApiKey;
+    private volatile String providerApiKey;
     private final Duration readTimeout;
     private final Duration unguardedReadTimeout;
 
@@ -53,6 +53,14 @@ public final class ProviderHttpTransport {
 
     public String getBaseUrl() {
         return baseUrl;
+    }
+
+    public void setProviderApiKey(String providerApiKey) {
+        this.providerApiKey = providerApiKey != null ? providerApiKey.trim() : "";
+    }
+
+    public boolean hasProviderApiKey() {
+        return !this.providerApiKey.isEmpty();
     }
 
     public JsonNode getJson(String path, Map<String, String> extraHeaders, boolean applyResilienceTimeout) {
@@ -91,8 +99,9 @@ public final class ProviderHttpTransport {
                 .timeout(applyResilienceTimeout ? readTimeout : unguardedReadTimeout)
                 .header(RequestCorrelationFilter.HEADER_NAME, corrId)
                 .header("Accept", "application/json");
-        if (!providerApiKey.isEmpty()) {
-            builder.header("X-Provider-Api-Key", providerApiKey);
+        String apiKey = this.providerApiKey;
+        if (!apiKey.isEmpty()) {
+            builder.header("X-Provider-Api-Key", apiKey);
         }
         if (extraHeaders != null) {
             for (Map.Entry<String, String> entry : extraHeaders.entrySet()) {

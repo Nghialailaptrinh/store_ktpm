@@ -2,11 +2,14 @@ package vn.edu.sales.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.amqp.rabbit.connection.CachingConnectionFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import vn.edu.sales.application.port.out.EmailGatewayPort;
 import vn.edu.sales.application.port.out.ProcessedEventStore;
 import vn.edu.sales.application.port.out.TransactionRunner;
+import vn.edu.sales.application.port.out.UserRepository;
 import vn.edu.sales.application.service.NotificationService;
 import vn.edu.sales.infrastructure.messaging.AnalyticsEventSubscriber;
 import vn.edu.sales.infrastructure.messaging.AuditEventSubscriber;
@@ -32,8 +35,13 @@ public class RabbitMessagingConfig {
     }
 
     @Bean
-    NotificationEventSubscriber notificationEventSubscriber(NotificationService notifications) {
-        return new NotificationEventSubscriber(notifications);
+    NotificationEventSubscriber notificationEventSubscriber(
+            NotificationService notifications,
+            @Autowired(required = false) UserRepository users,
+            @Autowired(required = false) EmailGatewayPort emailGateway,
+            @Value("${app.integration.enabled:false}") boolean externalIntegrationEnabled
+    ) {
+        return new NotificationEventSubscriber(notifications, users, emailGateway, externalIntegrationEnabled);
     }
 
     @Bean

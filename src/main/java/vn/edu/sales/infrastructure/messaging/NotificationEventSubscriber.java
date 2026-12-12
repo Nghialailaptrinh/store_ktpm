@@ -1,15 +1,36 @@
 package vn.edu.sales.infrastructure.messaging;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import vn.edu.sales.application.port.out.EmailGatewayPort;
+import vn.edu.sales.application.port.out.UserRepository;
 import vn.edu.sales.application.service.NotificationService;
 import vn.edu.sales.domain.model.DomainEventEnvelope;
 
 import java.util.Map;
 
 public class NotificationEventSubscriber implements TransactionalEventSubscriber {
+    private static final Logger log = LoggerFactory.getLogger(NotificationEventSubscriber.class);
+
     private final NotificationService notifications;
+    private final UserRepository users;
+    private final EmailGatewayPort emailGateway;
+    private final boolean externalEmailEnabled;
 
     public NotificationEventSubscriber(NotificationService notifications) {
+        this(notifications, null, null, false);
+    }
+
+    public NotificationEventSubscriber(
+            NotificationService notifications,
+            UserRepository users,
+            EmailGatewayPort emailGateway,
+            boolean externalEmailEnabled
+    ) {
         this.notifications = notifications;
+        this.users = users;
+        this.emailGateway = emailGateway;
+        this.externalEmailEnabled = externalEmailEnabled;
     }
 
     @Override
@@ -124,6 +145,41 @@ public class NotificationEventSubscriber implements TransactionalEventSubscriber
             default -> {
                 // Ignore unrelated event types
             }
+        }
+    }
+
+    @Override
+    public void afterCommitOutsideTransaction(DomainEventEnvelope env) {
+        if (!externalEmailEnabled || emailGateway == null || users == null) {
+            return;
+        }
+        Map<String, Object> p = env.payload();
+        Long userId = asLong(p.get("userId"));
+        if (userId == null) {
+            return;
+        }
+        String orderCode = asString(p.get("orderCode"), env.aggregateId());
+        String subject = switch (env.eventType()) {
+            case "OrderCreated" -> "Xác nhận đặt hàng " + orderCode;
+            case "OrderCancelled" -> "Xác nhận hủy đơn hàng " + orderCode;
+            case "OrderCompleted" -> "Đơn hàng " + orderCode + " đã hoàn tất";
+            case "PaymentConfirmed" -> "Xác nhận thanh toán đơn hàng " + orderCode;
+            case "ShipmentStatusChanged" -> "Cập nhật vận chuyển đơn hàng " + orderCode;
+            default -> null;
+        };
+        if (subject == null) {
+            return;
+        }
+        try {
+            users.findById(userId).ifPresent(user -> emailGateway.sendTransactionalEmail(
+                    user.email(),
+                    subject,
+                    subject + " (mã sự kiện " + env.eventId() + ")",
+                    "NOTIF-EMAIL-" + env.eventId()
+            ));
+        } catch (RuntimeException ex) {
+            log.warn("Degraded external email delivery for eventId={} type={}: {}",
+                    env.eventId(), env.eventType(), ex.getMessage());
         }
     }
 

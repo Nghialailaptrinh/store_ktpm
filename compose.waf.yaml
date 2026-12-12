@@ -1,0 +1,31 @@
+# Phase 3.10 Experimental Layer-7 WAF Perimeter overlay (DetectionOnly & Blocking modes).
+# Usage: docker compose -f compose.yaml -f compose.waf.yaml up --build -d --wait
+# Places `waf` in front of `gatekeeper` on `edge_net` (`127.0.0.1:${WAF_HOST_PORT:-18088}:8080 -> gatekeeper:8080`).
+services:
+  waf:
+    build:
+      context: ./deploy/waf
+      args:
+        WAF_BASE_IMAGE: ${WAF_BASE_IMAGE:-python:3.12-alpine}
+    environment:
+      WAF_BIND_HOST: "0.0.0.0"
+      WAF_PORT: "8080"
+      WAF_MODE: ${WAF_MODE:-Blocking}
+      WAF_UPSTREAM_HOST: gatekeeper
+      WAF_UPSTREAM_PORT: "8080"
+      WAF_MAX_BODY_BYTES: ${WAF_MAX_BODY_BYTES:-262144}
+      WAF_CONTROL_ENABLED: ${WAF_CONTROL_ENABLED:-false}
+      WAF_CONTROL_TOKEN: ${WAF_CONTROL_TOKEN:-waf-test-control-token}
+    ports:
+      - "127.0.0.1:${WAF_HOST_PORT:-18088}:8080"
+    depends_on:
+      gatekeeper:
+        condition: service_healthy
+    networks:
+      - edge_net
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/waf/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 5s

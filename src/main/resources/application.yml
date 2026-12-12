@@ -71,6 +71,17 @@ app:
     rate-limit:
       max-requests-per-minute: ${AUTH_RATE_LIMIT_PER_MINUTE:300}
       trusted-proxies: ${TRUSTED_PROXY_CIDRS:}
+    throttling:
+      enabled: ${APP_THROTTLING_ENABLED:true}
+      high-active-requests: ${APP_THROTTLING_HIGH_ACTIVE:60}
+      low-active-requests: ${APP_THROTTLING_LOW_ACTIVE:25}
+      high-db-waiting: ${APP_THROTTLING_HIGH_DB_WAIT:4}
+      low-db-waiting: ${APP_THROTTLING_LOW_DB_WAIT:0}
+      high-job-backlog: ${APP_THROTTLING_HIGH_JOB_BACKLOG:250}
+      low-job-backlog: ${APP_THROTTLING_LOW_JOB_BACKLOG:100}
+      hard-max-active-requests: ${APP_THROTTLING_HARD_MAX_ACTIVE:180}
+  health:
+    max-safe-outbox-backlog: ${APP_HEALTH_MAX_SAFE_OUTBOX_BACKLOG:5000}
   storage:
     mode: ${OBJECT_STORAGE_MODE:memory}
     internal-endpoint: ${OBJECT_STORAGE_INTERNAL_ENDPOINT:http://127.0.0.1:19000}
@@ -127,7 +138,7 @@ app:
     connect-timeout-ms: ${APP_INTEGRATION_CONNECT_TIMEOUT_MS:500}
     read-timeout-ms: ${APP_INTEGRATION_READ_TIMEOUT_MS:900}
     email-rate-limit-rps: ${APP_INTEGRATION_EMAIL_RATE_LIMIT_RPS:18}
-    email-rate-limit-wait-ms: ${APP_INTEGRATION_EMAIL_RATE_LIMIT_WAIT_MS:800}
+    email-rate-limit-wait-ms: ${APP_INTEGRATION_EMAIL_RATE_LIMIT_WAIT_MS:2500}
     retry:
       max-attempts: ${APP_INTEGRATION_RETRY_MAX_ATTEMPTS:3}
       initial-backoff-ms: ${APP_INTEGRATION_RETRY_BACKOFF_MS:120}

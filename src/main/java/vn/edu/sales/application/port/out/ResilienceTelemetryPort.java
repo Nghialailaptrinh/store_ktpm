@@ -22,6 +22,20 @@ public interface ResilienceTelemetryPort {
     ) {
     }
 
+    default void reconfigureOutboundTargetForBenchmark(
+            String outboundBaseUrl,
+            String outboundProviderApiKey
+    ) {
+    }
+
+    default String outboundBaseUrl() {
+        return "";
+    }
+
+    default boolean outboundHasProviderApiKey() {
+        return false;
+    }
+
     record ProviderResilienceSnapshot(
             String providerKey,
             String circuitBreakerState,

@@ -1,11 +1,11 @@
-"""Observability Sidecar (shares network_mode: 'service:api') - F05 & H05.
+"""Observability Sidecar (shares network_mode: 'service:api' or per-instance target URL) - F05, H05, Phase 3.9.
 
-Reads the canonical internal telemetry endpoint 127.0.0.1:8080/api/internal/telemetry:
-- Public /api/health never exposes internal SQL/Pool/Cache metrics.
+Reads the canonical internal telemetry endpoint /api/internal/telemetry:
+- Public /api/health never exposes internal SQL/Pool/Cache/Outbox/Resilience metrics.
 - Never substitutes fake 0 when a metric header is missing (records None / null).
-- Distinguishes 0 (measured zero), None (unavailable), and metric parse/scrape errors.
+- Distinguishes 0 (measured zero), None (unavailable/disabled), and metric parse/scrape errors.
 - Enforces bounded log rotation (SIDECAR_MAX_LOG_BYTES) so disk usage never grows unbounded.
-- Never logs JWTs, passwords, or customer PII.
+- Never logs JWTs, passwords, API keys, or customer PII.
 """
 import json
 import os
@@ -59,6 +59,13 @@ def parse_optional_bool(headers: dict, header_name: str, errors: list) -> bool |
     return None
 
 
+def parse_optional_str(headers: dict, header_name: str) -> str | None:
+    raw = headers.get(header_name.lower())
+    if raw is None or raw.strip() == "":
+        return None
+    return raw.strip()
+
+
 def parse_telemetry_response(raw_headers: dict, body_bytes: bytes) -> dict:
     headers = {k.lower(): v for k, v in raw_headers.items()}
     errors: list[str] = []
@@ -68,9 +75,10 @@ def parse_telemetry_response(raw_headers: dict, body_bytes: bytes) -> dict:
         body = {}
         errors.append(f"Invalid JSON body: {exc}")
 
+    reported_instance = parse_optional_str(headers, "X-Instance-Id") or INSTANCE_ID
     record = {
         "timestamp": datetime.now(timezone.utc).isoformat(),
-        "instance": INSTANCE_ID,
+        "instance": reported_instance,
         "environment": ENVIRONMENT,
         "status": body.get("status", "UNKNOWN"),
         "sqlQueries": parse_optional_int(headers, "X-Sql-Queries", errors),
@@ -94,6 +102,27 @@ def parse_telemetry_response(raw_headers: dict, body_bytes: bytes) -> dict:
         "replicaPoolWaiting": parse_optional_int(headers, "X-Replica-Pool-Waiting", errors),
         "replicaHealthy": parse_optional_bool(headers, "X-Replica-Healthy", errors),
         "replicaLagSeconds": parse_optional_int(headers, "X-Replica-Lag-Sec", errors),
+        # Phase 3.9 expanded observability fields (None/null when disabled or unmeasured, never fake 0)
+        "outboxPending": parse_optional_int(headers, "X-Outbox-Pending", errors),
+        "outboxPublishFailures": parse_optional_int(headers, "X-Outbox-Publish-Failures", errors),
+        "eventQueueDepth": parse_optional_int(headers, "X-Event-Queue-Depth", errors),
+        "dlqCount": parse_optional_int(headers, "X-Dlq-Count", errors),
+        "consumerProcessed": parse_optional_int(headers, "X-Consumer-Processed", errors),
+        "consumerFailures": parse_optional_int(headers, "X-Consumer-Failures", errors),
+        "jobQueueDepth": parse_optional_int(headers, "X-Job-Queue-Depth", errors),
+        "oldestJobAgeMs": parse_optional_int(headers, "X-Job-Oldest-Age-Ms", errors),
+        "jobsCompleted": parse_optional_int(headers, "X-Jobs-Completed", errors),
+        "jobsFailed": parse_optional_int(headers, "X-Jobs-Failed", errors),
+        "shippingCircuitState": parse_optional_str(headers, "X-Cb-Shipping-State"),
+        "paymentCircuitState": parse_optional_str(headers, "X-Cb-Payment-State"),
+        "emailCircuitState": parse_optional_str(headers, "X-Cb-Email-State"),
+        "bulkheadRejected": parse_optional_int(headers, "X-Bulkhead-Rejected", errors),
+        "retryAttempts": parse_optional_int(headers, "X-Retry-Attempts", errors),
+        "shippingLatencyMs": parse_optional_int(headers, "X-Shipping-Latency-Ms", errors),
+        "paymentLatencyMs": parse_optional_int(headers, "X-Payment-Latency-Ms", errors),
+        "objectStorageHealthy": parse_optional_bool(headers, "X-Storage-Healthy", errors),
+        "throttlingState": parse_optional_str(headers, "X-Throttling-State"),
+        "throttlingShedCount": parse_optional_int(headers, "X-Throttling-Shed", errors),
         "metricErrors": errors if errors else None,
     }
     return record

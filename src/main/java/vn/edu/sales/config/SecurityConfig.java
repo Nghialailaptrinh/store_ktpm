@@ -19,8 +19,12 @@ import vn.edu.sales.infrastructure.security.JwtAuthenticationFilter;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import vn.edu.sales.application.port.out.BackgroundJobStore;
+import vn.edu.sales.application.port.out.RuntimeTelemetryPort;
 import vn.edu.sales.infrastructure.security.IpWindowRateLimiter;
+import vn.edu.sales.infrastructure.security.LoadAwareThrottlingFilter;
 import vn.edu.sales.infrastructure.security.RequestCorrelationFilter;
 
 import java.util.Arrays;
@@ -42,6 +46,7 @@ public class SecurityConfig {
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, JwtAuthenticationFilter jwtFilter,
                                             IpWindowRateLimiter ipWindowRateLimiter,
+                                            LoadAwareThrottlingFilter loadAwareThrottlingFilter,
                                             RequestCorrelationFilter requestCorrelationFilter,
                                             ObjectMapper objectMapper) throws Exception {
         return http
@@ -83,6 +88,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/products/**", "/api/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated())
                 .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterAfter(loadAwareThrottlingFilter, JwtAuthenticationFilter.class)
                 .addFilterBefore(ipWindowRateLimiter, JwtAuthenticationFilter.class)
                 .addFilterBefore(requestCorrelationFilter, IpWindowRateLimiter.class)
                 .build();
@@ -127,5 +133,34 @@ public class SecurityConfig {
             String trustedProxies
     ) {
         return new IpWindowRateLimiter(maxRequestsPerMinute, objectMapper, trustedProxies);
+    }
+
+    @Bean
+    LoadAwareThrottlingFilter loadAwareThrottlingFilter(
+            ObjectMapper objectMapper,
+            @Autowired(required = false) RuntimeTelemetryPort runtimeTelemetry,
+            @Autowired(required = false) BackgroundJobStore backgroundJobStore,
+            @Value("${app.security.throttling.enabled:true}") boolean enabled,
+            @Value("${app.security.throttling.high-active-requests:60}") int highActiveRequests,
+            @Value("${app.security.throttling.low-active-requests:25}") int lowActiveRequests,
+            @Value("${app.security.throttling.high-db-waiting:4}") int highDbWaiting,
+            @Value("${app.security.throttling.low-db-waiting:0}") int lowDbWaiting,
+            @Value("${app.security.throttling.high-job-backlog:250}") int highJobBacklog,
+            @Value("${app.security.throttling.low-job-backlog:100}") int lowJobBacklog,
+            @Value("${app.security.throttling.hard-max-active-requests:180}") int hardMaxActiveRequests
+    ) {
+        return new LoadAwareThrottlingFilter(
+                enabled,
+                highActiveRequests,
+                lowActiveRequests,
+                highDbWaiting,
+                lowDbWaiting,
+                highJobBacklog,
+                lowJobBacklog,
+                hardMaxActiveRequests,
+                objectMapper,
+                runtimeTelemetry,
+                backgroundJobStore
+        );
     }
 }

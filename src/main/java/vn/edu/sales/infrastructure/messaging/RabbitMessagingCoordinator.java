@@ -407,6 +407,9 @@ public class RabbitMessagingCoordinator implements MessagingOperationsPort, Init
 
                 if (Boolean.TRUE.equals(newlyProcessed)) {
                     consumerProcessedCount.incrementAndGet();
+                    // Execute any non-DB external dispatch (e.g., Outbound Rate-Limited Email) AFTER DB commit
+                    // so zero JDBC connection is held while awaiting rate-limiter permits or HTTP I/O!
+                    subscriber.afterCommitOutsideTransaction(envelope);
                 } else {
                     consumerDuplicateCount.incrementAndGet();
                 }

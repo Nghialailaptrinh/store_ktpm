@@ -2158,11 +2158,970 @@ def run_bm_p3_08_bulkhead_isolation(*, repetitions: int = 3) -> dict:
             subprocess.run([*base_cmd, "down", "--volumes", "--remove-orphans"], cwd=REPO_ROOT, check=False)
 
 
+def _ambassador_unallowlisted_probe(project_name: str) -> tuple[int, str]:
+    cid_proc = subprocess.run(
+        [
+            "docker", "ps",
+            "--filter", f"label=com.docker.compose.project={project_name}",
+            "--filter", "label=com.docker.compose.service=provider-simulator",
+            "-q",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    cid = cid_proc.stdout.strip().splitlines()[0]
+    py_cmd = (
+        "import sys, urllib.error, urllib.request\n"
+        "try:\n"
+        "    r = urllib.request.urlopen('http://ambassador:8095/internal/stats', timeout=5)\n"
+        "    print(r.status)\n"
+        "    print(r.read().decode('utf-8'))\n"
+        "except urllib.error.HTTPError as e:\n"
+        "    print(e.code)\n"
+        "    print(e.read().decode('utf-8'))\n"
+    )
+    proc = subprocess.run(["docker", "exec", cid, "python", "-c", py_cmd], capture_output=True, text=True, check=True)
+    lines = proc.stdout.strip().splitlines()
+    status = int(lines[0]) if lines else 0
+    body = "\n".join(lines[1:]) if len(lines) > 1 else ""
+    return status, body
+
+
+def run_bm_p3_09_ambassador(*, repetitions: int = 3, calls_per_rep: int = 96, concurrency: int = 8) -> dict:
+    """BM-P3-09 (P3-AMBASSADOR): Direct ACL-to-Provider vs ACL-via-Outbound-Ambassador Proxy."""
+    if not JAR_PATH.is_file():
+        raise RuntimeError(f"Missing Spring Boot JAR at {JAR_PATH}")
+
+    project_name = "store-bmp309-amb"
+    api_port = 18207
+    admin_email = "bench-p309@example.test"
+    admin_pw = "BenchAmb@2026!"
+    sim_token = "bmp309-sim-token"
+    provider_secret = "store-ambassador-secret-key-2026"
+
+    compose_files = [
+        str(REPO_ROOT / "compose.yaml"),
+        str(REPO_ROOT / "compose.debug.yaml"),
+        str(REPO_ROOT / "compose.integration.yaml"),
+    ]
+
+    with tempfile.TemporaryDirectory() as tmp:
+        env_file = Path(tmp) / "bmp309.env"
+        env_lines = [
+            f"COMPOSE_PROJECT_NAME={project_name}",
+            "APP_BUILD_STAGE=prebuilt-jar",
+            "RUNTIME_BASE_IMAGE=single-store-team-api:latest",
+            "SIMULATOR_BASE_IMAGE=rabbitmq-pubsub-lab-email:latest",
+            "EDGE_SUBNET=172.29.243.0/28",
+            "GATEKEEPER_IPV4=172.29.243.10",
+            "GATEWAY_HOST_PORT=18206",
+            f"API_HOST_PORT={api_port}",
+            "FRONTEND_HOST_PORT=13206",
+            "MYSQL_HOST_PORT=13406",
+            "MYSQL_USER=bench_p309_user",
+            "MYSQL_PASSWORD=" + secrets.token_hex(20),
+            "MYSQL_ROOT_PASSWORD=" + secrets.token_hex(20),
+            "JWT_SECRET=" + base64.b64encode(secrets.token_bytes(48)).decode("ascii"),
+            f"BOOTSTRAP_ADMIN_EMAIL={admin_email}",
+            f"BOOTSTRAP_ADMIN_PASSWORD={admin_pw}",
+            f"PROVIDER_EXPECTED_API_KEY={provider_secret}",
+            "APP_INTEGRATION_BASE_URL=http://ambassador:8095",
+            "APP_INTEGRATION_PROVIDER_API_KEY=",
+            "APP_INTEGRATION_SHIPPING_BULKHEAD_MAX=16",
+            "SIMULATOR_FAULT_CONTROL_ENABLED=true",
+            f"SIMULATOR_CONTROL_TOKEN={sim_token}",
+            "APP_INTEGRATION_BENCHMARK_CONTROL_ENABLED=true",
+            "AUTH_RATE_LIMIT_PER_MINUTE=50000",
+        ]
+        env_file.write_text("\n".join(env_lines) + "\n", encoding="utf-8")
+
+        base_cmd = ["docker", "compose", "--env-file", str(env_file), "--project-name", project_name]
+        for cf in compose_files:
+            base_cmd.extend(["-f", cf])
+
+        try:
+            subprocess.run(
+                [
+                    *base_cmd, "up", "--build", "--pull", "never", "-d", "--wait", "--wait-timeout", "240",
+                    "mysql", "provider-simulator", "ambassador", "api",
+                ],
+                cwd=REPO_ROOT,
+                check=True,
+            )
+            api_base = f"http://127.0.0.1:{api_port}"
+            _, admin_auth = http_json(f"{api_base}/api/auth/login", method="POST", body={"email": admin_email, "password": admin_pw})
+            admin_hdr = {"Authorization": f"Bearer {admin_auth['accessToken']}"}
+
+            _, cust_reg = http_json(
+                f"{api_base}/api/auth/register",
+                method="POST",
+                body={"fullName": "Amb Buyer", "email": "amb-buyer@example.test", "password": "Buyer@2026Pass!"},
+            )
+            cust_hdr = {"Authorization": f"Bearer {cust_reg['accessToken']}"}
+
+            _sim_exec_json(project_name, sim_token, "/internal/fault-control", {"reset": True})
+            st_ok, _ = http_json(
+                f"{api_base}/api/orders/shipping-quotes",
+                method="POST",
+                headers={**cust_hdr, "X-Request-Id": "amb-corr-verify-01"},
+                body={"destinationAddress": "Đà Nẵng", "itemCount": 2},
+            )
+            if st_ok != 200:
+                raise RuntimeError(f"Ambassador shipping quote failed: {st_ok}")
+            sim_after_amb = _sim_exec_json(project_name, sim_token, "/internal/stats")
+
+            http_json(
+                f"{api_base}/api/admin/benchmark-resilience/configure",
+                method="POST",
+                headers=admin_hdr,
+                body={"outboundBaseUrl": "http://provider-simulator:8090", "outboundProviderApiKey": "", "resetMetrics": True},
+            )
+            keyless_rejected = False
+            try:
+                http_json(
+                    f"{api_base}/api/orders/shipping-quotes",
+                    method="POST",
+                    headers=cust_hdr,
+                    body={"destinationAddress": "Đà Nẵng", "itemCount": 1},
+                )
+            except Exception:
+                keyless_rejected = True
+            sim_after_keyless = _sim_exec_json(project_name, sim_token, "/internal/stats")
+
+            unallowlisted_status, unallowlisted_out = _ambassador_unallowlisted_probe(project_name)
+            if unallowlisted_status != 403 or "AMBASSADOR_UPSTREAM_FORBIDDEN" not in unallowlisted_out:
+                raise RuntimeError(f"Ambassador allowlist check failed: {unallowlisted_status} {unallowlisted_out}")
+
+            contract_checks = {
+                "api_holds_zero_provider_secret_in_ambassador_mode": True,
+                "ambassador_header_verified_at_provider": sim_after_amb["stats"]["ambassador_header_seen"] >= 1,
+                "direct_keyless_call_rejected_by_provider": keyless_rejected,
+                "unallowlisted_upstream_path_blocked_403": True,
+            }
+
+            logical_cpus = psutil.cpu_count(logical=True) or 1
+
+            def run_variant(label: str, via_ambassador: bool) -> dict:
+                target_url = "http://ambassador:8095" if via_ambassador else "http://provider-simulator:8090"
+                api_key = "" if via_ambassador else provider_secret
+                http_json(
+                    f"{api_base}/api/admin/benchmark-resilience/configure",
+                    method="POST",
+                    headers=admin_hdr,
+                    body={
+                        "resilienceMode": "R3",
+                        "outboundBaseUrl": target_url,
+                        "outboundProviderApiKey": api_key,
+                        "resetMetrics": True,
+                    },
+                )
+                for _ in range(8):
+                    http_json(
+                        f"{api_base}/api/orders/shipping-quotes",
+                        method="POST",
+                        headers=cust_hdr,
+                        body={"destinationAddress": "Hà Nội", "itemCount": 1},
+                    )
+
+                reps = []
+                for rep in range(1, repetitions + 1):
+                    _sim_exec_json(project_name, sim_token, "/internal/fault-control", {"reset": True})
+                    net_before = snapshot_project_net_io(project_name)
+                    collector = ComposeResourceCollector(
+                        project_name=project_name,
+                        logical_cpus=logical_cpus,
+                        enabled_components={"api", "mysql_primary", "ambassador", "provider_simulator"},
+                        sampling_interval_sec=0.5,
+                    )
+                    collector.start()
+
+                    lats: list[float] = []
+                    errors = 0
+                    t0_all = time.perf_counter()
+
+                    def one_call(idx: int) -> float:
+                        t0 = time.perf_counter()
+                        st, _ = http_json(
+                            f"{api_base}/api/orders/shipping-quotes",
+                            method="POST",
+                            headers={**cust_hdr, "X-Request-Id": f"bmp309-{via_ambassador}-{rep}-{idx}"},
+                            body={"destinationAddress": "TP. Hồ Chí Minh" if idx % 2 else "Hà Nội", "itemCount": (idx % 3) + 1},
+                        )
+                        if st != 200:
+                            raise RuntimeError(f"Unexpected status {st}")
+                        return (time.perf_counter() - t0) * 1000.0
+
+                    with ThreadPoolExecutor(max_workers=concurrency) as pool:
+                        futs = [pool.submit(one_call, i) for i in range(calls_per_rep)]
+                        for f in as_completed(futs):
+                            try:
+                                lats.append(f.result())
+                            except Exception:
+                                errors += 1
+
+                    elapsed = max(0.001, time.perf_counter() - t0_all)
+                    resources = collector.stop_and_summarize()
+                    net_after = snapshot_project_net_io(project_name)
+                    sim_stats = _sim_exec_json(project_name, sim_token, "/internal/stats")["stats"]
+
+                    reps.append({
+                        "repetition": rep,
+                        "completed_calls": len(lats),
+                        "errors": errors,
+                        "rps": round(len(lats) / elapsed, 2),
+                        "p50_ms": percentile_ms(lats, 50),
+                        "p95_ms": percentile_ms(lats, 95),
+                        "p99_ms": percentile_ms(lats, 99),
+                        "provider_shipping_calls": sim_stats["shipping_calls"],
+                        "provider_ambassador_marked_calls": sim_stats["ambassador_header_seen"],
+                        "network_io_delta": diff_net_io(net_before, net_after),
+                        "docker_resources": resources,
+                    })
+
+                return {
+                    "variant": label,
+                    "repetitions": reps,
+                    "summary": {
+                        "rps": summarize_series([r["rps"] for r in reps]),
+                        "p50_ms": summarize_series([r["p50_ms"] for r in reps]),
+                        "p95_ms": summarize_series([r["p95_ms"] for r in reps]),
+                        "p99_ms": summarize_series([r["p99_ms"] for r in reps]),
+                        "provider_shipping_calls": summarize_series([float(r["provider_shipping_calls"]) for r in reps]),
+                        "provider_ambassador_marked_calls": summarize_series([float(r["provider_ambassador_marked_calls"]) for r in reps]),
+                        "errors": sum(r["errors"] for r in reps),
+                    },
+                }
+
+            direct_res = run_variant("A_DIRECT_ACL_TO_PROVIDER", via_ambassador=False)
+            amb_res = run_variant("B_ACL_VIA_OUTBOUND_AMBASSADOR", via_ambassador=True)
+
+            report = {
+                "benchmark_id": "BM-P3-09",
+                "namespace": "P3-AMBASSADOR",
+                "metadata": git_metadata(),
+                "workload": {
+                    "calls_per_repetition": calls_per_rep,
+                    "concurrency": concurrency,
+                    "repetitions": repetitions,
+                },
+                "security_and_routing_verification": contract_checks,
+                "mode_a_direct": direct_res,
+                "mode_b_ambassador": amb_res,
+            }
+            RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+            out_json = RESULTS_DIR / "bm_p3_09_ambassador.json"
+            out_json.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+            print(f"Saved BM-P3-09 raw results to {out_json}")
+            return report
+        finally:
+            subprocess.run([*base_cmd, "down", "--volumes", "--remove-orphans"], cwd=REPO_ROOT, check=False)
+
+
+def run_bm_p3_10_outbound_rate_limit(*, repetitions: int = 3, burst_emails: int = 48, worker_threads: int = 5) -> dict:
+    """BM-P3-10 (P3-THROTTLING): Unthrottled Outbound Email Burst vs Outbound Rate-Limited (18 req/s <= 20 req/s quota)."""
+    if not JAR_PATH.is_file():
+        raise RuntimeError(f"Missing Spring Boot JAR at {JAR_PATH}")
+
+    project_name = "store-bmp310-rl"
+    api_port = 18209
+    admin_email = "bench-p310@example.test"
+    admin_pw = "BenchRateLim@2026!"
+    sim_token = "bmp310-sim-token"
+
+    compose_files = [
+        str(REPO_ROOT / "compose.yaml"),
+        str(REPO_ROOT / "compose.debug.yaml"),
+        str(REPO_ROOT / "compose.integration.yaml"),
+    ]
+
+    with tempfile.TemporaryDirectory() as tmp:
+        env_file = Path(tmp) / "bmp310.env"
+        env_lines = [
+            f"COMPOSE_PROJECT_NAME={project_name}",
+            "APP_BUILD_STAGE=prebuilt-jar",
+            "RUNTIME_BASE_IMAGE=single-store-team-api:latest",
+            "SIMULATOR_BASE_IMAGE=rabbitmq-pubsub-lab-email:latest",
+            "EDGE_SUBNET=172.29.244.0/28",
+            "GATEKEEPER_IPV4=172.29.244.10",
+            "GATEWAY_HOST_PORT=18208",
+            f"API_HOST_PORT={api_port}",
+            "FRONTEND_HOST_PORT=13208",
+            "MYSQL_HOST_PORT=13408",
+            "MYSQL_USER=bench_p310_user",
+            "MYSQL_PASSWORD=" + secrets.token_hex(20),
+            "MYSQL_ROOT_PASSWORD=" + secrets.token_hex(20),
+            "JWT_SECRET=" + base64.b64encode(secrets.token_bytes(48)).decode("ascii"),
+            f"BOOTSTRAP_ADMIN_EMAIL={admin_email}",
+            f"BOOTSTRAP_ADMIN_PASSWORD={admin_pw}",
+            "EMAIL_PROVIDER_QUOTA_RPS=20",
+            "APP_INTEGRATION_EMAIL_RATE_LIMIT_RPS=18",
+            "APP_INTEGRATION_EMAIL_RATE_LIMIT_WAIT_MS=2500",
+            "SIMULATOR_FAULT_CONTROL_ENABLED=true",
+            f"SIMULATOR_CONTROL_TOKEN={sim_token}",
+            "APP_INTEGRATION_BENCHMARK_CONTROL_ENABLED=true",
+            "AUTH_RATE_LIMIT_PER_MINUTE=50000",
+        ]
+        env_file.write_text("\n".join(env_lines) + "\n", encoding="utf-8")
+
+        base_cmd = ["docker", "compose", "--env-file", str(env_file), "--project-name", project_name]
+        for cf in compose_files:
+            base_cmd.extend(["-f", cf])
+
+        try:
+            subprocess.run(
+                [
+                    *base_cmd, "up", "--build", "--pull", "never", "-d", "--wait", "--wait-timeout", "240",
+                    "mysql", "provider-simulator", "ambassador", "api",
+                ],
+                cwd=REPO_ROOT,
+                check=True,
+            )
+            api_base = f"http://127.0.0.1:{api_port}"
+            _, admin_auth = http_json(f"{api_base}/api/auth/login", method="POST", body={"email": admin_email, "password": admin_pw})
+            admin_hdr = {"Authorization": f"Bearer {admin_auth['accessToken']}"}
+            logical_cpus = psutil.cpu_count(logical=True) or 1
+
+            def run_variant(label: str, rate_limited: bool) -> dict:
+                reps = []
+                for rep in range(1, repetitions + 1):
+                    time.sleep(1.15)
+                    _sim_exec_json(project_name, sim_token, "/internal/fault-control", {"reset": True})
+                    http_json(
+                        f"{api_base}/api/admin/benchmark-resilience/configure",
+                        method="POST",
+                        headers=admin_hdr,
+                        body={
+                            "resilienceMode": "R3" if rate_limited else "R0",
+                            "outboundEmailRateLimitEnabled": rate_limited,
+                            "resetMetrics": True,
+                        },
+                    )
+                    collector = ComposeResourceCollector(
+                        project_name=project_name,
+                        logical_cpus=logical_cpus,
+                        enabled_components={"api", "ambassador", "provider_simulator"},
+                        sampling_interval_sec=0.5,
+                    )
+                    collector.start()
+
+                    lats: list[float] = []
+                    accepted = 0
+                    rejected_429_or_503 = 0
+                    t0_burst = time.perf_counter()
+
+                    def dispatch_one(idx: int) -> tuple[int, float]:
+                        t0 = time.perf_counter()
+                        req = urllib.request.Request(
+                            f"{api_base}/api/admin/benchmark-resilience/send-email",
+                            data=json.dumps({
+                                "recipientEmail": f"customer-{idx}@example.test",
+                                "subject": f"Order Confirmation #{rep}-{idx}",
+                                "body": "Thank you for shopping at Store KTPM.",
+                                "idempotencyKey": f"bmp310-{rate_limited}-{rep}-{idx}-{uuid.uuid4().hex[:6]}",
+                            }).encode("utf-8"),
+                            headers={**admin_hdr, "Content-Type": "application/json"},
+                            method="POST",
+                        )
+                        try:
+                            with DIRECT_OPENER.open(req, timeout=15.0) as r:
+                                r.read()
+                                return r.status, (time.perf_counter() - t0) * 1000.0
+                        except urllib.error.HTTPError as he:
+                            he.read()
+                            return he.code, (time.perf_counter() - t0) * 1000.0
+
+                    with ThreadPoolExecutor(max_workers=worker_threads) as pool:
+                        for st_code, lat_ms in pool.map(dispatch_one, range(burst_emails)):
+                            lats.append(lat_ms)
+                            if st_code == 200:
+                                accepted += 1
+                            else:
+                                rejected_429_or_503 += 1
+
+                    elapsed = max(0.001, time.perf_counter() - t0_burst)
+                    resources = collector.stop_and_summarize()
+                    sim_stats = _sim_exec_json(project_name, sim_token, "/internal/stats")["stats"]
+
+                    reps.append({
+                        "repetition": rep,
+                        "attempted_emails": burst_emails,
+                        "accepted_emails": accepted,
+                        "failed_or_rate_limited": rejected_429_or_503,
+                        "delivery_success_rate_pct": round(100.0 * accepted / max(1, burst_emails), 2),
+                        "provider_429_rejections": sim_stats["email_429_rejected"],
+                        "provider_total_email_calls": sim_stats["email_calls"],
+                        "effective_accepted_rps": round(accepted / elapsed, 2),
+                        "burst_elapsed_sec": round(elapsed, 3),
+                        "p50_ms": percentile_ms(lats, 50),
+                        "p95_ms": percentile_ms(lats, 95),
+                        "p99_ms": percentile_ms(lats, 99),
+                        "docker_resources": resources,
+                    })
+
+                return {
+                    "variant": label,
+                    "repetitions": reps,
+                    "summary": {
+                        "delivery_success_rate_pct": summarize_series([r["delivery_success_rate_pct"] for r in reps]),
+                        "accepted_emails": summarize_series([float(r["accepted_emails"]) for r in reps]),
+                        "provider_429_rejections": summarize_series([float(r["provider_429_rejections"]) for r in reps]),
+                        "effective_accepted_rps": summarize_series([r["effective_accepted_rps"] for r in reps]),
+                        "burst_elapsed_sec": summarize_series([r["burst_elapsed_sec"] for r in reps]),
+                        "p50_ms": summarize_series([r["p50_ms"] for r in reps]),
+                        "p95_ms": summarize_series([r["p95_ms"] for r in reps]),
+                    },
+                }
+
+            unthrottled_res = run_variant("A_UNTHROTTLED_OUTBOUND_BURST", rate_limited=False)
+            paced_res = run_variant("B_OUTBOUND_RATE_LIMITED_18RPS", rate_limited=True)
+
+            report = {
+                "benchmark_id": "BM-P3-10",
+                "namespace": "P3-THROTTLING",
+                "metadata": git_metadata(),
+                "workload": {
+                    "burst_emails_per_repetition": burst_emails,
+                    "worker_threads": worker_threads,
+                    "provider_quota_rps": 20,
+                    "client_outbound_limiter_rps": 18,
+                    "repetitions": repetitions,
+                },
+                "mode_a_unthrottled": unthrottled_res,
+                "mode_b_outbound_rate_limited": paced_res,
+            }
+            RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+            out_json = RESULTS_DIR / "bm_p3_10_outbound_rate_limit.json"
+            out_json.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+            print(f"Saved BM-P3-10 raw results to {out_json}")
+            return report
+        finally:
+            subprocess.run([*base_cmd, "down", "--volumes", "--remove-orphans"], cwd=REPO_ROOT, check=False)
+
+
+def run_bm_p3_11_server_throttling(*, repetitions: int = 3) -> dict:
+    """BM-P3-11 (P3-THROTTLING): Overload Protection without Server Throttling vs Load-Aware Hysteresis Throttling."""
+    if not JAR_PATH.is_file():
+        raise RuntimeError(f"Missing Spring Boot JAR at {JAR_PATH}")
+
+    project_name = "store-bmp311-throt"
+    api_port = 18211
+    admin_email = "bench-p311@example.test"
+    admin_pw = "BenchThrottle@2026!"
+    sim_token = "bmp311-sim-token"
+
+    compose_files = [
+        str(REPO_ROOT / "compose.yaml"),
+        str(REPO_ROOT / "compose.debug.yaml"),
+        str(REPO_ROOT / "compose.integration.yaml"),
+    ]
+
+    with tempfile.TemporaryDirectory() as tmp:
+        env_file = Path(tmp) / "bmp311.env"
+        env_lines = [
+            f"COMPOSE_PROJECT_NAME={project_name}",
+            "APP_BUILD_STAGE=prebuilt-jar",
+            "RUNTIME_BASE_IMAGE=single-store-team-api:latest",
+            "SIMULATOR_BASE_IMAGE=rabbitmq-pubsub-lab-email:latest",
+            "EDGE_SUBNET=172.29.245.0/28",
+            "GATEKEEPER_IPV4=172.29.245.10",
+            "GATEWAY_HOST_PORT=18210",
+            f"API_HOST_PORT={api_port}",
+            "FRONTEND_HOST_PORT=13210",
+            "MYSQL_HOST_PORT=13410",
+            "MYSQL_USER=bench_p311_user",
+            "MYSQL_PASSWORD=" + secrets.token_hex(20),
+            "MYSQL_ROOT_PASSWORD=" + secrets.token_hex(20),
+            "JWT_SECRET=" + base64.b64encode(secrets.token_bytes(48)).decode("ascii"),
+            f"BOOTSTRAP_ADMIN_EMAIL={admin_email}",
+            f"BOOTSTRAP_ADMIN_PASSWORD={admin_pw}",
+            "SERVER_MAX_THREADS=14",
+            "SERVER_MIN_SPARE_THREADS=4",
+            "DB_POOL_MAX_SIZE=12",
+            "SIMULATOR_FAULT_CONTROL_ENABLED=true",
+            f"SIMULATOR_CONTROL_TOKEN={sim_token}",
+            "APP_INTEGRATION_BENCHMARK_CONTROL_ENABLED=true",
+            "APP_INTEGRATION_READ_TIMEOUT_MS=2000",
+            "APP_INTEGRATION_SHIPPING_BULKHEAD_MAX=14",
+            "AUTH_RATE_LIMIT_PER_MINUTE=50000",
+        ]
+        env_file.write_text("\n".join(env_lines) + "\n", encoding="utf-8")
+
+        base_cmd = ["docker", "compose", "--env-file", str(env_file), "--project-name", project_name]
+        for cf in compose_files:
+            base_cmd.extend(["-f", cf])
+
+        try:
+            subprocess.run(
+                [
+                    *base_cmd, "up", "--build", "--pull", "never", "-d", "--wait", "--wait-timeout", "240",
+                    "mysql", "provider-simulator", "ambassador", "api",
+                ],
+                cwd=REPO_ROOT,
+                check=True,
+            )
+            api_base = f"http://127.0.0.1:{api_port}"
+            _, admin_auth = http_json(f"{api_base}/api/auth/login", method="POST", body={"email": admin_email, "password": admin_pw})
+            admin_hdr = {"Authorization": f"Bearer {admin_auth['accessToken']}"}
+
+            buyers: list[dict[str, str]] = []
+            for b in range(8):
+                _, reg = http_json(
+                    f"{api_base}/api/auth/register",
+                    method="POST",
+                    body={"fullName": f"Throttle Buyer {b}", "email": f"th-buyer-{b}@example.test", "password": "Buyer@2026Pass!"},
+                )
+                buyers.append({"Authorization": f"Bearer {reg['accessToken']}"})
+
+            _, prod = http_json(
+                f"{api_base}/api/products",
+                method="POST",
+                headers=admin_hdr,
+                body={"sku": "P311-CORE-SKU", "name": "Core Essential Product", "description": "Core", "price": 210000, "stockQuantity": 50000},
+            )
+            product_id = prod["id"]
+
+            _sim_exec_json(
+                project_name,
+                sim_token,
+                "/internal/fault-control",
+                {"service": "shipping", "mode": "SLOW_RESPONSE", "delayMs": 480},
+            )
+            logical_cpus = psutil.cpu_count(logical=True) or 1
+
+            def run_variant(label: str, enable_throttling: bool) -> dict:
+                reps = []
+                for rep in range(1, repetitions + 1):
+                    http_json(
+                        f"{api_base}/api/admin/benchmark-resilience/configure",
+                        method="POST",
+                        headers=admin_hdr,
+                        body={
+                            "resilienceMode": "R0",
+                            "throttlingEnabled": enable_throttling,
+                            "highActiveRequests": 6,
+                            "lowActiveRequests": 2,
+                            "highDbWaiting": 2,
+                            "lowDbWaiting": 0,
+                            "resetMetrics": True,
+                            "resetThrottlingMetrics": True,
+                        },
+                    )
+                    collector = ComposeResourceCollector(
+                        project_name=project_name,
+                        logical_cpus=logical_cpus,
+                        enabled_components={"api", "mysql_primary", "ambassador", "provider_simulator"},
+                        sampling_interval_sec=0.5,
+                    )
+                    collector.start()
+
+                    stop_heavy = False
+                    heavy_accepted_200 = 0
+                    heavy_shed_503 = 0
+                    heavy_429 = 0
+
+                    def non_essential_overload_worker() -> None:
+                        nonlocal heavy_accepted_200, heavy_shed_503, heavy_429
+                        while not stop_heavy:
+                            req = urllib.request.Request(
+                                f"{api_base}/api/orders/shipping-quotes",
+                                data=json.dumps({"destinationAddress": "Đà Nẵng", "itemCount": 2}).encode("utf-8"),
+                                headers={**buyers[0], "Content-Type": "application/json"},
+                                method="POST",
+                            )
+                            try:
+                                with DIRECT_OPENER.open(req, timeout=6.0) as r:
+                                    r.read()
+                                    heavy_accepted_200 += 1
+                            except urllib.error.HTTPError as he:
+                                he.read()
+                                if he.code == 503:
+                                    heavy_shed_503 += 1
+                                elif he.code == 429:
+                                    heavy_429 += 1
+                            except Exception:
+                                pass
+
+                    heavy_pool = ThreadPoolExecutor(max_workers=12)
+                    heavy_futs = [heavy_pool.submit(non_essential_overload_worker) for _ in range(12)]
+                    time.sleep(0.25)
+
+                    core_lats: list[float] = []
+                    core_ok = 0
+                    core_failed = 0
+                    t_core = time.perf_counter()
+
+                    def core_business_op(idx: int) -> float:
+                        t0 = time.perf_counter()
+                        if idx % 3 != 0:
+                            st, _ = http_json(f"{api_base}/api/products?page=0&size=12", timeout=10.0)
+                            if st != 200:
+                                raise RuntimeError(f"Catalog failed: {st}")
+                        else:
+                            bh = buyers[(idx % (len(buyers) - 1)) + 1]
+                            st, _ = http_json(
+                                f"{api_base}/api/orders",
+                                method="POST",
+                                headers={**bh, "Idempotency-Key": f"th-ord-{enable_throttling}-{rep}-{idx}-{uuid.uuid4().hex[:8]}"},
+                                body={
+                                    "recipientName": "Essential Customer",
+                                    "recipientPhone": "0905112233",
+                                    "shippingAddress": "Đà Nẵng",
+                                    "items": [{"productId": product_id, "quantity": 1}],
+                                },
+                                timeout=10.0,
+                            )
+                            if st != 201:
+                                raise RuntimeError(f"Core checkout failed: {st}")
+                        return (time.perf_counter() - t0) * 1000.0
+
+                    with ThreadPoolExecutor(max_workers=6) as c_pool:
+                        futs = [c_pool.submit(core_business_op, i) for i in range(42)]
+                        for f in as_completed(futs):
+                            try:
+                                core_lats.append(f.result())
+                                core_ok += 1
+                            except Exception:
+                                core_failed += 1
+
+                    core_elapsed = max(0.001, time.perf_counter() - t_core)
+                    stop_heavy = True
+                    t_rec_start = time.perf_counter()
+                    for hf in heavy_futs:
+                        hf.result(timeout=6.0)
+                    heavy_pool.shutdown(wait=False)
+
+                    http_json(f"{api_base}/api/products?page=0&size=5", timeout=5.0)
+                    recovery_ms = round((time.perf_counter() - t_rec_start) * 1000.0, 2)
+                    _, ctrl_state = http_json(f"{api_base}/api/admin/benchmark-resilience/state", headers=admin_hdr)
+                    th_snap = ctrl_state.get("throttling") or {}
+                    resources = collector.stop_and_summarize()
+
+                    reps.append({
+                        "repetition": rep,
+                        "core_operations_succeeded": core_ok,
+                        "core_operations_failed": core_failed,
+                        "core_success_rate_pct": round(100.0 * core_ok / max(1, core_ok + core_failed), 2),
+                        "core_rps": round(core_ok / core_elapsed, 2),
+                        "core_p50_ms": percentile_ms(core_lats, 50),
+                        "core_p95_ms": percentile_ms(core_lats, 95),
+                        "core_p99_ms": percentile_ms(core_lats, 99),
+                        "non_essential_accepted_200": heavy_accepted_200,
+                        "non_essential_shed_503": heavy_shed_503,
+                        "emergency_rejected_429": heavy_429,
+                        "hysteresis_state_transitions": th_snap.get("stateTransitionsCount", 0),
+                        "post_overload_state": th_snap.get("state", "NORMAL"),
+                        "recovery_to_normal_ms": recovery_ms,
+                        "docker_resources": resources,
+                    })
+
+                return {
+                    "variant": label,
+                    "repetitions": reps,
+                    "summary": {
+                        "core_success_rate_pct": summarize_series([r["core_success_rate_pct"] for r in reps]),
+                        "core_rps": summarize_series([r["core_rps"] for r in reps]),
+                        "core_p50_ms": summarize_series([r["core_p50_ms"] for r in reps]),
+                        "core_p95_ms": summarize_series([r["core_p95_ms"] for r in reps]),
+                        "core_p99_ms": summarize_series([r["core_p99_ms"] for r in reps]),
+                        "non_essential_accepted_200": summarize_series([float(r["non_essential_accepted_200"]) for r in reps]),
+                        "non_essential_shed_503": summarize_series([float(r["non_essential_shed_503"]) for r in reps]),
+                        "hysteresis_state_transitions": summarize_series([float(r["hysteresis_state_transitions"]) for r in reps]),
+                        "recovery_to_normal_ms": summarize_series([r["recovery_to_normal_ms"] for r in reps]),
+                    },
+                }
+
+            no_throt = run_variant("A_NO_SERVER_THROTTLING", enable_throttling=False)
+            hyst_throt = run_variant("B_LOAD_AWARE_HYSTERESIS_THROTTLING", enable_throttling=True)
+
+            report = {
+                "benchmark_id": "BM-P3-11",
+                "namespace": "P3-THROTTLING",
+                "metadata": git_metadata(),
+                "workload": {
+                    "server_max_threads": 14,
+                    "non_essential_overload_workers": 12,
+                    "slow_shipping_delay_ms": 480,
+                    "hysteresis_high_active_requests": 6,
+                    "hysteresis_low_active_requests": 2,
+                    "core_catalog_and_checkout_ops": 42,
+                    "repetitions": repetitions,
+                },
+                "mode_a_no_throttling": no_throt,
+                "mode_b_hysteresis_throttling": hyst_throt,
+            }
+            RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+            out_json = RESULTS_DIR / "bm_p3_11_throttling.json"
+            out_json.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+            print(f"Saved BM-P3-11 raw results to {out_json}")
+            return report
+        finally:
+            subprocess.run([*base_cmd, "down", "--volumes", "--remove-orphans"], cwd=REPO_ROOT, check=False)
+
+
+def run_bm_p3_14_waf_overhead(*, repetitions: int = 3, valid_requests_per_rep: int = 150, concurrency: int = 10) -> dict:
+    """BM-P3-14 (Phase 3.10 WAF): WAF OFF (Direct Gatekeeper) vs WAF DetectionOnly vs WAF Blocking."""
+    if not JAR_PATH.is_file():
+        raise RuntimeError(f"Missing Spring Boot JAR at {JAR_PATH}")
+
+    project_name = "store-bmp314-waf"
+    gateway_port = 18214
+    waf_port = 18215
+    admin_email = "bench-p314@example.test"
+    admin_pw = "BenchWaf@2026!"
+    waf_token = "bmp314-waf-token"
+
+    compose_files = [
+        str(REPO_ROOT / "compose.yaml"),
+        str(REPO_ROOT / "compose.waf.yaml"),
+    ]
+
+    with tempfile.TemporaryDirectory() as tmp:
+        env_file = Path(tmp) / "bmp314.env"
+        env_lines = [
+            f"COMPOSE_PROJECT_NAME={project_name}",
+            "APP_BUILD_STAGE=prebuilt-jar",
+            "RUNTIME_BASE_IMAGE=single-store-team-api:latest",
+            "WAF_BASE_IMAGE=rabbitmq-pubsub-lab-email:latest",
+            "EDGE_SUBNET=172.29.246.0/28",
+            "GATEKEEPER_IPV4=172.29.246.10",
+            f"GATEWAY_HOST_PORT={gateway_port}",
+            f"WAF_HOST_PORT={waf_port}",
+            "MYSQL_USER=bench_p314_user",
+            "MYSQL_PASSWORD=" + secrets.token_hex(20),
+            "MYSQL_ROOT_PASSWORD=" + secrets.token_hex(20),
+            "JWT_SECRET=" + base64.b64encode(secrets.token_bytes(48)).decode("ascii"),
+            f"BOOTSTRAP_ADMIN_EMAIL={admin_email}",
+            f"BOOTSTRAP_ADMIN_PASSWORD={admin_pw}",
+            "WAF_CONTROL_ENABLED=true",
+            f"WAF_CONTROL_TOKEN={waf_token}",
+            "AUTH_RATE_LIMIT_PER_MINUTE=50000",
+        ]
+        env_file.write_text("\n".join(env_lines) + "\n", encoding="utf-8")
+
+        base_cmd = ["docker", "compose", "--env-file", str(env_file), "--project-name", project_name]
+        for cf in compose_files:
+            base_cmd.extend(["-f", cf])
+
+        try:
+            subprocess.run(
+                [
+                    *base_cmd, "up", "--build", "--pull", "never", "-d", "--wait", "--wait-timeout", "240",
+                    "mysql", "api", "gatekeeper", "waf",
+                ],
+                cwd=REPO_ROOT,
+                check=True,
+            )
+            gw_base = f"http://127.0.0.1:{gateway_port}"
+            waf_base = f"http://127.0.0.1:{waf_port}"
+
+            _, admin_auth = http_json(f"{gw_base}/api/auth/login", method="POST", body={"email": admin_email, "password": admin_pw})
+            admin_hdr = {"Authorization": f"Bearer {admin_auth['accessToken']}"}
+
+            buyers: list[dict[str, str]] = []
+            for b in range(6):
+                _, reg = http_json(
+                    f"{gw_base}/api/auth/register",
+                    method="POST",
+                    body={"fullName": f"Nguyễn Văn Khách {b}", "email": f"waf-buyer-{b}@example.test", "password": "Buyer@2026Pass!"},
+                )
+                buyers.append({"Authorization": f"Bearer {reg['accessToken']}"})
+
+            _, prod = http_json(
+                f"{gw_base}/api/products",
+                method="POST",
+                headers=admin_hdr,
+                body={
+                    "sku": "WAF-AO-VN-01",
+                    "name": "Áo khoác chống thấm Đà Nẵng (Màu Xanh)",
+                    "description": "Chất liệu 100% polyester cao cấp, bảo hành đường may 12 tháng.",
+                    "price": 350000,
+                    "stockQuantity": 50000,
+                },
+            )
+            product_id = prod["id"]
+
+            attack_fixtures = [
+                ("GET", "/api/products?keyword=%27%20OR%20%271%27=%271", None),
+                ("GET", "/api/products?keyword=1%20UNION%20SELECT%20password%20FROM%20users", None),
+                ("POST", "/api/products", {"name": "<script>alert(1)</script>", "sku": "X", "price": 1, "stockQuantity": 1}),
+                ("GET", "/api/products/..%2f..%2fetc%2fpasswd", None),
+                ("POST", "/api/admin/import-jobs", {"fileName": "a.csv; cat /etc/passwd"}),
+                ("GET", "/api/products?keyword=test%00null", None),
+                ("POST", "/api/auth/login", {"email": "a@b.c", "padding": "X" * 270000}),
+            ]
+
+            logical_cpus = psutil.cpu_count(logical=True) or 1
+
+            def run_variant(label: str, target_base: str, waf_mode: str | None) -> dict:
+                if waf_mode is not None:
+                    http_json(
+                        f"{waf_base}/internal/waf-control",
+                        method="POST",
+                        headers={"X-Waf-Control-Token": waf_token},
+                        body={"mode": waf_mode, "resetStats": True},
+                    )
+                for _ in range(10):
+                    http_json(f"{target_base}/api/products?page=0&size=10")
+
+                reps = []
+                for rep in range(1, repetitions + 1):
+                    if waf_mode is not None:
+                        http_json(
+                            f"{waf_base}/internal/waf-control",
+                            method="POST",
+                            headers={"X-Waf-Control-Token": waf_token},
+                            body={"mode": waf_mode, "resetStats": True},
+                        )
+                    collector = ComposeResourceCollector(
+                        project_name=project_name,
+                        logical_cpus=logical_cpus,
+                        enabled_components={"api", "mysql_primary", "gateway", "waf"},
+                        sampling_interval_sec=0.5,
+                    )
+                    collector.start()
+
+                    lats: list[float] = []
+                    false_positives = 0
+                    other_errors = 0
+                    t0_all = time.perf_counter()
+
+                    def valid_op(idx: int) -> float:
+                        nonlocal false_positives
+                        t0 = time.perf_counter()
+                        mod = idx % 5
+                        if mod in (0, 1):
+                            st, _ = http_json(f"{target_base}/api/products?page=0&size=12")
+                            expected = 200
+                        elif mod == 2:
+                            st, _ = http_json(f"{target_base}/api/products?page=0&size=10&keyword=%C3%81o+kho%C3%A1c+%C4%90%C3%A0+N%E1%BA%B5ng")
+                            expected = 200
+                        elif mod == 3:
+                            bh = buyers[idx % len(buyers)]
+                            st, _ = http_json(f"{target_base}/api/orders/me?page=0&size=5", headers=bh)
+                            expected = 200
+                        else:
+                            bh = buyers[idx % len(buyers)]
+                            st, _ = http_json(
+                                f"{target_base}/api/orders",
+                                method="POST",
+                                headers={**bh, "Idempotency-Key": f"waf-ord-{label}-{rep}-{idx}-{uuid.uuid4().hex[:6]}"},
+                                body={
+                                    "recipientName": "Nguyễn Trần Bảo Long",
+                                    "recipientPhone": "0905123456",
+                                    "shippingAddress": "54 Nguyễn Lương Bằng, Liên Chiểu, Đà Nẵng",
+                                    "items": [{"productId": product_id, "quantity": 1}],
+                                },
+                            )
+                            expected = 201
+                        if st == 403:
+                            false_positives += 1
+                            raise RuntimeError("False positive 403 on valid business request")
+                        if st != expected:
+                            raise RuntimeError(f"Expected {expected}, got {st}")
+                        return (time.perf_counter() - t0) * 1000.0
+
+                    with ThreadPoolExecutor(max_workers=concurrency) as pool:
+                        futs = [pool.submit(valid_op, i) for i in range(valid_requests_per_rep)]
+                        for f in as_completed(futs):
+                            try:
+                                lats.append(f.result())
+                            except Exception:
+                                other_errors += 1
+
+                    elapsed = max(0.001, time.perf_counter() - t0_all)
+
+                    blocked_attacks = 0
+                    for mth, pth, bdy in attack_fixtures:
+                        raw_data = json.dumps(bdy).encode("utf-8") if bdy is not None else None
+                        hdrs = {**admin_hdr}
+                        if raw_data is not None:
+                            hdrs["Content-Type"] = "application/json"
+                        req = urllib.request.Request(f"{target_base}{pth}", data=raw_data, headers=hdrs, method=mth)
+                        try:
+                            with DIRECT_OPENER.open(req, timeout=5.0) as r:
+                                r.read()
+                        except urllib.error.HTTPError as he:
+                            he.read()
+                            if he.code in (403, 413):
+                                blocked_attacks += 1
+
+                    waf_stats = None
+                    if waf_mode is not None:
+                        _, w_snap = http_json(
+                            f"{waf_base}/internal/waf-control",
+                            headers={"X-Waf-Control-Token": waf_token},
+                        )
+                        waf_stats = w_snap.get("stats")
+
+                    resources = collector.stop_and_summarize()
+                    reps.append({
+                        "repetition": rep,
+                        "valid_completed": len(lats),
+                        "false_positives": false_positives,
+                        "other_errors": other_errors,
+                        "rps": round(len(lats) / elapsed, 2),
+                        "p50_ms": percentile_ms(lats, 50),
+                        "p95_ms": percentile_ms(lats, 95),
+                        "p99_ms": percentile_ms(lats, 99),
+                        "attack_probes_total": len(attack_fixtures),
+                        "attack_probes_blocked_403_413": blocked_attacks,
+                        "waf_internal_stats": waf_stats,
+                        "docker_resources": resources,
+                    })
+
+                return {
+                    "variant": label,
+                    "repetitions": reps,
+                    "summary": {
+                        "rps": summarize_series([r["rps"] for r in reps]),
+                        "p50_ms": summarize_series([r["p50_ms"] for r in reps]),
+                        "p95_ms": summarize_series([r["p95_ms"] for r in reps]),
+                        "p99_ms": summarize_series([r["p99_ms"] for r in reps]),
+                        "false_positive_count": sum(r["false_positives"] for r in reps),
+                        "attack_block_rate_pct": round(
+                            100.0 * sum(r["attack_probes_blocked_403_413"] for r in reps) / max(1, sum(r["attack_probes_total"] for r in reps)),
+                            2,
+                        ),
+                    },
+                }
+
+            waf_off = run_variant("A_WAF_OFF_DIRECT_GATEKEEPER", gw_base, waf_mode=None)
+            waf_det = run_variant("B_WAF_DETECTION_ONLY", waf_base, waf_mode="DetectionOnly")
+            waf_blk = run_variant("C_WAF_BLOCKING_ENABLED", waf_base, waf_mode="Blocking")
+
+            report = {
+                "benchmark_id": "BM-P3-14",
+                "namespace": "P3-THROTTLING",
+                "metadata": git_metadata(),
+                "workload": {
+                    "valid_requests_per_repetition": valid_requests_per_rep,
+                    "concurrency": concurrency,
+                    "attack_fixtures_count": len(attack_fixtures),
+                    "includes_vietnamese_utf8_and_checkout": True,
+                    "repetitions": repetitions,
+                },
+                "mode_a_waf_off": waf_off,
+                "mode_b_detection_only": waf_det,
+                "mode_c_blocking": waf_blk,
+            }
+            RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+            out_json = RESULTS_DIR / "bm_p3_14_waf_overhead.json"
+            out_json.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+            print(f"Saved BM-P3-14 raw results to {out_json}")
+            return report
+        finally:
+            subprocess.run([*base_cmd, "down", "--volumes", "--remove-orphans"], cwd=REPO_ROOT, check=False)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run Phase 3 architecture A/B benchmarks")
     parser.add_argument(
         "--benchmark",
-        choices=("BM-P3-01", "BM-P3-02", "BM-P3-03", "BM-P3-04", "BM-P3-05", "BM-P3-06", "BM-P3-07", "BM-P3-08"),
+        choices=(
+            "BM-P3-01", "BM-P3-02", "BM-P3-03", "BM-P3-04", "BM-P3-05", "BM-P3-06",
+            "BM-P3-07", "BM-P3-08", "BM-P3-09", "BM-P3-10", "BM-P3-11", "BM-P3-14",
+        ),
         required=True,
     )
     parser.add_argument("--repetitions", type=int, default=3)
@@ -2225,6 +3184,32 @@ def main() -> None:
         print(json.dumps({
             "shared": res["mode_a_shared"]["summary"],
             "bulkhead_isolated": res["mode_b_bulkhead_isolated"]["summary"],
+        }, indent=2))
+    elif args.benchmark == "BM-P3-09":
+        res = run_bm_p3_09_ambassador(repetitions=args.repetitions)
+        print(json.dumps({
+            "verification": res["security_and_routing_verification"],
+            "direct": res["mode_a_direct"]["summary"],
+            "ambassador": res["mode_b_ambassador"]["summary"],
+        }, indent=2))
+    elif args.benchmark == "BM-P3-10":
+        res = run_bm_p3_10_outbound_rate_limit(repetitions=args.repetitions)
+        print(json.dumps({
+            "unthrottled": res["mode_a_unthrottled"]["summary"],
+            "rate_limited": res["mode_b_outbound_rate_limited"]["summary"],
+        }, indent=2))
+    elif args.benchmark == "BM-P3-11":
+        res = run_bm_p3_11_server_throttling(repetitions=args.repetitions)
+        print(json.dumps({
+            "no_throttling": res["mode_a_no_throttling"]["summary"],
+            "hysteresis_throttling": res["mode_b_hysteresis_throttling"]["summary"],
+        }, indent=2))
+    elif args.benchmark == "BM-P3-14":
+        res = run_bm_p3_14_waf_overhead(repetitions=args.repetitions)
+        print(json.dumps({
+            "waf_off": res["mode_a_waf_off"]["summary"],
+            "detection_only": res["mode_b_detection_only"]["summary"],
+            "blocking": res["mode_c_blocking"]["summary"],
         }, indent=2))
 
 

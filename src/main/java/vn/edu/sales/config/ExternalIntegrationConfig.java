@@ -47,6 +47,7 @@ public class ExternalIntegrationConfig {
 
     @Bean
     ProviderResilienceCoordinator providerResilienceCoordinator(
+            ProviderHttpTransport transport,
             @Value("${app.integration.resilience-mode:R3}") String resilienceMode,
             @Value("${app.integration.bulkhead-isolated:true}") boolean bulkheadIsolated,
             @Value("${app.integration.outbound-email-rate-limit-enabled:true}") boolean outboundEmailRateLimitEnabled,
@@ -62,9 +63,9 @@ public class ExternalIntegrationConfig {
             @Value("${app.integration.bulkhead.email-max-concurrent:8}") int emailBulkheadMax,
             @Value("${app.integration.bulkhead.max-wait-ms:40}") long bulkheadMaxWaitMs,
             @Value("${app.integration.email-rate-limit-rps:18}") int emailRateLimitRps,
-            @Value("${app.integration.email-rate-limit-wait-ms:800}") long emailRateLimitWaitMs
+            @Value("${app.integration.email-rate-limit-wait-ms:2500}") long emailRateLimitWaitMs
     ) {
-        return new ProviderResilienceCoordinator(
+        ProviderResilienceCoordinator coordinator = new ProviderResilienceCoordinator(
                 resilienceMode,
                 bulkheadIsolated,
                 outboundEmailRateLimitEnabled,
@@ -82,6 +83,8 @@ public class ExternalIntegrationConfig {
                 emailRateLimitRps,
                 emailRateLimitWaitMs
         );
+        coordinator.attachTransport(transport);
+        return coordinator;
     }
 
     @Bean

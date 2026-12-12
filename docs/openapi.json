@@ -1672,6 +1672,91 @@
         }
       }
     },
+    "/api/internal/health/live": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "operationId": "getInternalLiveness",
+        "summary": "Kiểm tra liveness tiến trình nội bộ (không truy vấn DB, RabbitMQ hay Object Storage)",
+        "description": "Quyền: Loopback nội bộ hoặc ADMIN. Bị chặn tại Nginx Gatekeeper công khai (403 BLOCKED_BY_GATEKEEPER).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Tiến trình JVM đang hoạt động.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/internal/health/ready": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "operationId": "getInternalReadiness",
+        "summary": "Kiểm tra readiness theo vai trò tiến trình (API hoặc JOB_WORKER)",
+        "description": "Quyền: Loopback nội bộ hoặc ADMIN. Trả 200 khi READY/READY_DEGRADED và 503 khi dependency bắt buộc không sẵn sàng.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Tiến trình sẵn sàng phục vụ theo vai trò.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "description": "Dependency bắt buộc không sẵn sàng.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/internal/telemetry": {
       "get": {
         "tags": [

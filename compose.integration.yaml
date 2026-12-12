@@ -1,8 +1,9 @@
-# Phase 3.5 & 3.6 External Provider Simulator overlay (Shipping, Payment, Email, Legacy Shop).
+# Phase 3.5–3.7 External Provider Simulator & Outbound Ambassador overlay.
 # Usage: docker compose -f compose.yaml -f compose.integration.yaml up --build -d --wait
-# Security invariant: Provider Simulator runs strictly inside `integration_net` (internal: true) in deployment;
-# fault injection control endpoints are disabled (`SIMULATOR_FAULT_CONTROL_ENABLED=false`) unless explicitly enabled
-# in isolated test/benchmark profiles.
+# Security invariants (Section X.5 & XX):
+#   - Both `ambassador` and `provider-simulator` reside strictly on internal `integration_net` (zero host ports).
+#   - `api` talks to `http://ambassador:8095` without holding provider API credentials; `ambassador` injects
+#     `X-Provider-Api-Key`, enforces outbound path allowlist, propagates `X-Request-Id`, and disables proxy retries.
 services:
   provider-simulator:
     build:
@@ -13,7 +14,7 @@ services:
       SIMULATOR_BIND_HOST: "0.0.0.0"
       SIMULATOR_PORT: "8090"
       EMAIL_QUOTA_RPS: ${EMAIL_PROVIDER_QUOTA_RPS:-20}
-      PROVIDER_EXPECTED_API_KEY: ${PROVIDER_EXPECTED_API_KEY:-}
+      PROVIDER_EXPECTED_API_KEY: ${PROVIDER_EXPECTED_API_KEY:-store-ambassador-secret-key}
       SIMULATOR_FAULT_CONTROL_ENABLED: ${SIMULATOR_FAULT_CONTROL_ENABLED:-false}
       SIMULATOR_CONTROL_TOKEN: ${SIMULATOR_CONTROL_TOKEN:-sim-test-control-token}
     networks:
@@ -25,13 +26,33 @@ services:
       retries: 15
       start_period: 5s
 
-  api:
+  ambassador:
+    image: nginx:1.27-alpine
+    environment:
+      AMBASSADOR_UPSTREAM_HOST: ${AMBASSADOR_UPSTREAM_HOST:-provider-simulator}
+      AMBASSADOR_UPSTREAM_PORT: ${AMBASSADOR_UPSTREAM_PORT:-8090}
+      AMBASSADOR_PROVIDER_API_KEY: ${PROVIDER_EXPECTED_API_KEY:-store-ambassador-secret-key}
+    volumes:
+      - ./deploy/nginx/ambassador.conf.template:/etc/nginx/templates/default.conf.template:ro
     depends_on:
       provider-simulator:
         condition: service_healthy
+    networks:
+      - integration_net
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8095/ambassador/health >/dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 5s
+
+  api:
+    depends_on:
+      ambassador:
+        condition: service_healthy
     environment:
       APP_INTEGRATION_ENABLED: "true"
-      APP_INTEGRATION_BASE_URL: ${APP_INTEGRATION_BASE_URL:-http://provider-simulator:8090}
+      APP_INTEGRATION_BASE_URL: ${APP_INTEGRATION_BASE_URL:-http://ambassador:8095}
       APP_INTEGRATION_PROVIDER_API_KEY: ${APP_INTEGRATION_PROVIDER_API_KEY:-}
       APP_INTEGRATION_RESILIENCE_MODE: ${APP_INTEGRATION_RESILIENCE_MODE:-R3}
       APP_INTEGRATION_READ_TIMEOUT_MS: ${APP_INTEGRATION_READ_TIMEOUT_MS:-900}
@@ -44,8 +65,13 @@ services:
       APP_INTEGRATION_CB_WAIT_OPEN_MS: ${APP_INTEGRATION_CB_WAIT_OPEN_MS:-5000}
       APP_INTEGRATION_OUTBOUND_EMAIL_RATE_LIMIT_ENABLED: ${APP_INTEGRATION_OUTBOUND_EMAIL_RATE_LIMIT_ENABLED:-true}
       APP_INTEGRATION_EMAIL_RATE_LIMIT_RPS: ${APP_INTEGRATION_EMAIL_RATE_LIMIT_RPS:-18}
-      APP_INTEGRATION_EMAIL_RATE_LIMIT_WAIT_MS: ${APP_INTEGRATION_EMAIL_RATE_LIMIT_WAIT_MS:-800}
+      APP_INTEGRATION_EMAIL_RATE_LIMIT_WAIT_MS: ${APP_INTEGRATION_EMAIL_RATE_LIMIT_WAIT_MS:-2500}
       APP_INTEGRATION_BENCHMARK_CONTROL_ENABLED: ${APP_INTEGRATION_BENCHMARK_CONTROL_ENABLED:-false}
+      APP_THROTTLING_ENABLED: ${APP_THROTTLING_ENABLED:-true}
+      APP_THROTTLING_HIGH_ACTIVE: ${APP_THROTTLING_HIGH_ACTIVE:-60}
+      APP_THROTTLING_LOW_ACTIVE: ${APP_THROTTLING_LOW_ACTIVE:-25}
+      APP_THROTTLING_HIGH_DB_WAIT: ${APP_THROTTLING_HIGH_DB_WAIT:-4}
+      APP_THROTTLING_LOW_DB_WAIT: ${APP_THROTTLING_LOW_DB_WAIT:-0}
     networks:
       - integration_net
 

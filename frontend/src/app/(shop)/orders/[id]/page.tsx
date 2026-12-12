@@ -6,14 +6,14 @@ import RequireAuth from '@/components/RequireAuth';
 import {
   cancelMyOrder,
   createOrSyncMyOrderShipment,
-  getMyOrderById,
   getMyOrderFulfillment,
   initiateMyOrderPayment,
   reconcileMyOrderPayment,
 } from '@/features/orders/api/orderApi';
 import { ORDER_STATUS_LABEL } from '@/lib/order';
 import { formatDateTime, formatVND } from '@/lib/format';
-import { ApiRequestError } from '@/lib/http/client';
+import { ApiRequestError, getStoredToken } from '@/lib/http/client';
+import type { CustomerOrderDetailBffResponse } from '@/lib/types/bff';
 import type { Order, OrderFulfillmentView } from '@/lib/types/models';
 
 const PAYMENT_STATUS_LABELS: Record<string, string> = {
@@ -35,10 +35,31 @@ function OrderDetailInner() {
   const { id } = useParams();
   const [order, setOrder] = useState<Order | null>(null);
   const [fulfillment, setFulfillment] = useState<OrderFulfillmentView | null>(null);
+  const [orderNotifications, setOrderNotifications] = useState<
+    CustomerOrderDetailBffResponse['orderNotifications']
+  >(null);
+  const [bffWarnings, setBffWarnings] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [integrationBanner, setIntegrationBanner] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
+
+  const loadOrderDetailViaBff = useCallback(async (numericId: number) => {
+    const token = getStoredToken();
+    const res = await fetch(`/bff/customer/order-detail?id=${numericId}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      cache: 'no-store',
+    });
+    const body = await res.json();
+    if (!res.ok) {
+      throw new Error(body?.message || 'Không tải được đơn hàng.');
+    }
+    const aggregated = body as CustomerOrderDetailBffResponse;
+    setOrder(aggregated.order);
+    setFulfillment(aggregated.fulfillment);
+    setOrderNotifications(aggregated.orderNotifications);
+    setBffWarnings(aggregated.warnings ?? []);
+  }, []);
 
   const loadFulfillment = useCallback(async (numericId: number) => {
     try {
@@ -52,11 +73,10 @@ function OrderDetailInner() {
   useEffect(() => {
     if (typeof id !== 'string') return;
     const numericId = Number(id);
-    Promise.all([getMyOrderById(numericId), loadFulfillment(numericId)])
-      .then(([ord]) => setOrder(ord))
+    loadOrderDetailViaBff(numericId)
       .catch((e) => setError(e instanceof Error ? e.message : 'Không tải được đơn hàng.'))
       .finally(() => setLoading(false));
-  }, [id, loadFulfillment]);
+  }, [id, loadOrderDetailViaBff]);
 
   async function handleCancelOrder(orderId: number) {
     if (!window.confirm('Hủy đơn hàng này?')) return;
@@ -297,6 +317,42 @@ function OrderDetailInner() {
           )}
         </div>
       </div>
+
+      {bffWarnings.length > 0 && (
+        <div
+          role="status"
+          data-testid="bff-degraded-warnings"
+          style={{
+            background: '#fffbeb',
+            border: '1px solid #fbbf24',
+            color: '#92400e',
+            padding: '0.55rem 0.85rem',
+            borderRadius: '8px',
+            marginBottom: '0.85rem',
+            fontSize: '0.85rem',
+          }}
+        >
+          {bffWarnings.join(' · ')}
+        </div>
+      )}
+
+      {orderNotifications && orderNotifications.length > 0 && (
+        <div className="card" data-testid="order-notification-timeline">
+          <h3>Thông báo sự kiện đơn hàng</h3>
+          <div style={{ display: 'grid', gap: '0.45rem', fontSize: '0.88rem' }}>
+            {orderNotifications.map((item) => (
+              <div key={item.id} style={{ display: 'flex', justifyContent: 'space-between', gap: '0.75rem' }}>
+                <span>
+                  <strong>{item.title}:</strong> {item.message}
+                </span>
+                <span className="muted" style={{ whiteSpace: 'nowrap' }}>
+                  {formatDateTime(item.createdAt)}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {order.status === 'PENDING' ? (
         <button className="btn btn-danger" onClick={() => handleCancelOrder(order.id)}>

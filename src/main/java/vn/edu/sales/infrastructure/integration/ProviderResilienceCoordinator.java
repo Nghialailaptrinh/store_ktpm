@@ -6,6 +6,7 @@ import io.github.resilience4j.bulkhead.BulkheadFullException;
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
+import io.github.resilience4j.core.IntervalBiFunction;
 import io.github.resilience4j.core.IntervalFunction;
 import io.github.resilience4j.ratelimiter.RateLimiter;
 import io.github.resilience4j.ratelimiter.RateLimiterConfig;
@@ -50,6 +51,7 @@ public class ProviderResilienceCoordinator implements ResilienceTelemetryPort {
     private volatile String resilienceMode;
     private volatile boolean bulkheadIsolated;
     private volatile boolean outboundEmailRateLimitEnabled;
+    private volatile ProviderHttpTransport transport;
 
     private final Map<String, CircuitBreaker> breakers = new ConcurrentHashMap<>();
     private final Map<String, Retry> readRetries = new ConcurrentHashMap<>();
@@ -102,10 +104,20 @@ public class ProviderResilienceCoordinator implements ResilienceTelemetryPort {
         IntervalFunction backoff = IntervalFunction.ofExponentialRandomBackoff(
                 Math.max(20L, retryInitialBackoffMs), 2.0, 0.35
         );
+        // Respect provider Retry-After header when present and within bounded short-wait budget (<= 2s).
+        IntervalBiFunction<Object> retryInterval = (attempt, either) -> {
+            if (either != null && either.isLeft()
+                    && either.getLeft() instanceof ProviderTransientException pte
+                    && pte.retryAfterSeconds() != null
+                    && pte.retryAfterSeconds() > 0) {
+                return pte.retryAfterSeconds() * 1000L;
+            }
+            return backoff.apply(attempt);
+        };
 
         RetryConfig readRetryCfg = RetryConfig.custom()
                 .maxAttempts(Math.max(1, maxRetryAttempts))
-                .intervalFunction(backoff)
+                .intervalBiFunction(retryInterval)
                 .retryOnException(ex -> ex instanceof ProviderTransientException pte
                         && (pte.retryAfterSeconds() == null || pte.retryAfterSeconds() <= 2))
                 .build();
@@ -114,7 +126,7 @@ public class ProviderResilienceCoordinator implements ResilienceTelemetryPort {
         // payment timeouts transition cleanly to UNKNOWN rather than risking uncoordinated re-execution.
         RetryConfig mutationRetryCfg = RetryConfig.custom()
                 .maxAttempts(Math.max(1, maxRetryAttempts))
-                .intervalFunction(backoff)
+                .intervalBiFunction(retryInterval)
                 .retryOnException(ex -> ex instanceof ProviderTransientException pte
                         && !pte.timedOutAfterSend()
                         && (pte.retryAfterSeconds() == null || pte.retryAfterSeconds() <= 2))
@@ -154,9 +166,13 @@ public class ProviderResilienceCoordinator implements ResilienceTelemetryPort {
                 .maxWaitDuration(Duration.ofMillis(Math.max(0L, bulkheadMaxWaitMs)))
                 .build());
 
+        // Smooth 1-permit micro-cycle pacing eliminates 2x fixed-window boundary bursts so downstream
+        // sliding-window quotas (e.g., 20 req/s Email Provider) never receive > emailRateLimitRps + 1 in any 1s window.
+        int safeRps = Math.max(1, emailRateLimitRps);
+        long interPermitNanos = Math.max(1_000_000L, (1_000_000_000L + safeRps - 1L) / safeRps);
         this.emailRateLimiter = RateLimiter.of("emailOutboundQuota", RateLimiterConfig.custom()
-                .limitForPeriod(Math.max(1, emailRateLimitRps))
-                .limitRefreshPeriod(Duration.ofSeconds(1))
+                .limitForPeriod(1)
+                .limitRefreshPeriod(Duration.ofNanos(interPermitNanos))
                 .timeoutDuration(Duration.ofMillis(Math.max(0L, emailRateLimitWaitMs)))
                 .build());
     }
@@ -175,6 +191,39 @@ public class ProviderResilienceCoordinator implements ResilienceTelemetryPort {
 
     public boolean isOutboundEmailRateLimitEnabled() {
         return outboundEmailRateLimitEnabled;
+    }
+
+    public void attachTransport(ProviderHttpTransport transport) {
+        this.transport = transport;
+    }
+
+    @Override
+    public void reconfigureOutboundTargetForBenchmark(
+            String outboundBaseUrl,
+            String outboundProviderApiKey
+    ) {
+        ProviderHttpTransport t = this.transport;
+        if (t == null) {
+            return;
+        }
+        if (outboundBaseUrl != null && !outboundBaseUrl.isBlank()) {
+            t.setBaseUrl(outboundBaseUrl);
+        }
+        if (outboundProviderApiKey != null) {
+            t.setProviderApiKey(outboundProviderApiKey);
+        }
+    }
+
+    @Override
+    public String outboundBaseUrl() {
+        ProviderHttpTransport t = this.transport;
+        return t != null ? t.getBaseUrl() : "";
+    }
+
+    @Override
+    public boolean outboundHasProviderApiKey() {
+        ProviderHttpTransport t = this.transport;
+        return t != null && t.hasProviderApiKey();
     }
 
     @Override

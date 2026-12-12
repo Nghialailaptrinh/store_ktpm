@@ -48,6 +48,13 @@ class TelemetrySidecarContractTest(unittest.TestCase):
         self.assertIsNone(parsed["cacheHits"])
         self.assertIsNone(parsed["poolActive"])
         self.assertIsNone(parsed["replicaHealthy"])
+        self.assertIsNone(parsed["outboxPending"])
+        self.assertIsNone(parsed["eventQueueDepth"])
+        self.assertIsNone(parsed["dlqCount"])
+        self.assertIsNone(parsed["jobQueueDepth"])
+        self.assertIsNone(parsed["shippingCircuitState"])
+        self.assertIsNone(parsed["objectStorageHealthy"])
+        self.assertIsNone(parsed["throttlingState"])
         self.assertIsNone(parsed["metricErrors"])
 
     def test_measured_zeros_and_cluster_metrics_parse_accurately(self):
@@ -69,6 +76,24 @@ class TelemetrySidecarContractTest(unittest.TestCase):
             "X-Cluster-Enabled": "true",
             "X-Replica-Healthy": "true",
             "X-Replica-Lag-Sec": "0",
+            "X-Outbox-Pending": "0",
+            "X-Outbox-Publish-Failures": "0",
+            "X-Event-Queue-Depth": "2",
+            "X-Dlq-Count": "0",
+            "X-Consumer-Processed": "14",
+            "X-Consumer-Failures": "0",
+            "X-Job-Queue-Depth": "1",
+            "X-Job-Oldest-Age-Ms": "340",
+            "X-Jobs-Completed": "9",
+            "X-Jobs-Failed": "0",
+            "X-Cb-Shipping-State": "CLOSED",
+            "X-Cb-Payment-State": "CLOSED",
+            "X-Bulkhead-Rejected": "0",
+            "X-Retry-Attempts": "2",
+            "X-Shipping-Latency-Ms": "18",
+            "X-Storage-Healthy": "true",
+            "X-Throttling-State": "NORMAL",
+            "X-Throttling-Shed": "0",
         }
         parsed = sidecar.parse_telemetry_response(headers, b'{"status":"UP"}')
         self.assertEqual(parsed["sqlQueries"], 15)
@@ -79,6 +104,16 @@ class TelemetrySidecarContractTest(unittest.TestCase):
         self.assertTrue(parsed["clusterEnabled"])
         self.assertTrue(parsed["replicaHealthy"])
         self.assertEqual(parsed["replicaLagSeconds"], 0)
+        self.assertEqual(parsed["outboxPending"], 0)
+        self.assertEqual(parsed["eventQueueDepth"], 2)
+        self.assertEqual(parsed["dlqCount"], 0)
+        self.assertEqual(parsed["jobQueueDepth"], 1)
+        self.assertEqual(parsed["oldestJobAgeMs"], 340)
+        self.assertEqual(parsed["shippingCircuitState"], "CLOSED")
+        self.assertEqual(parsed["retryAttempts"], 2)
+        self.assertTrue(parsed["objectStorageHealthy"])
+        self.assertEqual(parsed["throttlingState"], "NORMAL")
+        self.assertEqual(parsed["throttlingShedCount"], 0)
         self.assertIsNone(parsed["metricErrors"])
 
     def test_malformed_header_records_metric_error_and_none(self):
