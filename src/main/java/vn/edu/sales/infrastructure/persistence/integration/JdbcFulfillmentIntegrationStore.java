@@ -17,6 +17,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.Duration;
 import java.util.Optional;
 
 @Repository
@@ -51,6 +52,13 @@ public class JdbcFulfillmentIntegrationStore implements FulfillmentIntegrationSt
                 Timestamp.from(p.createdAt()),
                 Timestamp.from(p.updatedAt())
         );
+    }
+
+    @Override
+    public boolean renewPendingSubmission(String paymentId, Instant now, Duration lease) {
+        return jdbc.update("""
+                UPDATE payments SET updated_at=? WHERE payment_id=? AND status='PENDING' AND updated_at <= ?
+                """, Timestamp.from(now), paymentId, Timestamp.from(now.minus(lease))) == 1;
     }
 
     @Override

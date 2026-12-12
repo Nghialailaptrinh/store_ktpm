@@ -6,11 +6,14 @@ import vn.edu.sales.domain.model.PaymentStatus;
 import vn.edu.sales.domain.model.Shipment;
 
 import java.time.Instant;
+import java.time.Duration;
 import java.util.Optional;
 
 public interface FulfillmentIntegrationStore {
 
     void insertPayment(PaymentRecord payment);
+
+    boolean renewPendingSubmission(String paymentId, Instant now, Duration lease);
 
     boolean updatePaymentOutcome(
             String paymentId,

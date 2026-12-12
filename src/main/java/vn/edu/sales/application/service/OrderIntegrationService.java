@@ -28,6 +28,7 @@ import vn.edu.sales.domain.model.UserStatus;
 
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.Map;
@@ -45,6 +46,8 @@ import java.util.UUID;
 public class OrderIntegrationService {
     public static final String SHIPPING_PROVIDER_KEY = "shippingProvider";
     public static final String PAYMENT_PROVIDER_KEY = "paymentProvider";
+
+    private static final Duration PAYMENT_SUBMISSION_LEASE = Duration.ofMinutes(2);
 
     private final ShippingGatewayPort shippingGateway;
     private final PaymentGatewayPort paymentGateway;
@@ -146,6 +149,10 @@ public class OrderIntegrationService {
             Optional<PaymentRecord> latestOpt = fulfillmentStore.findLatestPaymentByOrderId(orderId);
             if (latestOpt.isPresent()) {
                 PaymentRecord latest = latestOpt.get();
+                if (latest.status() == PaymentStatus.PENDING
+                        && fulfillmentStore.renewPendingSubmission(latest.paymentId(), Instant.now(clock), PAYMENT_SUBMISSION_LEASE)) {
+                    return new PreparedPayment(order, latest, false);
+                }
                 if (latest.status() == PaymentStatus.CONFIRMED || latest.status() == PaymentStatus.PENDING) {
                     return new PreparedPayment(order, latest, true);
                 }

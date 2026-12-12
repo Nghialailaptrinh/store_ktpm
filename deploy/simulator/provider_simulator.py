@@ -353,8 +353,8 @@ class SimulatorHandler(BaseHTTPRequestHandler):
                     "decline_code": "CARD_DECLINED_BY_ISSUER",
                 }
                 with STATE.lock:
-                    STATE.payments_by_idem_key[idem_key] = declined
-                self._send_json(422, declined)
+                    receipt = STATE.payments_by_idem_key.setdefault(idem_key, declined)
+                self._send_json(422 if receipt["tx_state"] == "DECLINED" else 200, receipt)
                 return
 
             def record_settled_before_slow_return() -> None:
@@ -374,7 +374,7 @@ class SimulatorHandler(BaseHTTPRequestHandler):
             record_settled_before_slow_return()
             with STATE.lock:
                 tx = STATE.payments_by_idem_key[idem_key]
-            self._send_json(200, tx)
+            self._send_json(422 if tx["tx_state"] == "DECLINED" else 200, tx)
             return
 
         if path == "/ext/email/v1/send":

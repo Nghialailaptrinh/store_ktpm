@@ -228,6 +228,15 @@ class ExternalIntegrationResilienceApiIT {
         }
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> orderService.cancelMine(alice.email(), order.id()))
                 .isInstanceOf(vn.edu.sales.domain.exception.BusinessConflictException.class);
+        jdbc.update("UPDATE payments SET updated_at=? WHERE payment_id=?", java.sql.Timestamp.from(
+                java.time.Instant.now().minusSeconds(180)), id);
+        MvcResult resumed = mvc.perform(post(url).header("Authorization", aliceToken)
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("paymentToken", "tok_ok"))))
+                .andExpect(status().isOk()).andReturn();
+        var recovered = json.readTree(resumed.getResponse().getContentAsString());
+        assertThat(recovered.path("paymentId").asText()).isEqualTo(id);
+        assertThat(recovered.path("idempotencyKey").asText()).isEqualTo("PAY-" + id);
+        assertThat(recovered.path("status").asText()).isEqualTo("CONFIRMED");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM payments WHERE order_id=?", Integer.class, order.id()))
                 .isEqualTo(1);
     }
