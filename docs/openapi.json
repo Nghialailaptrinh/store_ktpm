@@ -2671,6 +2671,537 @@
           }
         }
       }
+    },
+    "/api/admin/import-jobs/upload-intents": {
+      "post": {
+        "tags": [
+          "Catalog"
+        ],
+        "operationId": "createCsvImportUploadIntent",
+        "summary": "Xin presigned URL tải tệp CSV import sản phẩm lên Object Storage (Valet Key + Claim Check)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "responses": {
+          "201": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CsvUploadIntent"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCsvUploadIntentRequest"
+              },
+              "example": {
+                "fileName": "products.csv",
+                "sizeBytes": 4096
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/import-jobs": {
+      "post": {
+        "tags": [
+          "Catalog"
+        ],
+        "operationId": "submitAdminImportJob",
+        "summary": "Xếp hàng tác vụ import sản phẩm CSV bất đồng bộ (Claim Check)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "responses": {
+          "202": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptedJob"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitImportJobRequest"
+              },
+              "example": {
+                "objectKey": "imports/admin-1/sample.csv",
+                "priority": "NORMAL"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/import-jobs/{jobId}": {
+      "get": {
+        "tags": [
+          "Catalog"
+        ],
+        "operationId": "getAdminImportJob",
+        "summary": "Truy vấn tiến độ và kết quả tác vụ import CSV",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobDetailView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/jobId"
+          }
+        ]
+      }
+    },
+    "/api/admin/import-jobs/{jobId}/errors": {
+      "get": {
+        "tags": [
+          "Catalog"
+        ],
+        "operationId": "listAdminImportRowErrors",
+        "summary": "Danh sách lỗi chi tiết theo từng dòng CSV của import job",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RowErrorPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/jobId"
+          },
+          {
+            "$ref": "#/components/parameters/Page"
+          },
+          {
+            "$ref": "#/components/parameters/Size"
+          }
+        ]
+      }
+    },
+    "/api/admin/report-jobs": {
+      "post": {
+        "tags": [
+          "Orders"
+        ],
+        "operationId": "submitAdminReportJob",
+        "summary": "Yêu cầu xuất báo cáo quản trị bất đồng bộ ra Object Storage",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "responses": {
+          "202": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptedJob"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitReportJobRequest"
+              },
+              "example": {
+                "reportType": "REVENUE",
+                "priority": "LOW"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/priority-jobs": {
+      "post": {
+        "tags": [
+          "System"
+        ],
+        "operationId": "submitAdminPriorityJob",
+        "summary": "Xếp hàng tác vụ nền theo mức ưu tiên (SEND_NOTIFICATION / GENERATE_ORDER_INVOICE)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "responses": {
+          "202": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptedJob"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitPriorityJobRequest"
+              },
+              "example": {
+                "jobType": "SEND_NOTIFICATION",
+                "priority": "HIGH",
+                "parameter": "Cảnh báo kho khẩn cấp"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/jobs": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "operationId": "listAdminBackgroundJobs",
+        "summary": "Danh sách các tác vụ nền gần đây có phân trang",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Page"
+          },
+          {
+            "$ref": "#/components/parameters/Size"
+          }
+        ]
+      }
+    },
+    "/api/admin/jobs/{jobId}": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "operationId": "getAdminBackgroundJob",
+        "summary": "Chi tiết trạng thái và presigned download URL của background job",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobDetailView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/jobId"
+          }
+        ]
+      }
+    },
+    "/api/admin/jobs/{jobId}/cancel": {
+      "post": {
+        "tags": [
+          "System"
+        ],
+        "operationId": "cancelAdminBackgroundJob",
+        "summary": "Hủy tác vụ nền đang ở trạng thái QUEUED",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobDetailView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/jobId"
+          }
+        ]
+      }
+    },
+    "/api/admin/jobs/queue-telemetry": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "operationId": "getAdminJobQueueTelemetry",
+        "summary": "Thông số hàng đợi background jobs, tuổi chờ lâu nhất và số worker đang hoạt động",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobQueueTelemetryView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2778,6 +3309,15 @@
           "type": "integer",
           "format": "int64"
         }
+      },
+      "jobId": {
+        "name": "jobId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "description": "UUID của background job."
       }
     },
     "schemas": {
@@ -4100,6 +4640,394 @@
           "executedAt": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "CreateCsvUploadIntentRequest": {
+        "type": "object",
+        "required": [
+          "fileName",
+          "sizeBytes"
+        ],
+        "properties": {
+          "fileName": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          }
+        }
+      },
+      "CsvUploadIntent": {
+        "type": "object",
+        "required": [
+          "uploadId",
+          "objectKey",
+          "uploadUrl",
+          "expiresInSeconds",
+          "requiredHeaders"
+        ],
+        "properties": {
+          "uploadId": {
+            "type": "string"
+          },
+          "objectKey": {
+            "type": "string"
+          },
+          "uploadUrl": {
+            "type": "string"
+          },
+          "expiresInSeconds": {
+            "type": "integer"
+          },
+          "requiredHeaders": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "SubmitImportJobRequest": {
+        "type": "object",
+        "required": [],
+        "properties": {
+          "objectKey": {
+            "type": "string",
+            "maxLength": 255,
+            "nullable": true
+          },
+          "csvContent": {
+            "type": "string",
+            "nullable": true
+          },
+          "checksum": {
+            "type": "string",
+            "maxLength": 64,
+            "nullable": true
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "HIGH",
+              "NORMAL",
+              "LOW"
+            ],
+            "nullable": true
+          }
+        }
+      },
+      "SubmitReportJobRequest": {
+        "type": "object",
+        "required": [
+          "reportType"
+        ],
+        "properties": {
+          "reportType": {
+            "type": "string",
+            "enum": [
+              "REVENUE",
+              "ORDERS",
+              "INVENTORY",
+              "TOP_PRODUCTS"
+            ]
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "HIGH",
+              "NORMAL",
+              "LOW"
+            ],
+            "nullable": true
+          }
+        }
+      },
+      "SubmitPriorityJobRequest": {
+        "type": "object",
+        "required": [
+          "jobType"
+        ],
+        "properties": {
+          "jobType": {
+            "type": "string",
+            "enum": [
+              "SEND_NOTIFICATION",
+              "GENERATE_ORDER_INVOICE"
+            ]
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "HIGH",
+              "NORMAL",
+              "LOW"
+            ],
+            "nullable": true
+          },
+          "parameter": {
+            "type": "string",
+            "maxLength": 500,
+            "nullable": true
+          }
+        }
+      },
+      "AcceptedJob": {
+        "type": "object",
+        "required": [
+          "jobId",
+          "status",
+          "statusUrl"
+        ],
+        "properties": {
+          "jobId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "statusUrl": {
+            "type": "string"
+          }
+        }
+      },
+      "JobDetailView": {
+        "type": "object",
+        "required": [
+          "jobId",
+          "jobType",
+          "priority",
+          "ownerUserId",
+          "status",
+          "policy",
+          "totalItems",
+          "processedItems",
+          "succeededItems",
+          "failedItems",
+          "attemptCount",
+          "createdAt"
+        ],
+        "properties": {
+          "jobId": {
+            "type": "string"
+          },
+          "jobType": {
+            "type": "string"
+          },
+          "priority": {
+            "type": "string"
+          },
+          "ownerUserId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "status": {
+            "type": "string"
+          },
+          "policy": {
+            "type": "string"
+          },
+          "parameters": {
+            "type": "string",
+            "nullable": true
+          },
+          "totalItems": {
+            "type": "integer"
+          },
+          "processedItems": {
+            "type": "integer"
+          },
+          "succeededItems": {
+            "type": "integer"
+          },
+          "failedItems": {
+            "type": "integer"
+          },
+          "errorSummary": {
+            "type": "string",
+            "nullable": true
+          },
+          "resultObjectKey": {
+            "type": "string",
+            "nullable": true
+          },
+          "downloadUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "workerId": {
+            "type": "string",
+            "nullable": true
+          },
+          "attemptCount": {
+            "type": "integer"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "completedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        }
+      },
+      "JobPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "page",
+          "size",
+          "totalElements",
+          "totalPages"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JobDetailView"
+            }
+          },
+          "page": {
+            "type": "integer"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "totalElements": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalPages": {
+            "type": "integer"
+          }
+        }
+      },
+      "ImportRowError": {
+        "type": "object",
+        "required": [
+          "id",
+          "jobId",
+          "lineNumber",
+          "errorCode",
+          "errorMessage",
+          "createdAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "jobId": {
+            "type": "string"
+          },
+          "lineNumber": {
+            "type": "integer"
+          },
+          "rawSku": {
+            "type": "string",
+            "nullable": true
+          },
+          "errorCode": {
+            "type": "string"
+          },
+          "errorMessage": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "RowErrorPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "page",
+          "size",
+          "totalElements",
+          "totalPages"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportRowError"
+            }
+          },
+          "page": {
+            "type": "integer"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "totalElements": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalPages": {
+            "type": "integer"
+          }
+        }
+      },
+      "JobQueueTelemetryView": {
+        "type": "object",
+        "required": [
+          "workerBrokerEnabled",
+          "activeWorkers",
+          "activeJobsInDb",
+          "jobsCompletedCount",
+          "jobsFailedCount"
+        ],
+        "properties": {
+          "workerBrokerEnabled": {
+            "type": "boolean"
+          },
+          "activeWorkers": {
+            "type": "integer"
+          },
+          "activeJobsInDb": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "oldestQueuedJobAgeMs": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "queueDepths": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "nullable": true
+          },
+          "dlqDepths": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "nullable": true
+          },
+          "jobsCompletedCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "jobsFailedCount": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       }

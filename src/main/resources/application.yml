@@ -104,6 +104,19 @@ app:
     confirm-timeout-ms: ${RABBITMQ_CONFIRM_TIMEOUT_MS:5000}
     benchmark-sync-enabled: ${APP_MESSAGING_BENCHMARK_SYNC_ENABLED:false}
     benchmark-sync-dispatch-delay-ms: ${APP_MESSAGING_BENCHMARK_SYNC_DELAY_MS:25}
+  jobs:
+    worker-enabled: ${APP_JOBS_WORKER_ENABLED:true}
+    priority-isolation-enabled: ${APP_JOBS_PRIORITY_ISOLATION_ENABLED:true}
+    high-concurrency: ${APP_JOBS_HIGH_CONCURRENCY:2}
+    normal-concurrency: ${APP_JOBS_NORMAL_CONCURRENCY:2}
+    low-concurrency: ${APP_JOBS_LOW_CONCURRENCY:1}
+    fifo-concurrency: ${APP_JOBS_FIFO_CONCURRENCY:2}
+    max-attempts: ${APP_JOBS_MAX_ATTEMPTS:2}
+    simulated-work-delay-ms: ${APP_JOBS_SIMULATED_WORK_DELAY_MS:0}
+    max-csv-bytes: ${APP_JOBS_MAX_CSV_BYTES:15728640}
+    max-active-jobs: ${APP_JOBS_MAX_ACTIVE_JOBS:500}
+    import-batch-size: ${APP_JOBS_IMPORT_BATCH_SIZE:100}
+    benchmark-sync-enabled: ${APP_JOBS_BENCHMARK_SYNC_ENABLED:false}
 
 springdoc:
   swagger-ui:

@@ -17,7 +17,8 @@ export const adminMenu: MenuItem[] = [
     { label: "Dashboard", href: "/admin" },
     { label: "Quản lý sản phẩm", href: "/admin/products" },
     { label: "Quản lý kho", href: "/admin/inventory" },
-    { label: "Quản lý đơn hàng", href: "/admin/orders" }
+    { label: "Quản lý đơn hàng", href: "/admin/orders" },
+    { label: "Tác vụ & Báo cáo", href: "/admin/jobs" }
 ];
 
 export function Sidebar({ items }: SidebarProps) {

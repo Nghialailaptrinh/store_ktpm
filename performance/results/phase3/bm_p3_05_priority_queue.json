@@ -1,0 +1,145 @@
+{
+  "benchmark_id": "BM-P3-05",
+  "namespace": "P3-QUEUE",
+  "metadata": {
+    "commit_sha": "fefee34218fadac5963d8f22a905e300d31947b9",
+    "branch": "feature/phase3-advanced-architecture",
+    "working_tree_dirty": true,
+    "boot_jar_sha256": "0292590ae57644e65b0e6899d35aa6c5a24e627864adfc7909222d03d207d6d4",
+    "os": "Windows 11 (10.0.26300)",
+    "logical_cpus": 20,
+    "total_ram_gib": 15.71,
+    "timestamp_utc": "2026-12-12T10:03:49Z"
+  },
+  "workload": {
+    "low_backlog_jobs": 20,
+    "high_urgent_jobs": 6,
+    "simulated_work_delay_ms": 160,
+    "equal_worker_thread_budget": 2,
+    "repetitions": 3
+  },
+  "mode_a_fifo": {
+    "variant": "A_SINGLE_FIFO_QUEUE",
+    "repetitions": [
+      {
+        "repetition": 1,
+        "high_completion_p50_ms": 1686.2,
+        "high_completion_p95_ms": 1845.6,
+        "low_completion_p50_ms": 2615.3,
+        "low_completion_p95_ms": 2954.54,
+        "high_failed": 0,
+        "low_failed": 0,
+        "low_starvation_rate_pct": 0.0
+      },
+      {
+        "repetition": 2,
+        "high_completion_p50_ms": 1757.36,
+        "high_completion_p95_ms": 1890.38,
+        "low_completion_p50_ms": 2494.52,
+        "low_completion_p95_ms": 2645.67,
+        "high_failed": 0,
+        "low_failed": 0,
+        "low_starvation_rate_pct": 0.0
+      },
+      {
+        "repetition": 3,
+        "high_completion_p50_ms": 1616.06,
+        "high_completion_p95_ms": 1773.71,
+        "low_completion_p50_ms": 2517.61,
+        "low_completion_p95_ms": 2708.99,
+        "high_failed": 0,
+        "low_failed": 0,
+        "low_starvation_rate_pct": 0.0
+      }
+    ],
+    "summary": {
+      "high_completion_p50_ms": {
+        "median": 1686.2,
+        "min": 1616.06,
+        "max": 1757.36,
+        "spread": 141.3
+      },
+      "high_completion_p95_ms": {
+        "median": 1845.6,
+        "min": 1773.71,
+        "max": 1890.38,
+        "spread": 116.67
+      },
+      "low_completion_p50_ms": {
+        "median": 2517.61,
+        "min": 2494.52,
+        "max": 2615.3,
+        "spread": 120.78
+      },
+      "low_completion_p95_ms": {
+        "median": 2708.99,
+        "min": 2645.67,
+        "max": 2954.54,
+        "spread": 308.87
+      },
+      "low_starvation_rate_pct": 0.0
+    }
+  },
+  "mode_b_priority_isolated": {
+    "variant": "B_ISOLATED_PRIORITY_QUEUES",
+    "repetitions": [
+      {
+        "repetition": 1,
+        "high_completion_p50_ms": 703.81,
+        "high_completion_p95_ms": 997.75,
+        "low_completion_p50_ms": 2205.63,
+        "low_completion_p95_ms": 3033.76,
+        "high_failed": 0,
+        "low_failed": 0,
+        "low_starvation_rate_pct": 0.0
+      },
+      {
+        "repetition": 2,
+        "high_completion_p50_ms": 507.59,
+        "high_completion_p95_ms": 964.99,
+        "low_completion_p50_ms": 2159.43,
+        "low_completion_p95_ms": 3297.3,
+        "high_failed": 0,
+        "low_failed": 0,
+        "low_starvation_rate_pct": 0.0
+      },
+      {
+        "repetition": 3,
+        "high_completion_p50_ms": 667.52,
+        "high_completion_p95_ms": 984.78,
+        "low_completion_p50_ms": 1975.61,
+        "low_completion_p95_ms": 3076.78,
+        "high_failed": 0,
+        "low_failed": 0,
+        "low_starvation_rate_pct": 0.0
+      }
+    ],
+    "summary": {
+      "high_completion_p50_ms": {
+        "median": 667.52,
+        "min": 507.59,
+        "max": 703.81,
+        "spread": 196.22
+      },
+      "high_completion_p95_ms": {
+        "median": 984.78,
+        "min": 964.99,
+        "max": 997.75,
+        "spread": 32.76
+      },
+      "low_completion_p50_ms": {
+        "median": 2159.43,
+        "min": 1975.61,
+        "max": 2205.63,
+        "spread": 230.02
+      },
+      "low_completion_p95_ms": {
+        "median": 3076.78,
+        "min": 3033.76,
+        "max": 3297.3,
+        "spread": 263.54
+      },
+      "low_starvation_rate_pct": 0.0
+    }
+  }
+}

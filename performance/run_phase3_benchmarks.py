@@ -717,9 +717,946 @@ def run_bm_p3_02_pubsub(
             subprocess.run([*base_cmd, "down", "--volumes", "--remove-orphans"], cwd=REPO_ROOT, check=False)
 
 
+def _mysql_exec_scalar(project_name: str, root_pw: str, sql: str) -> str:
+    cid_proc = subprocess.run(
+        [
+            "docker", "ps",
+            "--filter", f"label=com.docker.compose.project={project_name}",
+            "--filter", "label=com.docker.compose.service=mysql",
+            "-q",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    cid = cid_proc.stdout.strip().splitlines()[0]
+    proc = subprocess.run(
+        [
+            "docker", "exec", "-e", f"MYSQL_PWD={root_pw}", cid,
+            "mysql", "-uroot", "-N", "-B", "single_store_team", "-e", sql,
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return proc.stdout.strip()
+
+
+def _mysql_questions_count(project_name: str, root_pw: str) -> int:
+    raw = _mysql_exec_scalar(
+        project_name,
+        root_pw,
+        "SHOW GLOBAL STATUS LIKE 'Questions'",
+    )
+    parts = raw.split()
+    return int(parts[-1]) if parts else 0
+
+
+def _mysql_threads_connected(project_name: str, root_pw: str) -> int:
+    raw = _mysql_exec_scalar(
+        project_name,
+        root_pw,
+        "SHOW GLOBAL STATUS LIKE 'Threads_connected'",
+    )
+    parts = raw.split()
+    return int(parts[-1]) if parts else 0
+
+
+def _await_jobs_completed(
+    api_base: str,
+    admin_hdr: dict[str, str],
+    job_ids: list[str],
+    t_submit_map: dict[str, float],
+    timeout_sec: float = 120.0,
+) -> dict:
+    pending = set(job_ids)
+    completion_latencies_ms: dict[str, float] = {}
+    worker_ids: set[str] = set()
+    peak_queue_depth = 0
+    peak_oldest_age_ms = 0
+    failed = 0
+    deadline = time.perf_counter() + timeout_sec
+
+    while pending and time.perf_counter() < deadline:
+        try:
+            _, tel = http_json(f"{api_base}/api/admin/jobs/queue-telemetry", headers=admin_hdr)
+            if tel:
+                qd = sum((tel.get("queueDepths") or {}).values())
+                peak_queue_depth = max(peak_queue_depth, qd)
+                peak_oldest_age_ms = max(peak_oldest_age_ms, int(tel.get("oldestQueuedJobAgeMs") or 0))
+        except Exception:
+            pass
+
+        for jid in list(pending):
+            _, detail = http_json(f"{api_base}/api/admin/jobs/{jid}", headers=admin_hdr, timeout=15.0)
+            st = detail["status"]
+            if st in ("SUCCEEDED", "FAILED", "CANCELLED"):
+                pending.remove(jid)
+                completion_latencies_ms[jid] = round((time.perf_counter() - t_submit_map[jid]) * 1000.0, 2)
+                if detail.get("workerId"):
+                    worker_ids.add(detail["workerId"].split(":")[0])
+                if st != "SUCCEEDED":
+                    failed += 1
+        if pending:
+            time.sleep(0.12)
+
+    if pending:
+        raise RuntimeError(f"Timed out waiting for {len(pending)} background jobs to finish")
+
+    ordered_lats = [completion_latencies_ms[j] for j in job_ids]
+    return {
+        "completion_latencies_ms": ordered_lats,
+        "completion_p50_ms": percentile_ms(ordered_lats, 50),
+        "completion_p95_ms": percentile_ms(ordered_lats, 95),
+        "completion_p99_ms": percentile_ms(ordered_lats, 99),
+        "participating_workers": sorted(worker_ids),
+        "peak_queue_depth": peak_queue_depth,
+        "peak_oldest_message_age_ms": peak_oldest_age_ms,
+        "failed_jobs": failed,
+    }
+
+
+def run_bm_p3_03_load_leveling(
+    *,
+    repetitions: int = 3,
+    burst_jobs: int = 36,
+    job_concurrency: int = 12,
+    work_delay_ms: int = 90,
+) -> dict:
+    """BM-P3-03 (P3-QUEUE): Burst Background Jobs without Queue (Sync) vs Queue-Based Load Leveling."""
+    if not JAR_PATH.is_file():
+        raise RuntimeError(f"Missing Spring Boot JAR at {JAR_PATH}")
+
+    project_name = "store-bmp303-queue"
+    api_port = 18194
+    storage_port = 19194
+    admin_email = "bench-p303@example.test"
+    admin_pw = "BenchQueue@2026!"
+    root_pw = secrets.token_hex(20)
+
+    compose_files = [
+        str(REPO_ROOT / "compose.yaml"),
+        str(REPO_ROOT / "compose.debug.yaml"),
+        str(REPO_ROOT / "compose.storage.yaml"),
+        str(REPO_ROOT / "compose.async.yaml"),
+        str(REPO_ROOT / "compose.workers.yaml"),
+    ]
+
+    with tempfile.TemporaryDirectory() as tmp:
+        env_file = Path(tmp) / "bmp303.env"
+        env_lines = [
+            f"COMPOSE_PROJECT_NAME={project_name}",
+            "APP_BUILD_STAGE=prebuilt-jar",
+            "RUNTIME_BASE_IMAGE=single-store-team-api:latest",
+            "EDGE_SUBNET=172.29.251.0/28",
+            "GATEKEEPER_IPV4=172.29.251.10",
+            "GATEWAY_HOST_PORT=18195",
+            f"API_HOST_PORT={api_port}",
+            "FRONTEND_HOST_PORT=13194",
+            "MYSQL_HOST_PORT=13394",
+            f"STORAGE_HOST_PORT={storage_port}",
+            "MYSQL_USER=bench_p303_user",
+            "MYSQL_PASSWORD=" + secrets.token_hex(20),
+            f"MYSQL_ROOT_PASSWORD={root_pw}",
+            "JWT_SECRET=" + base64.b64encode(secrets.token_bytes(48)).decode("ascii"),
+            f"BOOTSTRAP_ADMIN_EMAIL={admin_email}",
+            f"BOOTSTRAP_ADMIN_PASSWORD={admin_pw}",
+            "RABBITMQ_USER=store_p303_rmq",
+            "RABBITMQ_PASSWORD=" + secrets.token_hex(16),
+            "OBJECT_STORAGE_ACCESS_KEY=storebenchadmin",
+            "OBJECT_STORAGE_SECRET_KEY=storebenchsecret2026",
+            f"OBJECT_STORAGE_PUBLIC_ENDPOINT=http://127.0.0.1:{storage_port}",
+            "SERVER_MAX_THREADS=16",
+            "DB_POOL_MAX_SIZE=12",
+            "AUTH_RATE_LIMIT_PER_MINUTE=50000",
+            "APP_JOBS_BENCHMARK_SYNC_ENABLED=true",
+            f"APP_JOBS_SIMULATED_WORK_DELAY_MS={work_delay_ms}",
+            "WORKER_LOW_CONCURRENCY=2",
+        ]
+        env_file.write_text("\n".join(env_lines) + "\n", encoding="utf-8")
+
+        base_cmd = ["docker", "compose", "--env-file", str(env_file), "--project-name", project_name]
+        for cf in compose_files:
+            base_cmd.extend(["-f", cf])
+
+        try:
+            subprocess.run(
+                [
+                    *base_cmd, "up", "--build", "--pull", "never", "-d", "--wait", "--wait-timeout", "240",
+                    "--scale", "job-worker=2", "mysql", "object-storage", "rabbitmq", "api", "job-worker",
+                ],
+                cwd=REPO_ROOT,
+                check=True,
+            )
+            api_base = f"http://127.0.0.1:{api_port}"
+            _, auth = http_json(f"{api_base}/api/auth/login", method="POST", body={"email": admin_email, "password": admin_pw})
+            admin_hdr = {"Authorization": f"Bearer {auth['accessToken']}"}
+
+            # Seed catalog items so concurrent customer reads exercise real queries
+            for i in range(15):
+                http_json(
+                    f"{api_base}/api/products",
+                    method="POST",
+                    headers=admin_hdr,
+                    body={"sku": f"P303-CAT-{i:02d}", "name": f"Catalog Item {i}", "description": "Seed", "price": 250000, "stockQuantity": 80},
+                )
+
+            # Warm-up
+            for _ in range(4):
+                http_json(f"{api_base}/api/admin/benchmark-sync/report", method="POST", headers=admin_hdr, body={"reportType": "INVENTORY"})
+                _, acc = http_json(f"{api_base}/api/admin/report-jobs", method="POST", headers=admin_hdr, body={"reportType": "INVENTORY"})
+                _await_jobs_completed(api_base, admin_hdr, [acc["jobId"]], {acc["jobId"]: time.perf_counter()})
+
+            logical_cpus = psutil.cpu_count(logical=True) or 1
+
+            def run_mode(mode_name: str, queued: bool) -> dict:
+                reps = []
+                for rep in range(1, repetitions + 1):
+                    collector = ComposeResourceCollector(
+                        project_name=project_name,
+                        logical_cpus=logical_cpus,
+                        enabled_components={"api", "mysql_primary", "rabbitmq", "object_storage", "job_worker"},
+                        sampling_interval_sec=0.5,
+                    )
+                    collector.start()
+
+                    stop_readers = False
+                    catalog_read_lats: list[float] = []
+
+                    def background_customer_reader() -> None:
+                        while not stop_readers:
+                            t_r = time.perf_counter()
+                            try:
+                                st_r, _ = http_json(f"{api_base}/api/products?page=0&size=12", timeout=10.0)
+                                if st_r == 200:
+                                    catalog_read_lats.append((time.perf_counter() - t_r) * 1000.0)
+                            except Exception:
+                                pass
+                            time.sleep(0.015)
+
+                    reader_pool = ThreadPoolExecutor(max_workers=6)
+                    reader_futs = [reader_pool.submit(background_customer_reader) for _ in range(6)]
+
+                    api_lats: list[float] = []
+                    job_ids: list[str] = []
+                    submit_times: dict[str, float] = {}
+                    errors = 0
+                    t_burst_start = time.perf_counter()
+
+                    def fire_one(idx: int) -> tuple[float, str | None, float]:
+                        rtype = ("REVENUE", "ORDERS", "INVENTORY", "TOP_PRODUCTS")[idx % 4]
+                        t0 = time.perf_counter()
+                        if queued:
+                            st, body = http_json(
+                                f"{api_base}/api/admin/report-jobs",
+                                method="POST",
+                                headers=admin_hdr,
+                                body={"reportType": rtype, "priority": "LOW"},
+                                timeout=20.0,
+                            )
+                            if st != 202:
+                                raise RuntimeError(f"Expected 202, got {st}")
+                            return (time.perf_counter() - t0) * 1000.0, body["jobId"], t0
+                        else:
+                            st, body = http_json(
+                                f"{api_base}/api/admin/benchmark-sync/report",
+                                method="POST",
+                                headers=admin_hdr,
+                                body={"reportType": rtype},
+                                timeout=30.0,
+                            )
+                            if st != 200:
+                                raise RuntimeError(f"Expected 200, got {st}")
+                            return (time.perf_counter() - t0) * 1000.0, body["jobId"], t0
+
+                    with ThreadPoolExecutor(max_workers=job_concurrency) as pool:
+                        futs = [pool.submit(fire_one, i) for i in range(burst_jobs)]
+                        for fut in as_completed(futs):
+                            try:
+                                lat_ms, jid, t_sub = fut.result()
+                                api_lats.append(lat_ms)
+                                if jid:
+                                    job_ids.append(jid)
+                                    submit_times[jid] = t_sub
+                            except Exception:
+                                errors += 1
+
+                    api_burst_sec = max(0.001, time.perf_counter() - t_burst_start)
+                    if queued:
+                        drain_info = _await_jobs_completed(api_base, admin_hdr, job_ids, submit_times)
+                        total_drain_sec = round(time.perf_counter() - t_burst_start, 3)
+                        comp_p50 = drain_info["completion_p50_ms"]
+                        comp_p95 = drain_info["completion_p95_ms"]
+                        peak_qd = drain_info["peak_queue_depth"]
+                        peak_age = drain_info["peak_oldest_message_age_ms"]
+                        failed_jobs = drain_info["failed_jobs"]
+                    else:
+                        total_drain_sec = round(api_burst_sec, 3)
+                        comp_p50 = percentile_ms(api_lats, 50)
+                        comp_p95 = percentile_ms(api_lats, 95)
+                        peak_qd = 0
+                        peak_age = 0
+                        failed_jobs = errors
+
+                    stop_readers = True
+                    for rf in reader_futs:
+                        rf.result(timeout=5.0)
+                    reader_pool.shutdown(wait=False)
+
+                    resources = collector.stop_and_summarize()
+                    reps.append({
+                        "repetition": rep,
+                        "jobs_submitted": len(api_lats),
+                        "http_errors": errors,
+                        "failed_jobs": failed_jobs,
+                        "api_response_p50_ms": percentile_ms(api_lats, 50),
+                        "api_response_p95_ms": percentile_ms(api_lats, 95),
+                        "api_response_p99_ms": percentile_ms(api_lats, 99),
+                        "job_completion_p50_ms": comp_p50,
+                        "job_completion_p95_ms": comp_p95,
+                        "backlog_drain_sec": total_drain_sec,
+                        "effective_jobs_per_sec": round(len(api_lats) / max(0.001, total_drain_sec), 2),
+                        "concurrent_storefront_read_p95_ms": percentile_ms(catalog_read_lats, 95),
+                        "concurrent_storefront_samples": len(catalog_read_lats),
+                        "peak_queue_depth": peak_qd,
+                        "peak_oldest_message_age_ms": peak_age,
+                        "docker_resources": resources,
+                    })
+
+                return {
+                    "variant": mode_name,
+                    "repetitions": reps,
+                    "summary": {
+                        "api_response_p50_ms": summarize_series([r["api_response_p50_ms"] for r in reps]),
+                        "api_response_p95_ms": summarize_series([r["api_response_p95_ms"] for r in reps]),
+                        "job_completion_p50_ms": summarize_series([r["job_completion_p50_ms"] for r in reps]),
+                        "job_completion_p95_ms": summarize_series([r["job_completion_p95_ms"] for r in reps]),
+                        "backlog_drain_sec": summarize_series([r["backlog_drain_sec"] for r in reps]),
+                        "effective_jobs_per_sec": summarize_series([r["effective_jobs_per_sec"] for r in reps]),
+                        "concurrent_storefront_read_p95_ms": summarize_series([r["concurrent_storefront_read_p95_ms"] for r in reps]),
+                        "peak_queue_depth": max(r["peak_queue_depth"] for r in reps),
+                        "peak_oldest_message_age_ms": max(r["peak_oldest_message_age_ms"] for r in reps),
+                        "job_success_rate_pct": round(
+                            100.0 * sum(r["jobs_submitted"] - r["failed_jobs"] for r in reps) / max(1, sum(r["jobs_submitted"] for r in reps)),
+                            2,
+                        ),
+                    },
+                }
+
+            sync_mode = run_mode("A_SYNCHRONOUS_NO_QUEUE", queued=False)
+            queue_mode = run_mode("B_QUEUE_BASED_LOAD_LEVELING", queued=True)
+
+            report = {
+                "benchmark_id": "BM-P3-03",
+                "namespace": "P3-QUEUE",
+                "metadata": git_metadata(),
+                "workload": {
+                    "burst_jobs": burst_jobs,
+                    "job_concurrency": job_concurrency,
+                    "simulated_report_work_delay_ms": work_delay_ms,
+                    "concurrent_storefront_readers": 6,
+                    "api_max_threads": 16,
+                    "repetitions": repetitions,
+                },
+                "mode_a_no_queue": sync_mode,
+                "mode_b_queue_load_leveling": queue_mode,
+            }
+            RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+            out_json = RESULTS_DIR / "bm_p3_03_load_leveling.json"
+            out_json.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+            print(f"Saved BM-P3-03 raw results to {out_json}")
+            return report
+        finally:
+            subprocess.run([*base_cmd, "down", "--volumes", "--remove-orphans"], cwd=REPO_ROOT, check=False)
+
+
+def run_bm_p3_04_competing_consumers(
+    *,
+    repetitions: int = 3,
+    jobs_per_rep: int = 40,
+    work_delay_ms: int = 120,
+) -> dict:
+    """BM-P3-04 (P3-QUEUE): Competing Consumers Horizontal Worker Scaling (1 vs 2 vs 4 workers)."""
+    if not JAR_PATH.is_file():
+        raise RuntimeError(f"Missing Spring Boot JAR at {JAR_PATH}")
+
+    project_name = "store-bmp304-workers"
+    api_port = 18196
+    storage_port = 19196
+    admin_email = "bench-p304@example.test"
+    admin_pw = "BenchWorkers@2026!"
+    root_pw = secrets.token_hex(20)
+
+    compose_files = [
+        str(REPO_ROOT / "compose.yaml"),
+        str(REPO_ROOT / "compose.debug.yaml"),
+        str(REPO_ROOT / "compose.storage.yaml"),
+        str(REPO_ROOT / "compose.async.yaml"),
+        str(REPO_ROOT / "compose.workers.yaml"),
+    ]
+
+    with tempfile.TemporaryDirectory() as tmp:
+        env_file = Path(tmp) / "bmp304.env"
+        env_lines = [
+            f"COMPOSE_PROJECT_NAME={project_name}",
+            "APP_BUILD_STAGE=prebuilt-jar",
+            "RUNTIME_BASE_IMAGE=single-store-team-api:latest",
+            "EDGE_SUBNET=172.29.252.0/28",
+            "GATEKEEPER_IPV4=172.29.252.10",
+            "GATEWAY_HOST_PORT=18197",
+            f"API_HOST_PORT={api_port}",
+            "FRONTEND_HOST_PORT=13196",
+            "MYSQL_HOST_PORT=13396",
+            f"STORAGE_HOST_PORT={storage_port}",
+            "MYSQL_USER=bench_p304_user",
+            "MYSQL_PASSWORD=" + secrets.token_hex(20),
+            f"MYSQL_ROOT_PASSWORD={root_pw}",
+            "JWT_SECRET=" + base64.b64encode(secrets.token_bytes(48)).decode("ascii"),
+            f"BOOTSTRAP_ADMIN_EMAIL={admin_email}",
+            f"BOOTSTRAP_ADMIN_PASSWORD={admin_pw}",
+            "RABBITMQ_USER=store_p304_rmq",
+            "RABBITMQ_PASSWORD=" + secrets.token_hex(16),
+            "OBJECT_STORAGE_ACCESS_KEY=storebenchadmin",
+            "OBJECT_STORAGE_SECRET_KEY=storebenchsecret2026",
+            f"OBJECT_STORAGE_PUBLIC_ENDPOINT=http://127.0.0.1:{storage_port}",
+            "DB_POOL_MAX_SIZE=10",
+            "WORKER_DB_POOL_MAX_SIZE=4",
+            "WORKER_HIGH_CONCURRENCY=1",
+            "WORKER_NORMAL_CONCURRENCY=1",
+            "WORKER_LOW_CONCURRENCY=1",
+            f"APP_JOBS_SIMULATED_WORK_DELAY_MS={work_delay_ms}",
+            "AUTH_RATE_LIMIT_PER_MINUTE=50000",
+        ]
+        env_file.write_text("\n".join(env_lines) + "\n", encoding="utf-8")
+
+        base_cmd = ["docker", "compose", "--env-file", str(env_file), "--project-name", project_name]
+        for cf in compose_files:
+            base_cmd.extend(["-f", cf])
+
+        try:
+            subprocess.run(
+                [
+                    *base_cmd, "up", "--build", "--pull", "never", "-d", "--wait", "--wait-timeout", "240",
+                    "--scale", "job-worker=1", "mysql", "object-storage", "rabbitmq", "api", "job-worker",
+                ],
+                cwd=REPO_ROOT,
+                check=True,
+            )
+            api_base = f"http://127.0.0.1:{api_port}"
+            _, auth = http_json(f"{api_base}/api/auth/login", method="POST", body={"email": admin_email, "password": admin_pw})
+            admin_hdr = {"Authorization": f"Bearer {auth['accessToken']}"}
+
+            logical_cpus = psutil.cpu_count(logical=True) or 1
+            scaling_results: dict[str, dict] = {}
+
+            for worker_count in (1, 2, 4):
+                subprocess.run(
+                    [
+                        *base_cmd, "up", "--pull", "never", "-d", "--wait", "--wait-timeout", "180",
+                        "--scale", f"job-worker={worker_count}", "job-worker",
+                    ],
+                    cwd=REPO_ROOT,
+                    check=True,
+                )
+                # Warm-up 4 jobs at new scale
+                w_ids = []
+                w_ts = {}
+                for _ in range(4):
+                    t_w = time.perf_counter()
+                    _, acc = http_json(f"{api_base}/api/admin/report-jobs", method="POST", headers=admin_hdr, body={"reportType": "REVENUE"})
+                    w_ids.append(acc["jobId"])
+                    w_ts[acc["jobId"]] = t_w
+                _await_jobs_completed(api_base, admin_hdr, w_ids, w_ts)
+
+                reps = []
+                for rep in range(1, repetitions + 1):
+                    collector = ComposeResourceCollector(
+                        project_name=project_name,
+                        logical_cpus=logical_cpus,
+                        enabled_components={"api", "mysql_primary", "rabbitmq", "job_worker"},
+                        sampling_interval_sec=0.5,
+                    )
+                    collector.start()
+                    job_ids: list[str] = []
+                    submit_times: dict[str, float] = {}
+                    t_start = time.perf_counter()
+
+                    def enqueue_one(idx: int) -> tuple[str, float]:
+                        t_sub = time.perf_counter()
+                        _, acc = http_json(
+                            f"{api_base}/api/admin/report-jobs",
+                            method="POST",
+                            headers=admin_hdr,
+                            body={"reportType": ("REVENUE", "ORDERS", "INVENTORY", "TOP_PRODUCTS")[idx % 4]},
+                        )
+                        return acc["jobId"], t_sub
+
+                    with ThreadPoolExecutor(max_workers=10) as pool:
+                        for jid, t_sub in pool.map(enqueue_one, range(jobs_per_rep)):
+                            job_ids.append(jid)
+                            submit_times[jid] = t_sub
+
+                    mysql_conns = _mysql_threads_connected(project_name, root_pw)
+                    drain_info = _await_jobs_completed(api_base, admin_hdr, job_ids, submit_times)
+                    drain_sec = max(0.001, time.perf_counter() - t_start)
+                    resources = collector.stop_and_summarize()
+
+                    reps.append({
+                        "repetition": rep,
+                        "worker_containers": worker_count,
+                        "jobs_completed": len(job_ids) - drain_info["failed_jobs"],
+                        "failed_jobs": drain_info["failed_jobs"],
+                        "backlog_drain_sec": round(drain_sec, 3),
+                        "worker_throughput_jobs_per_sec": round(len(job_ids) / drain_sec, 2),
+                        "job_completion_p50_ms": drain_info["completion_p50_ms"],
+                        "job_completion_p95_ms": drain_info["completion_p95_ms"],
+                        "distinct_participating_workers": len(drain_info["participating_workers"]),
+                        "mysql_threads_connected": mysql_conns,
+                        "peak_queue_depth": drain_info["peak_queue_depth"],
+                        "docker_resources": resources,
+                    })
+
+                scaling_results[f"workers_{worker_count}"] = {
+                    "worker_containers": worker_count,
+                    "repetitions": reps,
+                    "summary": {
+                        "backlog_drain_sec": summarize_series([r["backlog_drain_sec"] for r in reps]),
+                        "worker_throughput_jobs_per_sec": summarize_series([r["worker_throughput_jobs_per_sec"] for r in reps]),
+                        "job_completion_p50_ms": summarize_series([r["job_completion_p50_ms"] for r in reps]),
+                        "job_completion_p95_ms": summarize_series([r["job_completion_p95_ms"] for r in reps]),
+                        "distinct_participating_workers": max(r["distinct_participating_workers"] for r in reps),
+                        "mysql_threads_connected_max": max(r["mysql_threads_connected"] for r in reps),
+                    },
+                }
+
+            report = {
+                "benchmark_id": "BM-P3-04",
+                "namespace": "P3-QUEUE",
+                "metadata": git_metadata(),
+                "workload": {
+                    "jobs_per_repetition": jobs_per_rep,
+                    "simulated_work_delay_ms": work_delay_ms,
+                    "prefetch_count": 1,
+                    "worker_db_pool_max_size": 4,
+                    "repetitions": repetitions,
+                },
+                "scaling_variants": scaling_results,
+            }
+            RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+            out_json = RESULTS_DIR / "bm_p3_04_competing_consumers.json"
+            out_json.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+            print(f"Saved BM-P3-04 raw results to {out_json}")
+            return report
+        finally:
+            subprocess.run([*base_cmd, "down", "--volumes", "--remove-orphans"], cwd=REPO_ROOT, check=False)
+
+
+def run_bm_p3_05_priority_queue(
+    *,
+    repetitions: int = 3,
+    low_backlog_jobs: int = 20,
+    high_urgent_jobs: int = 6,
+    work_delay_ms: int = 160,
+) -> dict:
+    """BM-P3-05 (P3-QUEUE): Single FIFO Queue vs Isolated Priority Queues (HIGH urgent vs LOW report backlog)."""
+    if not JAR_PATH.is_file():
+        raise RuntimeError(f"Missing Spring Boot JAR at {JAR_PATH}")
+
+    project_name = "store-bmp305-prio"
+    api_port = 18198
+    storage_port = 19198
+    admin_email = "bench-p305@example.test"
+    admin_pw = "BenchPriority@2026!"
+
+    compose_files = [
+        str(REPO_ROOT / "compose.yaml"),
+        str(REPO_ROOT / "compose.debug.yaml"),
+        str(REPO_ROOT / "compose.storage.yaml"),
+        str(REPO_ROOT / "compose.async.yaml"),
+        str(REPO_ROOT / "compose.workers.yaml"),
+    ]
+
+    def run_topology(label: str, priority_isolated: bool) -> dict:
+        with tempfile.TemporaryDirectory() as tmp:
+            env_file = Path(tmp) / "bmp305.env"
+            # Both topologies get the EXACT SAME total worker thread budget (2 worker threads total):
+            # - FIFO: 1 worker container x WORKER_FIFO_CONCURRENCY=2 = 2 threads
+            # - Priority Isolated: 1 worker container x (HIGH=1 + LOW=1) = 2 threads
+            env_lines = [
+                f"COMPOSE_PROJECT_NAME={project_name}",
+                "APP_BUILD_STAGE=prebuilt-jar",
+                "RUNTIME_BASE_IMAGE=single-store-team-api:latest",
+                "EDGE_SUBNET=172.29.253.0/28",
+                "GATEKEEPER_IPV4=172.29.253.10",
+                "GATEWAY_HOST_PORT=18199",
+                f"API_HOST_PORT={api_port}",
+                "FRONTEND_HOST_PORT=13198",
+                "MYSQL_HOST_PORT=13398",
+                f"STORAGE_HOST_PORT={storage_port}",
+                "MYSQL_USER=bench_p305_user",
+                "MYSQL_PASSWORD=" + secrets.token_hex(20),
+                "MYSQL_ROOT_PASSWORD=" + secrets.token_hex(20),
+                "JWT_SECRET=" + base64.b64encode(secrets.token_bytes(48)).decode("ascii"),
+                f"BOOTSTRAP_ADMIN_EMAIL={admin_email}",
+                f"BOOTSTRAP_ADMIN_PASSWORD={admin_pw}",
+                "RABBITMQ_USER=store_p305_rmq",
+                "RABBITMQ_PASSWORD=" + secrets.token_hex(16),
+                "OBJECT_STORAGE_ACCESS_KEY=storebenchadmin",
+                "OBJECT_STORAGE_SECRET_KEY=storebenchsecret2026",
+                f"OBJECT_STORAGE_PUBLIC_ENDPOINT=http://127.0.0.1:{storage_port}",
+                f"APP_JOBS_PRIORITY_ISOLATION_ENABLED={'true' if priority_isolated else 'false'}",
+                "WORKER_HIGH_CONCURRENCY=1",
+                "WORKER_NORMAL_CONCURRENCY=1",
+                "WORKER_LOW_CONCURRENCY=1",
+                "WORKER_FIFO_CONCURRENCY=2",
+                f"APP_JOBS_SIMULATED_WORK_DELAY_MS={work_delay_ms}",
+                "AUTH_RATE_LIMIT_PER_MINUTE=50000",
+            ]
+            env_file.write_text("\n".join(env_lines) + "\n", encoding="utf-8")
+
+            base_cmd = ["docker", "compose", "--env-file", str(env_file), "--project-name", project_name]
+            for cf in compose_files:
+                base_cmd.extend(["-f", cf])
+
+            try:
+                subprocess.run(
+                    [
+                        *base_cmd, "up", "--build", "--pull", "never", "-d", "--wait", "--wait-timeout", "240",
+                        "mysql", "object-storage", "rabbitmq", "api", "job-worker",
+                    ],
+                    cwd=REPO_ROOT,
+                    check=True,
+                )
+                api_base = f"http://127.0.0.1:{api_port}"
+                _, auth = http_json(f"{api_base}/api/auth/login", method="POST", body={"email": admin_email, "password": admin_pw})
+                admin_hdr = {"Authorization": f"Bearer {auth['accessToken']}"}
+
+                # Warm-up
+                t_w = time.perf_counter()
+                _, acc_w = http_json(f"{api_base}/api/admin/report-jobs", method="POST", headers=admin_hdr, body={"reportType": "REVENUE"})
+                _await_jobs_completed(api_base, admin_hdr, [acc_w["jobId"]], {acc_w["jobId"]: t_w})
+
+                reps = []
+                for rep in range(1, repetitions + 1):
+                    low_ids: list[str] = []
+                    high_ids: list[str] = []
+                    submit_map: dict[str, float] = {}
+
+                    # 1. Flood backlog with `low_backlog_jobs` LOW report jobs
+                    for i in range(low_backlog_jobs):
+                        t_l = time.perf_counter()
+                        _, acc_l = http_json(
+                            f"{api_base}/api/admin/report-jobs",
+                            method="POST",
+                            headers=admin_hdr,
+                            body={"reportType": "REVENUE", "priority": "LOW"},
+                        )
+                        low_ids.append(acc_l["jobId"])
+                        submit_map[acc_l["jobId"]] = t_l
+
+                    # 2. Immediately submit `high_urgent_jobs` HIGH alert jobs while LOW backlog is active
+                    for i in range(high_urgent_jobs):
+                        t_h = time.perf_counter()
+                        _, acc_h = http_json(
+                            f"{api_base}/api/admin/priority-jobs",
+                            method="POST",
+                            headers=admin_hdr,
+                            body={"jobType": "SEND_NOTIFICATION", "priority": "HIGH", "parameter": f"Urgent alert #{i}"},
+                        )
+                        high_ids.append(acc_h["jobId"])
+                        submit_map[acc_h["jobId"]] = t_h
+
+                    high_done = _await_jobs_completed(api_base, admin_hdr, high_ids, submit_map)
+                    low_done = _await_jobs_completed(api_base, admin_hdr, low_ids, submit_map)
+
+                    reps.append({
+                        "repetition": rep,
+                        "high_completion_p50_ms": high_done["completion_p50_ms"],
+                        "high_completion_p95_ms": high_done["completion_p95_ms"],
+                        "low_completion_p50_ms": low_done["completion_p50_ms"],
+                        "low_completion_p95_ms": low_done["completion_p95_ms"],
+                        "high_failed": high_done["failed_jobs"],
+                        "low_failed": low_done["failed_jobs"],
+                        "low_starvation_rate_pct": round(100.0 * low_done["failed_jobs"] / max(1, len(low_ids)), 2),
+                    })
+
+                return {
+                    "variant": label,
+                    "repetitions": reps,
+                    "summary": {
+                        "high_completion_p50_ms": summarize_series([r["high_completion_p50_ms"] for r in reps]),
+                        "high_completion_p95_ms": summarize_series([r["high_completion_p95_ms"] for r in reps]),
+                        "low_completion_p50_ms": summarize_series([r["low_completion_p50_ms"] for r in reps]),
+                        "low_completion_p95_ms": summarize_series([r["low_completion_p95_ms"] for r in reps]),
+                        "low_starvation_rate_pct": max(r["low_starvation_rate_pct"] for r in reps),
+                    },
+                }
+            finally:
+                subprocess.run([*base_cmd, "down", "--volumes", "--remove-orphans"], cwd=REPO_ROOT, check=False)
+
+    fifo_res = run_topology("A_SINGLE_FIFO_QUEUE", priority_isolated=False)
+    prio_res = run_topology("B_ISOLATED_PRIORITY_QUEUES", priority_isolated=True)
+
+    report = {
+        "benchmark_id": "BM-P3-05",
+        "namespace": "P3-QUEUE",
+        "metadata": git_metadata(),
+        "workload": {
+            "low_backlog_jobs": low_backlog_jobs,
+            "high_urgent_jobs": high_urgent_jobs,
+            "simulated_work_delay_ms": work_delay_ms,
+            "equal_worker_thread_budget": 2,
+            "repetitions": repetitions,
+        },
+        "mode_a_fifo": fifo_res,
+        "mode_b_priority_isolated": prio_res,
+    }
+    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+    out_json = RESULTS_DIR / "bm_p3_05_priority_queue.json"
+    out_json.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    print(f"Saved BM-P3-05 raw results to {out_json}")
+    return report
+
+
+def _build_deterministic_import_csv(prefix: str, total_rows: int) -> tuple[bytes, int, int]:
+    """Generate `total_rows` CSV with 90% valid rows, 5% validation errors, and 5% intra-file duplicates."""
+    lines = ["sku,name,description,price,stockQuantity,status"]
+    valid_count = 0
+    invalid_count = 0
+    first_valid_sku = f"{prefix}-000001"
+    for idx in range(1, total_rows + 1):
+        mod = idx % 20
+        if mod == 7:
+            # 5% invalid price
+            lines.append(f"{prefix}-BAD-{idx:06d},Invalid Price Item {idx},Bad price row,-15000,10,ACTIVE")
+            invalid_count += 1
+        elif mod == 15 and idx > 1:
+            # 5% intra-file duplicate SKU
+            lines.append(f"{first_valid_sku},Duplicate Item {idx},Duplicate SKU row,199000,5,ACTIVE")
+            invalid_count += 1
+        else:
+            sku = f"{prefix}-{idx:06d}"
+            if valid_count == 0:
+                first_valid_sku = sku
+            lines.append(f"{sku},Sản phẩm KTPM {idx},Mô tả chuẩn dòng {idx},245000.00,12,ACTIVE")
+            valid_count += 1
+    return ("\n".join(lines) + "\n").encode("utf-8"), valid_count, invalid_count
+
+
+def run_bm_p3_06_import_pipeline(*, repetitions: int = 3, batch_size: int = 100) -> dict:
+    """BM-P3-06 (P3-PIPELINE): Row-by-row vs Streaming Batch Pipes & Filters on 1,000 and 10,000 products."""
+    if not JAR_PATH.is_file():
+        raise RuntimeError(f"Missing Spring Boot JAR at {JAR_PATH}")
+
+    project_name = "store-bmp306-pipe"
+    api_port = 18201
+    storage_port = 19201
+    admin_email = "bench-p306@example.test"
+    admin_pw = "BenchPipeline@2026!"
+    root_pw = secrets.token_hex(20)
+
+    compose_files = [
+        str(REPO_ROOT / "compose.yaml"),
+        str(REPO_ROOT / "compose.debug.yaml"),
+        str(REPO_ROOT / "compose.storage.yaml"),
+    ]
+
+    with tempfile.TemporaryDirectory() as tmp:
+        env_file = Path(tmp) / "bmp306.env"
+        env_lines = [
+            f"COMPOSE_PROJECT_NAME={project_name}",
+            "APP_BUILD_STAGE=prebuilt-jar",
+            "RUNTIME_BASE_IMAGE=single-store-team-api:latest",
+            "EDGE_SUBNET=172.29.254.0/28",
+            "GATEKEEPER_IPV4=172.29.254.10",
+            "GATEWAY_HOST_PORT=18200",
+            f"API_HOST_PORT={api_port}",
+            "FRONTEND_HOST_PORT=13200",
+            "MYSQL_HOST_PORT=13400",
+            f"STORAGE_HOST_PORT={storage_port}",
+            "MYSQL_USER=bench_p306_user",
+            "MYSQL_PASSWORD=" + secrets.token_hex(20),
+            f"MYSQL_ROOT_PASSWORD={root_pw}",
+            "JWT_SECRET=" + base64.b64encode(secrets.token_bytes(48)).decode("ascii"),
+            f"BOOTSTRAP_ADMIN_EMAIL={admin_email}",
+            f"BOOTSTRAP_ADMIN_PASSWORD={admin_pw}",
+            "OBJECT_STORAGE_ACCESS_KEY=storebenchadmin",
+            "OBJECT_STORAGE_SECRET_KEY=storebenchsecret2026",
+            f"OBJECT_STORAGE_PUBLIC_ENDPOINT=http://127.0.0.1:{storage_port}",
+            "APP_JOBS_BENCHMARK_SYNC_ENABLED=true",
+            f"APP_JOBS_IMPORT_BATCH_SIZE={batch_size}",
+            "AUTH_RATE_LIMIT_PER_MINUTE=50000",
+        ]
+        env_file.write_text("\n".join(env_lines) + "\n", encoding="utf-8")
+
+        base_cmd = ["docker", "compose", "--env-file", str(env_file), "--project-name", project_name]
+        for cf in compose_files:
+            base_cmd.extend(["-f", cf])
+
+        try:
+            subprocess.run(
+                [*base_cmd, "up", "--build", "--pull", "never", "-d", "--wait", "--wait-timeout", "240", "mysql", "object-storage", "api"],
+                cwd=REPO_ROOT,
+                check=True,
+            )
+            api_base = f"http://127.0.0.1:{api_port}"
+            _, auth = http_json(f"{api_base}/api/auth/login", method="POST", body={"email": admin_email, "password": admin_pw})
+            admin_hdr = {"Authorization": f"Bearer {auth['accessToken']}"}
+
+            # Warm-up 100 rows
+            warm_bytes, _, _ = _build_deterministic_import_csv("WARM", 100)
+            http_json(
+                f"{api_base}/api/admin/benchmark-sync/import",
+                method="POST",
+                headers=admin_hdr,
+                body={"csvContent": warm_bytes.decode("utf-8"), "rowByRowMode": False},
+                timeout=60.0,
+            )
+
+            logical_cpus = psutil.cpu_count(logical=True) or 1
+            datasets_report: dict[str, dict] = {}
+
+            for dataset_rows in (1000, 10000):
+                dataset_modes: dict[str, dict] = {}
+                for mode_key, row_by_row in (("row_by_row", True), ("streaming_batch_pipeline", False)):
+                    reps = []
+                    for rep in range(1, repetitions + 1):
+                        prefix = f"R{dataset_rows}-{ 'RBR' if row_by_row else 'BAT' }-REP{rep}-{uuid.uuid4().hex[:4].upper()}"
+                        csv_bytes, exp_valid, exp_invalid = _build_deterministic_import_csv(prefix, dataset_rows)
+
+                        # Upload via Valet Key + Claim Check directly to real S3 staging bucket first
+                        _, intent = http_json(
+                            f"{api_base}/api/admin/import-jobs/upload-intents",
+                            method="POST",
+                            headers=admin_hdr,
+                            body={"fileName": f"{prefix}.csv", "sizeBytes": len(csv_bytes)},
+                        )
+                        put_req = urllib.request.Request(
+                            intent["uploadUrl"],
+                            data=csv_bytes,
+                            headers=intent["requiredHeaders"],
+                            method="PUT",
+                        )
+                        with DIRECT_OPENER.open(put_req, timeout=30.0) as put_resp:
+                            if put_resp.status not in (200, 204):
+                                raise RuntimeError(f"S3 Claim Check PUT failed: {put_resp.status}")
+
+                        collector = ComposeResourceCollector(
+                            project_name=project_name,
+                            logical_cpus=logical_cpus,
+                            enabled_components={"api", "mysql_primary", "object_storage"},
+                            sampling_interval_sec=0.5,
+                        )
+                        collector.start()
+
+                        stop_readers = False
+                        read_lats: list[float] = []
+
+                        def concurrent_reader() -> None:
+                            while not stop_readers:
+                                tr = time.perf_counter()
+                                try:
+                                    st_r, _ = http_json(f"{api_base}/api/products?page=0&size=12", timeout=10.0)
+                                    if st_r == 200:
+                                        read_lats.append((time.perf_counter() - tr) * 1000.0)
+                                except Exception:
+                                    pass
+                                time.sleep(0.02)
+
+                        r_pool = ThreadPoolExecutor(max_workers=4)
+                        r_futs = [r_pool.submit(concurrent_reader) for _ in range(4)]
+
+                        q_before = _mysql_questions_count(project_name, root_pw)
+                        t0 = time.perf_counter()
+                        st_imp, job_detail = http_json(
+                            f"{api_base}/api/admin/benchmark-sync/import",
+                            method="POST",
+                            headers=admin_hdr,
+                            body={"objectKey": intent["objectKey"], "rowByRowMode": row_by_row},
+                            timeout=300.0,
+                        )
+                        elapsed_sec = max(0.001, time.perf_counter() - t0)
+                        q_after = _mysql_questions_count(project_name, root_pw)
+
+                        stop_readers = True
+                        for rf in r_futs:
+                            rf.result(timeout=5.0)
+                        r_pool.shutdown(wait=False)
+                        resources = collector.stop_and_summarize()
+
+                        if st_imp != 200 or job_detail["status"] != "SUCCEEDED":
+                            raise RuntimeError(f"Import failed: {job_detail}")
+                        exact_match = (
+                            job_detail["totalItems"] == dataset_rows
+                            and job_detail["succeededItems"] == exp_valid
+                            and job_detail["failedItems"] == exp_invalid
+                        )
+                        if not exact_match:
+                            raise RuntimeError(
+                                f"Report accuracy mismatch: got {job_detail}, expected valid={exp_valid}, invalid={exp_invalid}"
+                            )
+
+                        api_mem_peak = resources["container_resources"]["api"]["memory_peak_mib"]
+                        api_cpu_avg = resources["container_resources"]["api"]["cpu_avg_pct"]
+                        reps.append({
+                            "repetition": rep,
+                            "dataset_rows": dataset_rows,
+                            "elapsed_sec": round(elapsed_sec, 3),
+                            "rows_per_sec": round(dataset_rows / elapsed_sec, 2),
+                            "mysql_sql_questions_delta": max(0, q_after - q_before),
+                            "concurrent_api_read_p95_ms": percentile_ms(read_lats, 95),
+                            "api_memory_peak_mib": api_mem_peak,
+                            "api_cpu_avg_pct": api_cpu_avg,
+                            "report_exact_accuracy": exact_match,
+                            "succeeded_rows": job_detail["succeededItems"],
+                            "failed_rows": job_detail["failedItems"],
+                            "docker_resources": resources,
+                        })
+
+                    dataset_modes[mode_key] = {
+                        "row_by_row": row_by_row,
+                        "repetitions": reps,
+                        "summary": {
+                            "elapsed_sec": summarize_series([r["elapsed_sec"] for r in reps]),
+                            "rows_per_sec": summarize_series([r["rows_per_sec"] for r in reps]),
+                            "mysql_sql_questions_delta": summarize_series([float(r["mysql_sql_questions_delta"]) for r in reps]),
+                            "concurrent_api_read_p95_ms": summarize_series([r["concurrent_api_read_p95_ms"] for r in reps]),
+                            "api_memory_peak_mib": summarize_series([r["api_memory_peak_mib"] for r in reps if r["api_memory_peak_mib"] is not None]),
+                            "api_cpu_avg_pct": summarize_series([r["api_cpu_avg_pct"] for r in reps if r["api_cpu_avg_pct"] is not None]),
+                            "report_accuracy_100_pct": all(r["report_exact_accuracy"] for r in reps),
+                        },
+                    }
+                datasets_report[f"rows_{dataset_rows}"] = dataset_modes
+
+            report = {
+                "benchmark_id": "BM-P3-06",
+                "namespace": "P3-PIPELINE",
+                "metadata": git_metadata(),
+                "workload": {
+                    "datasets": [1000, 10000],
+                    "anomaly_profile": "90% valid + 5% validation errors + 5% intra-file duplicate SKUs",
+                    "batch_size": batch_size,
+                    "claim_check_storage": "pgsty/silo S3",
+                    "repetitions": repetitions,
+                },
+                "results": datasets_report,
+            }
+            RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+            out_json = RESULTS_DIR / "bm_p3_06_import_pipeline.json"
+            out_json.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+            print(f"Saved BM-P3-06 raw results to {out_json}")
+            return report
+        finally:
+            subprocess.run([*base_cmd, "down", "--volumes", "--remove-orphans"], cwd=REPO_ROOT, check=False)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run Phase 3 architecture A/B benchmarks")
-    parser.add_argument("--benchmark", choices=("BM-P3-01", "BM-P3-02"), required=True)
+    parser.add_argument(
+        "--benchmark",
+        choices=("BM-P3-01", "BM-P3-02", "BM-P3-03", "BM-P3-04", "BM-P3-05", "BM-P3-06"),
+        required=True,
+    )
     parser.add_argument("--repetitions", type=int, default=3)
     parser.add_argument("--uploads", type=int, default=48)
     parser.add_argument("--orders", type=int, default=60)
@@ -750,6 +1687,27 @@ def main() -> None:
             "mode_a_sync": res["mode_a_synchronous"]["summary"],
             "mode_b_pubsub": res["mode_b_pubsub_outbox"]["summary"],
             "correctness": res["correctness"],
+        }, indent=2))
+    elif args.benchmark == "BM-P3-03":
+        res = run_bm_p3_03_load_leveling(repetitions=args.repetitions)
+        print(json.dumps({
+            "no_queue": res["mode_a_no_queue"]["summary"],
+            "queue_load_leveling": res["mode_b_queue_load_leveling"]["summary"],
+        }, indent=2))
+    elif args.benchmark == "BM-P3-04":
+        res = run_bm_p3_04_competing_consumers(repetitions=args.repetitions)
+        print(json.dumps({k: v["summary"] for k, v in res["scaling_variants"].items()}, indent=2))
+    elif args.benchmark == "BM-P3-05":
+        res = run_bm_p3_05_priority_queue(repetitions=args.repetitions)
+        print(json.dumps({
+            "fifo": res["mode_a_fifo"]["summary"],
+            "priority_isolated": res["mode_b_priority_isolated"]["summary"],
+        }, indent=2))
+    elif args.benchmark == "BM-P3-06":
+        res = run_bm_p3_06_import_pipeline(repetitions=args.repetitions)
+        print(json.dumps({
+            ds: {m: v["summary"] for m, v in modes.items()}
+            for ds, modes in res["results"].items()
         }, indent=2))
 
 

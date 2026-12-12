@@ -22,6 +22,7 @@ import vn.edu.sales.domain.exception.BusinessConflictException;
 import vn.edu.sales.domain.exception.ForbiddenOperationException;
 import vn.edu.sales.domain.exception.IdempotencyConflictException;
 import vn.edu.sales.domain.exception.InvalidCredentialsException;
+import vn.edu.sales.domain.exception.QueueBackpressureException;
 import vn.edu.sales.domain.exception.ResourceNotFoundException;
 import vn.edu.sales.domain.exception.StorageUnavailableException;
 
@@ -46,6 +47,19 @@ public class ApiExceptionHandler {
     ResponseEntity<ApiError> handleStorageUnavailable(StorageUnavailableException exception, HttpServletRequest request) {
         log.warn("Object storage unavailable at {}: {}", request.getRequestURI(), exception.getMessage());
         return error(HttpStatus.SERVICE_UNAVAILABLE, "STORAGE_UNAVAILABLE", exception.getMessage(), request.getRequestURI(), null);
+    }
+
+    @ExceptionHandler(QueueBackpressureException.class)
+    ResponseEntity<ApiError> handleQueueBackpressure(QueueBackpressureException exception, HttpServletRequest request) {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header("Retry-After", String.valueOf(exception.getRetryAfterSeconds()))
+                .body(ApiError.of(
+                        HttpStatus.TOO_MANY_REQUESTS.value(),
+                        "JOB_QUEUE_FULL",
+                        exception.getMessage(),
+                        request.getRequestURI(),
+                        null
+                ));
     }
 
     @ExceptionHandler(BusinessConflictException.class)

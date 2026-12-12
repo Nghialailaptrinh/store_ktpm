@@ -186,3 +186,71 @@ export interface AdminDashboardSummary {
   pendingOrders: number;
   completedRevenue: number;
 }
+
+export type BackgroundJobStatus = 'QUEUED' | 'RUNNING' | 'SUCCEEDED' | 'FAILED' | 'CANCELLED';
+export type BackgroundJobType =
+  | 'IMPORT_PRODUCTS'
+  | 'EXPORT_SALES_REPORT'
+  | 'GENERATE_ORDER_INVOICE'
+  | 'SEND_NOTIFICATION'
+  | 'PROCESS_PRODUCT_IMAGE';
+export type JobPriority = 'HIGH' | 'NORMAL' | 'LOW';
+export type ReportExportType = 'REVENUE' | 'ORDERS' | 'INVENTORY' | 'TOP_PRODUCTS';
+
+export interface CsvUploadIntent {
+  uploadId: string;
+  objectKey: string;
+  uploadUrl: string;
+  expiresInSeconds: number;
+  requiredHeaders: Record<string, string>;
+}
+
+export interface AcceptedJob {
+  jobId: string;
+  status: BackgroundJobStatus;
+  statusUrl: string;
+}
+
+export interface BackgroundJobItem {
+  jobId: string;
+  jobType: BackgroundJobType;
+  priority: JobPriority;
+  ownerUserId: number;
+  status: BackgroundJobStatus;
+  policy: string;
+  parameters: string | null;
+  totalItems: number;
+  processedItems: number;
+  succeededItems: number;
+  failedItems: number;
+  errorSummary: string | null;
+  resultObjectKey: string | null;
+  downloadUrl: string | null;
+  workerId: string | null;
+  attemptCount: number;
+  createdAt: string;
+  startedAt: string | null;
+  completedAt: string | null;
+}
+
+export interface ImportRowErrorItem {
+  id: number;
+  jobId: string;
+  lineNumber: number;
+  rawSku: string | null;
+  errorCode: string;
+  errorMessage: string;
+  createdAt: string;
+}
+
+export interface JobQueueTelemetry {
+  workerBrokerEnabled: boolean;
+  activeWorkers: number;
+  activeJobsInDb: number;
+  oldestQueuedJobAgeMs: number | null;
+  queueDepths: Record<string, number> | null;
+  dlqDepths: Record<string, number> | null;
+  jobsCompletedCount: number;
+  jobsFailedCount: number;
+}
+

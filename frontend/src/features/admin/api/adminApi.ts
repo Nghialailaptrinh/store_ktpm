@@ -7,12 +7,19 @@ import {
 } from "@/lib/types/api";
 import http from "@/lib/http/client";
 import {
+    AcceptedJob,
     AdminProductImagesOverview,
+    BackgroundJobItem,
+    CsvUploadIntent,
+    ImportRowErrorItem,
     InventoryMovement,
+    JobPriority,
+    JobQueueTelemetry,
     Order,
     OrderStatus,
     Paged,
     ProductImageItem,
+    ReportExportType,
     UploadIntent,
 } from "@/lib/types/models";
 
@@ -160,6 +167,49 @@ class AdminApi {
 
     deleteProductImage(productId: number, imageId: string): Promise<void> {
         return http.delete(`/api/admin/products/${productId}/images/${encodeURIComponent(imageId)}`);
+    }
+
+    createCsvImportUploadIntent(payload: { fileName: string; sizeBytes: number }): Promise<CsvUploadIntent> {
+        return http.post<CsvUploadIntent>("/api/admin/import-jobs/upload-intents", payload);
+    }
+
+    submitImportJob(payload: {
+        objectKey?: string;
+        csvContent?: string;
+        checksum?: string;
+        priority?: JobPriority;
+    }): Promise<AcceptedJob> {
+        return http.post<AcceptedJob>("/api/admin/import-jobs", payload);
+    }
+
+    getImportJob(jobId: string): Promise<BackgroundJobItem> {
+        return http.get<BackgroundJobItem>(`/api/admin/import-jobs/${encodeURIComponent(jobId)}`);
+    }
+
+    getImportRowErrors(jobId: string, page: number = 0, size: number = 20): Promise<Paged<ImportRowErrorItem>> {
+        return http.get<Paged<ImportRowErrorItem>>(
+            `/api/admin/import-jobs/${encodeURIComponent(jobId)}/errors?page=${page}&size=${size}`
+        );
+    }
+
+    submitReportJob(payload: { reportType: ReportExportType; priority?: JobPriority }): Promise<AcceptedJob> {
+        return http.post<AcceptedJob>("/api/admin/report-jobs", payload);
+    }
+
+    listJobs(page: number = 0, size: number = 15): Promise<Paged<BackgroundJobItem>> {
+        return http.get<Paged<BackgroundJobItem>>(`/api/admin/jobs?page=${page}&size=${size}`);
+    }
+
+    getJob(jobId: string): Promise<BackgroundJobItem> {
+        return http.get<BackgroundJobItem>(`/api/admin/jobs/${encodeURIComponent(jobId)}`);
+    }
+
+    cancelJob(jobId: string): Promise<BackgroundJobItem> {
+        return http.post<BackgroundJobItem>(`/api/admin/jobs/${encodeURIComponent(jobId)}/cancel`, {});
+    }
+
+    getJobQueueTelemetry(): Promise<JobQueueTelemetry> {
+        return http.get<JobQueueTelemetry>("/api/admin/jobs/queue-telemetry");
     }
 }
 const adminApi = new AdminApi();

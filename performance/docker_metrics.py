@@ -34,6 +34,7 @@ SERVICE_TO_CANONICAL: dict[str, str] = {
     "telemetry-sidecar": "sidecar",
     "object-storage": "object_storage",
     "rabbitmq": "rabbitmq",
+    "job-worker": "job_worker",
     "worker": "worker",
     "worker-1": "worker_1",
     "worker-2": "worker_2",
@@ -144,9 +145,19 @@ def inspect_project_containers(project_name: str) -> dict[str, dict]:
         if labels.get("com.docker.compose.project") != project_name:
             continue
         service = labels.get("com.docker.compose.service", "")
-        canonical = SERVICE_TO_CANONICAL.get(service)
-        if not canonical:
+        base_canonical = SERVICE_TO_CANONICAL.get(service)
+        if not base_canonical:
             continue
+        replica_num = (labels.get("com.docker.compose.container-number") or "").strip()
+        if replica_num.isdigit() and int(replica_num) > 1:
+            canonical = f"{base_canonical}_{replica_num}"
+        elif base_canonical in discovered:
+            idx = 2
+            while f"{base_canonical}_{idx}" in discovered:
+                idx += 1
+            canonical = f"{base_canonical}_{idx}"
+        else:
+            canonical = base_canonical
         cid = item.get("Id", "")
         short_id = cid[:12]
         name = (item.get("Name") or "").lstrip("/")
