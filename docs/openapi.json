@@ -2356,6 +2356,321 @@
           }
         }
       }
+    },
+    "/api/users/me/notifications": {
+      "get": {
+        "tags": [
+          "Account"
+        ],
+        "operationId": "listMyNotifications",
+        "summary": "Danh sách thông báo của người dùng hiện tại",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "CUSTOMER",
+          "ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedNotifications"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/users/me/notifications/unread-count": {
+      "get": {
+        "tags": [
+          "Account"
+        ],
+        "operationId": "getMyUnreadNotificationCount",
+        "summary": "Số lượng thông báo chưa đọc",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "CUSTOMER",
+          "ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnreadCountResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/users/me/notifications/{id}/read": {
+      "patch": {
+        "tags": [
+          "Account"
+        ],
+        "operationId": "markNotificationRead",
+        "summary": "Đánh dấu thông báo đã đọc",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "CUSTOMER",
+          "ADMIN"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Đã đánh dấu đọc."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/users/me/notifications/read-all": {
+      "post": {
+        "tags": [
+          "Account"
+        ],
+        "operationId": "markAllNotificationsRead",
+        "summary": "Đánh dấu toàn bộ thông báo đã đọc",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "CUSTOMER",
+          "ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarkAllReadResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/admin/messaging/status": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "operationId": "getAdminMessagingStatus",
+        "summary": "Trạng thái Transactional Outbox, RabbitMQ queues và DLQ",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessagingTelemetrySnapshot"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/admin/messaging/dlq/{dlqName}": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "operationId": "inspectAdminDlq",
+        "summary": "Xem danh sách message lỗi trong DLQ",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/dlqName"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DlqMessageView"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/admin/messaging/dlq/{dlqName}/redrive": {
+      "post": {
+        "tags": [
+          "System"
+        ],
+        "operationId": "redriveAdminDlq",
+        "summary": "Redrive message từ DLQ về queue chính có bảo toàn idempotency",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/dlqName"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RedriveRequest"
+              },
+              "example": {
+                "maxMessages": 10
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Đã redrive.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RedriveResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2439,6 +2754,24 @@
       },
       "productId": {
         "name": "productId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "dlqName": {
+        "name": "dlqName",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "description": "Tên Dead-Letter Queue (ví dụ: store.notification.dlq)."
+      },
+      "id": {
+        "name": "id",
         "in": "path",
         "required": true,
         "schema": {
@@ -3503,6 +3836,270 @@
             "type": "string",
             "format": "date-time",
             "nullable": true
+          }
+        }
+      },
+      "NotificationResponse": {
+        "type": "object",
+        "required": [
+          "id",
+          "category",
+          "title",
+          "message",
+          "read"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "category": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "referenceType": {
+            "type": "string",
+            "nullable": true
+          },
+          "referenceId": {
+            "type": "string",
+            "nullable": true
+          },
+          "read": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "readAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        }
+      },
+      "PagedNotifications": {
+        "type": "object",
+        "required": [
+          "items",
+          "page",
+          "size",
+          "totalElements",
+          "totalPages",
+          "unreadCount"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotificationResponse"
+            }
+          },
+          "page": {
+            "type": "integer"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "totalElements": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalPages": {
+            "type": "integer"
+          },
+          "unreadCount": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "UnreadCountResponse": {
+        "type": "object",
+        "required": [
+          "unreadCount"
+        ],
+        "properties": {
+          "unreadCount": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "MarkAllReadResponse": {
+        "type": "object",
+        "required": [
+          "markedCount"
+        ],
+        "properties": {
+          "markedCount": {
+            "type": "integer"
+          }
+        }
+      },
+      "MessagingTelemetrySnapshot": {
+        "type": "object",
+        "required": [
+          "brokerEnabled",
+          "outboxPending",
+          "outboxPublished",
+          "outboxFailed",
+          "outboxPublishSuccessCount",
+          "outboxPublishFailureCount",
+          "consumerProcessedCount",
+          "consumerDuplicateCount",
+          "consumerOutOfOrderSkippedCount",
+          "consumerFailureCount",
+          "dlqRoutedCount",
+          "auditLogCount"
+        ],
+        "properties": {
+          "brokerEnabled": {
+            "type": "boolean"
+          },
+          "brokerReachable": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "outboxPending": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "outboxPublished": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "outboxFailed": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "outboxPublishSuccessCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "outboxPublishFailureCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "consumerProcessedCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "consumerDuplicateCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "consumerOutOfOrderSkippedCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "consumerFailureCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "dlqRoutedCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "queueDepths": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "nullable": true
+          },
+          "dlqDepths": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "nullable": true
+          },
+          "auditLogCount": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "DlqMessageView": {
+        "type": "object",
+        "required": [
+          "queueName",
+          "attemptCount"
+        ],
+        "properties": {
+          "queueName": {
+            "type": "string"
+          },
+          "eventId": {
+            "type": "string",
+            "nullable": true
+          },
+          "eventType": {
+            "type": "string",
+            "nullable": true
+          },
+          "correlationId": {
+            "type": "string",
+            "nullable": true
+          },
+          "attemptCount": {
+            "type": "integer"
+          },
+          "errorReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "failedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "payloadSnippet": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "RedriveRequest": {
+        "type": "object",
+        "required": [],
+        "properties": {
+          "maxMessages": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        }
+      },
+      "RedriveResult": {
+        "type": "object",
+        "required": [
+          "sourceDlq",
+          "targetQueue",
+          "redrivenCount",
+          "executedAt"
+        ],
+        "properties": {
+          "sourceDlq": {
+            "type": "string"
+          },
+          "targetQueue": {
+            "type": "string"
+          },
+          "redrivenCount": {
+            "type": "integer"
+          },
+          "executedAt": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       }

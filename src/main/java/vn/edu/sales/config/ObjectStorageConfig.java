@@ -5,6 +5,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.EnableScheduling;
+import vn.edu.sales.application.port.out.DomainEventOutboxPort;
 import vn.edu.sales.application.port.out.ObjectStoragePort;
 import vn.edu.sales.application.port.out.ProductImageStore;
 import vn.edu.sales.application.port.out.ProductReadCache;
@@ -55,6 +56,7 @@ public class ObjectStorageConfig {
             UserRepository users,
             TransactionRunner transactions,
             ProductReadCache productCache,
+            DomainEventOutboxPort outbox,
             @Value("${app.storage.staging-bucket:store-staging}") String stagingBucket,
             @Value("${app.storage.verified-bucket:store-media}") String verifiedBucket,
             @Value("${app.storage.upload-url-ttl-seconds:300}") long uploadTtlSeconds,
@@ -62,7 +64,7 @@ public class ObjectStorageConfig {
             @Value("${app.storage.max-image-bytes:5242880}") long maxImageBytes,
             @Value("${app.storage.benchmark-multipart-enabled:false}") boolean benchmarkMultipartEnabled
     ) {
-        return new ProductImageService(
+        ProductImageService svc = new ProductImageService(
                 imageStore,
                 storage,
                 products,
@@ -76,6 +78,8 @@ public class ObjectStorageConfig {
                 maxImageBytes,
                 benchmarkMultipartEnabled
         );
+        svc.setOutbox(outbox);
+        return svc;
     }
 
     @Bean

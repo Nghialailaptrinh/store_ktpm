@@ -63,6 +63,27 @@ export interface UserAvatar {
   updatedAt: string | null;
 }
 
+export interface NotificationItem {
+  id: number;
+  category: string;
+  title: string;
+  message: string;
+  referenceType: string | null;
+  referenceId: string | null;
+  read: boolean;
+  createdAt: string;
+  readAt: string | null;
+}
+
+export interface PagedNotifications {
+  items: NotificationItem[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+  unreadCount: number;
+}
+
 export interface Paged<T> {
   items: T[];
   page: number;

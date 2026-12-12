@@ -11,6 +11,8 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 public class OrderService {
+    private static final int LOW_STOCK_THRESHOLD = 5;
+
     private final OrderRepository orderRepository;
     private final ProductRepository productRepository;
     private final UserRepository userRepository;
@@ -19,12 +21,13 @@ public class OrderService {
     private final OrderSearchStore orderSearchStore;
     private final OrderQueryService orderQueryService;
     private final ProductReadCache productCache;
+    private final DomainEventOutboxPort outbox;
 
     public OrderService(OrderRepository orderRepository, ProductRepository productRepository,
                         UserRepository userRepository, TransactionRunner transactionRunner,
                         InventoryStore inventory, OrderSearchStore orderSearchStore) {
         this(orderRepository, productRepository, userRepository, transactionRunner,
-                inventory, orderSearchStore, (OrderQueryService) null, null);
+                inventory, orderSearchStore, (OrderQueryService) null, null, null);
     }
 
     public OrderService(OrderRepository orderRepository, ProductRepository productRepository,
@@ -33,13 +36,22 @@ public class OrderService {
                         OrderReadStore orderReadStore) {
         this(orderRepository, productRepository, userRepository, transactionRunner,
                 inventory, orderSearchStore,
-                orderReadStore != null ? new OrderQueryService(orderReadStore) : null, null);
+                orderReadStore != null ? new OrderQueryService(orderReadStore) : null, null, null);
     }
 
     public OrderService(OrderRepository orderRepository, ProductRepository productRepository,
                         UserRepository userRepository, TransactionRunner transactionRunner,
                         InventoryStore inventory, OrderSearchStore orderSearchStore,
                         OrderQueryService orderQueryService, ProductReadCache productCache) {
+        this(orderRepository, productRepository, userRepository, transactionRunner,
+                inventory, orderSearchStore, orderQueryService, productCache, null);
+    }
+
+    public OrderService(OrderRepository orderRepository, ProductRepository productRepository,
+                        UserRepository userRepository, TransactionRunner transactionRunner,
+                        InventoryStore inventory, OrderSearchStore orderSearchStore,
+                        OrderQueryService orderQueryService, ProductReadCache productCache,
+                        DomainEventOutboxPort outbox) {
         this.orderRepository = orderRepository;
         this.productRepository = productRepository;
         this.userRepository = userRepository;
@@ -48,6 +60,7 @@ public class OrderService {
         this.orderSearchStore = orderSearchStore;
         this.orderQueryService = orderQueryService;
         this.productCache = productCache;
+        this.outbox = outbox;
     }
 
     public Order create(String customerEmail, String recipientName, String recipientPhone,
@@ -88,9 +101,38 @@ public class OrderService {
                     recipientPhone, shippingAddress, OrderStatus.PENDING, null, null, null, items));
             for (CreateLine line : lines) {
                 Product product = products.get(line.productId());
+                int stockAfter = product.stockQuantity() - line.quantity();
                 inventory.record(product.id(), saved.id(), "SALE", -line.quantity(), product.stockQuantity(),
-                        product.stockQuantity() - line.quantity(), saved.orderCode() + "-SALE-" + product.id(),
+                        stockAfter, saved.orderCode() + "-SALE-" + product.id(),
                         "Đặt hàng", user.id());
+                if (outbox != null && stockAfter <= LOW_STOCK_THRESHOLD) {
+                    long pVer = (product.version() == null ? 0L : product.version()) + 1L;
+                    outbox.enqueue(
+                            "StockBelowThreshold",
+                            "inventory.low-stock",
+                            "PRODUCT",
+                            String.valueOf(product.id()),
+                            pVer,
+                            Map.of(
+                                    "productId", product.id(),
+                                    "sku", product.sku(),
+                                    "name", product.name(),
+                                    "stockBefore", product.stockQuantity(),
+                                    "stockAfter", stockAfter,
+                                    "threshold", LOW_STOCK_THRESHOLD
+                            )
+                    );
+                }
+            }
+            if (outbox != null) {
+                outbox.enqueue(
+                        "OrderCreated",
+                        "order.created",
+                        "ORDER",
+                        String.valueOf(saved.id()),
+                        statusVersion(saved.status()),
+                        orderEventPayload(saved, null)
+                );
             }
             if (productCache != null) {
                 productCache.evictAll(ids);
@@ -175,11 +217,58 @@ public class OrderService {
 
     private Order changeStatusLocked(Order order, OrderStatus nextStatus, Long actorUserId) {
         if (order.status() == nextStatus) return order;
-        validateTransition(order.status(), nextStatus);
+        OrderStatus previous = order.status();
+        validateTransition(previous, nextStatus);
         if (nextStatus == OrderStatus.CANCELLED) {
             restoreStock(order, actorUserId);
         }
-        return orderRepository.save(order.withStatus(nextStatus));
+        Order updated = orderRepository.save(order.withStatus(nextStatus));
+        if (outbox != null) {
+            long version = statusVersion(nextStatus);
+            Map<String, Object> payload = orderEventPayload(updated, previous);
+            if (nextStatus == OrderStatus.CANCELLED) {
+                outbox.enqueue("OrderCancelled", "order.cancelled", "ORDER", String.valueOf(updated.id()), version, payload);
+            } else if (nextStatus == OrderStatus.COMPLETED) {
+                outbox.enqueue("OrderCompleted", "order.completed", "ORDER", String.valueOf(updated.id()), version, payload);
+            } else if (nextStatus == OrderStatus.SHIPPING || nextStatus == OrderStatus.CONFIRMED) {
+                outbox.enqueue("ShipmentStatusChanged", "shipping.status-changed", "ORDER", String.valueOf(updated.id()), version, payload);
+            }
+        }
+        return updated;
+    }
+
+    private static long statusVersion(OrderStatus status) {
+        return switch (status) {
+            case PENDING -> 1L;
+            case CONFIRMED -> 2L;
+            case SHIPPING -> 3L;
+            case COMPLETED -> 4L;
+            case CANCELLED -> 5L;
+        };
+    }
+
+    private static Map<String, Object> orderEventPayload(Order order, OrderStatus previousStatus) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("orderId", order.id());
+        map.put("orderCode", order.orderCode());
+        map.put("userId", order.userId());
+        if (previousStatus != null) {
+            map.put("previousStatus", previousStatus.name());
+        }
+        map.put("status", order.status().name());
+        map.put("totalAmount", order.totalAmount());
+        map.put("itemCount", order.items().size());
+        List<Map<String, Object>> lineMaps = order.items().stream().map(it -> {
+            Map<String, Object> lm = new LinkedHashMap<>();
+            lm.put("productId", it.productId());
+            lm.put("productName", it.productName());
+            lm.put("unitPrice", it.unitPrice());
+            lm.put("quantity", it.quantity());
+            lm.put("lineTotal", it.lineTotal());
+            return lm;
+        }).toList();
+        map.put("items", lineMaps);
+        return map;
     }
 
     private void validateTransition(OrderStatus current, OrderStatus next) {

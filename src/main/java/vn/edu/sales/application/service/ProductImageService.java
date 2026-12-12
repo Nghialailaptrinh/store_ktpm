@@ -1,5 +1,6 @@
 package vn.edu.sales.application.service;
 
+import vn.edu.sales.application.port.out.DomainEventOutboxPort;
 import vn.edu.sales.application.port.out.ObjectStoragePort;
 import vn.edu.sales.application.port.out.ProductImageStore;
 import vn.edu.sales.application.port.out.ProductReadCache;
@@ -49,6 +50,7 @@ public class ProductImageService {
     private final long maxImageBytes;
     private final boolean benchmarkMultipartEnabled;
     private final Clock clock;
+    private volatile DomainEventOutboxPort outbox;
 
     private final ConcurrentHashMap<Long, CachedPrimaryKey> primaryKeyCache = new ConcurrentHashMap<>();
     private final long primaryCacheTtlNanos = Duration.ofSeconds(60).toNanos();
@@ -284,6 +286,7 @@ public class ProductImageService {
                         admin.id(),
                         completedAt
                 ));
+                emitProductImageEvent(productId, imageId, "ADDED");
                 evictProductCaches(productId);
                 return created;
             });
@@ -329,6 +332,7 @@ public class ProductImageService {
                 imageStore.updateProductImageOrderAndPrimary(productId, promoted.imageId(), promoted.displayOrder(), true);
             }
 
+            emitProductImageEvent(productId, imageId, "UPDATED");
             evictProductCaches(productId);
             return imageStore.findProductImage(productId, imageId)
                     .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy ảnh sản phẩm: " + imageId));
@@ -356,6 +360,7 @@ public class ProductImageService {
                     );
                 }
             }
+            emitProductImageEvent(productId, imageId, "DELETED");
             evictProductCaches(productId);
             return existing;
         });
@@ -661,6 +666,28 @@ public class ProductImageService {
             return img;
         });
         return toProductImageView(created);
+    }
+
+    public void setOutbox(DomainEventOutboxPort outbox) {
+        this.outbox = outbox;
+    }
+
+    private void emitProductImageEvent(Long productId, String imageId, String action) {
+        DomainEventOutboxPort sink = this.outbox;
+        if (sink != null && productId != null) {
+            sink.enqueue(
+                    "ProductImageUpdated",
+                    "product.image-updated",
+                    "PRODUCT",
+                    String.valueOf(productId),
+                    System.currentTimeMillis(),
+                    Map.of(
+                            "productId", productId,
+                            "imageId", imageId != null ? imageId : "",
+                            "action", action
+                    )
+            );
+        }
     }
 
     public void evictPrimaryImageCache(Long productId) {

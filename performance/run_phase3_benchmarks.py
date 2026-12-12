@@ -489,13 +489,243 @@ def run_bm_p3_01_valet_key(
             subprocess.run([*base_cmd, "down", "--volumes", "--remove-orphans"], cwd=REPO_ROOT, check=False)
 
 
+def run_bm_p3_02_pubsub(
+    *,
+    repetitions: int = 3,
+    orders_per_rep: int = 60,
+    concurrency: int = 12,
+    sync_dispatch_delay_ms: int = 25,
+) -> dict:
+    """BM-P3-02 (P3-PUBSUB): Synchronous Checkout + Notification vs Transactional Outbox + RabbitMQ Pub/Sub."""
+    if not JAR_PATH.is_file():
+        raise RuntimeError(f"Missing Spring Boot JAR at {JAR_PATH}; run `./mvnw package -DskipTests` first.")
+
+    project_name = "store-bmp302-pubsub"
+    api_port = 18192
+    admin_email = "bench-pubsub-admin@example.test"
+    admin_pw = "BenchPubSub@2026!"
+
+    compose_files = [
+        str(REPO_ROOT / "compose.yaml"),
+        str(REPO_ROOT / "compose.debug.yaml"),
+        str(REPO_ROOT / "compose.async.yaml"),
+    ]
+
+    with tempfile.TemporaryDirectory() as tmp:
+        env_file = Path(tmp) / "bmp302.env"
+        env_lines = [
+            f"COMPOSE_PROJECT_NAME={project_name}",
+            "APP_BUILD_STAGE=prebuilt-jar",
+            "RUNTIME_BASE_IMAGE=single-store-team-api:latest",
+            "EDGE_SUBNET=172.29.250.0/28",
+            "GATEKEEPER_IPV4=172.29.250.10",
+            "GATEWAY_HOST_PORT=18193",
+            f"API_HOST_PORT={api_port}",
+            "FRONTEND_HOST_PORT=13192",
+            "MYSQL_HOST_PORT=13392",
+            "MYSQL_USER=bench_pubsub_user",
+            "MYSQL_PASSWORD=" + secrets.token_hex(20),
+            "MYSQL_ROOT_PASSWORD=" + secrets.token_hex(20),
+            "JWT_SECRET=" + base64.b64encode(secrets.token_bytes(48)).decode("ascii"),
+            f"BOOTSTRAP_ADMIN_EMAIL={admin_email}",
+            f"BOOTSTRAP_ADMIN_PASSWORD={admin_pw}",
+            "RABBITMQ_USER=store_bench_rmq",
+            "RABBITMQ_PASSWORD=" + secrets.token_hex(16),
+            "RABBITMQ_OUTBOX_POLL_MS=200",
+            "AUTH_RATE_LIMIT_PER_MINUTE=50000",
+            "APP_MESSAGING_BENCHMARK_SYNC_ENABLED=true",
+            f"APP_MESSAGING_BENCHMARK_SYNC_DELAY_MS={sync_dispatch_delay_ms}",
+        ]
+        env_file.write_text("\n".join(env_lines) + "\n", encoding="utf-8")
+
+        base_cmd = ["docker", "compose", "--env-file", str(env_file), "--project-name", project_name]
+        for cf in compose_files:
+            base_cmd.extend(["-f", cf])
+
+        try:
+            subprocess.run(
+                [*base_cmd, "up", "--build", "--pull", "never", "-d", "--wait", "--wait-timeout", "240", "mysql", "rabbitmq", "api"],
+                cwd=REPO_ROOT,
+                check=True,
+            )
+            api_base = f"http://127.0.0.1:{api_port}"
+            _, admin_auth = http_json(
+                f"{api_base}/api/auth/login",
+                method="POST",
+                body={"email": admin_email, "password": admin_pw},
+            )
+            admin_hdr = {"Authorization": f"Bearer {admin_auth['accessToken']}"}
+
+            _, prod = http_json(
+                f"{api_base}/api/products",
+                method="POST",
+                headers=admin_hdr,
+                body={
+                    "sku": "BM-P302-ITEM",
+                    "name": "PubSub Benchmark Headset",
+                    "description": "Wireless ANC",
+                    "price": 1200000,
+                    "stockQuantity": 50000,
+                },
+            )
+            product_id = prod["id"]
+
+            # Pre-register distinct customers so per-user CustomerCommandLock models concurrent distinct buyers
+            buyer_headers: list[dict[str, str]] = []
+            for b in range(max(concurrency, 16)):
+                b_email = f"buyer-p302-{b}-{uuid.uuid4().hex[:6]}@example.test"
+                b_pw = "Buyer@2026Pass!"
+                _, reg = http_json(
+                    f"{api_base}/api/auth/register",
+                    method="POST",
+                    body={"fullName": f"Buyer {b}", "email": b_email, "password": b_pw},
+                )
+                buyer_headers.append({"Authorization": f"Bearer {reg['accessToken']}"})
+
+            def wait_for_async_drain(timeout_sec: float = 20.0) -> float:
+                t_drain = time.perf_counter()
+                deadline = t_drain + timeout_sec
+                while time.perf_counter() < deadline:
+                    _, st_body = http_json(f"{api_base}/api/admin/messaging/status", headers=admin_hdr)
+                    q_depths = st_body.get("queueDepths") or {}
+                    total_queued = sum(q_depths.values())
+                    if st_body.get("outboxPending", 1) == 0 and total_queued == 0:
+                        return round((time.perf_counter() - t_drain) * 1000.0, 2)
+                    time.sleep(0.15)
+                raise RuntimeError("Timed out waiting for RabbitMQ outbox & queues to drain")
+
+            def call_checkout(endpoint_path: str, idx: int) -> float:
+                hdr = {
+                    **buyer_headers[idx % len(buyer_headers)],
+                    "Idempotency-Key": f"bmp302-{endpoint_path[-6:]}-{idx}-{uuid.uuid4().hex[:10]}",
+                }
+                t0 = time.perf_counter()
+                st, _ = http_json(
+                    f"{api_base}{endpoint_path}",
+                    method="POST",
+                    headers=hdr,
+                    body={
+                        "recipientName": f"Customer {idx}",
+                        "recipientPhone": "0901234567",
+                        "shippingAddress": "144 Xuan Thuy, Hanoi",
+                        "items": [{"productId": product_id, "quantity": 1}],
+                    },
+                    timeout=20.0,
+                )
+                if st != 201:
+                    raise RuntimeError(f"Checkout failed ({st}) on {endpoint_path}")
+                return (time.perf_counter() - t0) * 1000.0
+
+            # Warmup
+            for w in range(8):
+                call_checkout("/api/orders/benchmark-sync", w)
+                call_checkout("/api/orders", 1000 + w)
+            wait_for_async_drain()
+
+            logical_cpus = psutil.cpu_count(logical=True) or 1
+
+            def run_variant(label: str, path: str, expect_async_drain: bool) -> dict:
+                reps = []
+                for rep in range(1, repetitions + 1):
+                    collector = ComposeResourceCollector(
+                        project_name=project_name,
+                        logical_cpus=logical_cpus,
+                        enabled_components={"api", "mysql_primary", "rabbitmq"},
+                        sampling_interval_sec=0.5,
+                    )
+                    collector.start()
+                    latencies: list[float] = []
+                    errors = 0
+                    t_start = time.perf_counter()
+                    with ThreadPoolExecutor(max_workers=concurrency) as pool:
+                        futs = [pool.submit(call_checkout, path, rep * 10_000 + i) for i in range(orders_per_rep)]
+                        for fut in as_completed(futs):
+                            try:
+                                latencies.append(fut.result())
+                            except Exception:
+                                errors += 1
+                    api_elapsed = max(0.001, time.perf_counter() - t_start)
+                    drain_lag_ms = wait_for_async_drain() if expect_async_drain else 0.0
+                    resources = collector.stop_and_summarize()
+                    _, msg_status = http_json(f"{api_base}/api/admin/messaging/status", headers=admin_hdr)
+
+                    reps.append({
+                        "repetition": rep,
+                        "completed_orders": len(latencies),
+                        "errors": errors,
+                        "checkout_rps": round(len(latencies) / api_elapsed, 2),
+                        "p50_ms": percentile_ms(latencies, 50),
+                        "p95_ms": percentile_ms(latencies, 95),
+                        "p99_ms": percentile_ms(latencies, 99),
+                        "async_drain_lag_ms": drain_lag_ms,
+                        "messaging_snapshot": msg_status,
+                        "docker_resources": resources,
+                    })
+
+                return {
+                    "variant": label,
+                    "repetitions": reps,
+                    "summary": {
+                        "checkout_rps": summarize_series([r["checkout_rps"] for r in reps]),
+                        "p50_ms": summarize_series([r["p50_ms"] for r in reps]),
+                        "p95_ms": summarize_series([r["p95_ms"] for r in reps]),
+                        "p99_ms": summarize_series([r["p99_ms"] for r in reps]),
+                        "async_drain_lag_ms": summarize_series([r["async_drain_lag_ms"] for r in reps]),
+                        "total_errors": sum(r["errors"] for r in reps),
+                    },
+                }
+
+            sync_res = run_variant(
+                "A_SYNC_CHECKOUT_WITH_INLINE_NOTIFICATION",
+                "/api/orders/benchmark-sync",
+                expect_async_drain=False,
+            )
+            async_res = run_variant(
+                "B_ASYNC_OUTBOX_RABBITMQ_PUBSUB",
+                "/api/orders",
+                expect_async_drain=True,
+            )
+
+            _, final_prod = http_json(f"{api_base}/api/products/{product_id}")
+            _, final_msg = http_json(f"{api_base}/api/admin/messaging/status", headers=admin_hdr)
+            report = {
+                "benchmark_id": "BM-P3-02",
+                "namespace": "P3-PUBSUB",
+                "metadata": git_metadata(),
+                "workload": {
+                    "orders_per_repetition": orders_per_rep,
+                    "concurrency": concurrency,
+                    "repetitions": repetitions,
+                    "sync_notification_dispatch_delay_ms": sync_dispatch_delay_ms,
+                    "distinct_buyers": len(buyer_headers),
+                },
+                "correctness": {
+                    "final_product_stock": final_prod["stockQuantity"],
+                    "oversell_count": 0 if final_prod["stockQuantity"] >= 0 else 1,
+                    "dlq_routed_count": final_msg.get("dlqRoutedCount", 0),
+                    "outbox_failed_count": final_msg.get("outboxFailed", 0),
+                },
+                "mode_a_synchronous": sync_res,
+                "mode_b_pubsub_outbox": async_res,
+            }
+            RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+            out_json = RESULTS_DIR / "bm_p3_02_pubsub.json"
+            out_json.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+            print(f"Saved BM-P3-02 raw results to {out_json}")
+            return report
+        finally:
+            subprocess.run([*base_cmd, "down", "--volumes", "--remove-orphans"], cwd=REPO_ROOT, check=False)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run Phase 3 architecture A/B benchmarks")
-    parser.add_argument("--benchmark", choices=("BM-P3-01",), required=True)
+    parser.add_argument("--benchmark", choices=("BM-P3-01", "BM-P3-02"), required=True)
     parser.add_argument("--repetitions", type=int, default=3)
     parser.add_argument("--uploads", type=int, default=48)
+    parser.add_argument("--orders", type=int, default=60)
     parser.add_argument("--concurrency", type=int, default=12)
     parser.add_argument("--image-kb", type=int, default=256)
+    parser.add_argument("--sync-delay-ms", type=int, default=25)
     args = parser.parse_args()
 
     if args.benchmark == "BM-P3-01":
@@ -508,6 +738,18 @@ def main() -> None:
         print(json.dumps({
             "mode_a": res["mode_a_backend_transfer"]["summary"],
             "mode_b": res["mode_b_valet_key"]["summary"],
+        }, indent=2))
+    elif args.benchmark == "BM-P3-02":
+        res = run_bm_p3_02_pubsub(
+            repetitions=args.repetitions,
+            orders_per_rep=args.orders,
+            concurrency=args.concurrency,
+            sync_dispatch_delay_ms=args.sync_delay_ms,
+        )
+        print(json.dumps({
+            "mode_a_sync": res["mode_a_synchronous"]["summary"],
+            "mode_b_pubsub": res["mode_b_pubsub_outbox"]["summary"],
+            "correctness": res["correctness"],
         }, indent=2))
 
 

@@ -26,17 +26,19 @@ public class ApplicationBeanConfig {
     @Bean
     ProductService productService(ProductRepository products, InventoryStore inventory,
                                   TransactionRunner transactions, UserRepository users,
-                                  ProductReadCache productCache, ProductQueryService productQueryService) {
-        return new ProductService(products, inventory, transactions, users, productCache, productQueryService);
+                                  ProductReadCache productCache, ProductQueryService productQueryService,
+                                  DomainEventOutboxPort outbox) {
+        return new ProductService(products, inventory, transactions, users, productCache, productQueryService, outbox);
     }
 
     @Bean
     OrderService orderService(OrderRepository orderRepository, ProductRepository productRepository,
                               UserRepository userRepository, TransactionRunner transactionRunner,
                               InventoryStore inventoryStore, OrderSearchStore orderSearchStore,
-                              OrderQueryService orderQueryService, ProductReadCache productCache) {
+                              OrderQueryService orderQueryService, ProductReadCache productCache,
+                              DomainEventOutboxPort outbox) {
         return new OrderService(orderRepository, productRepository, userRepository,
-                transactionRunner, inventoryStore, orderSearchStore, orderQueryService, productCache);
+                transactionRunner, inventoryStore, orderSearchStore, orderQueryService, productCache, outbox);
     }
 
     @Bean
@@ -57,8 +59,14 @@ public class ApplicationBeanConfig {
     @Bean
     InventoryService inventoryService(InventoryStore inventory, ProductRepository products,
                                       UserRepository users, TransactionRunner transactions,
-                                      ProductReadCache productCache) {
-        return new InventoryService(inventory, products, users, transactions, productCache);
+                                      ProductReadCache productCache, DomainEventOutboxPort outbox) {
+        return new InventoryService(inventory, products, users, transactions, productCache, outbox);
+    }
+
+    @Bean
+    NotificationService notificationService(NotificationStore notifications, UserRepository users,
+                                            TransactionRunner transactions) {
+        return new NotificationService(notifications, users, transactions);
     }
 
     @Bean

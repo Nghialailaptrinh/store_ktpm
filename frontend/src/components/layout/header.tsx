@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/features/auth/context/auth";
 import AvatarMenuControl from "@/components/AvatarMenuControl";
+import NotificationBellControl from "@/components/NotificationBellControl";
 
 export function Header() {
     const { user, logout } = useAuth();
@@ -31,6 +32,7 @@ export function Header() {
             {/* User Menu */}
             {user && (
                 <nav className="user-menu" style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                    <NotificationBellControl />
                     <AvatarMenuControl fallbackInitial={user.fullName.charAt(0).toUpperCase()} />
                     <button
                         type="button"

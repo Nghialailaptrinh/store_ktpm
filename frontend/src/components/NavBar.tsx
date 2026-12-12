@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useAuth } from '@/features/auth/context/auth';
 import AvatarMenuControl from '@/components/AvatarMenuControl';
+import NotificationBellControl from '@/components/NotificationBellControl';
 
 export default function NavBar() {
   const { user, isAuthenticated, logout } = useAuth();
@@ -26,6 +27,7 @@ export default function NavBar() {
         <div className="nav-user">
           {isAuthenticated ? (
             <>
+              <NotificationBellControl />
               <AvatarMenuControl fallbackInitial={(user?.fullName ?? 'U').charAt(0).toUpperCase()} />
               <span className="nav-name">{user?.fullName}</span>
               <button className="btn btn-ghost" onClick={logout}>
