@@ -7,6 +7,7 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -20,20 +21,32 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import vn.edu.sales.application.service.ProductImageService;
 import vn.edu.sales.application.service.ProductService;
 import vn.edu.sales.application.port.out.ProductPage;
 import vn.edu.sales.domain.model.Product;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/products")
 public class ProductController {
     private final ProductService productService;
+    private final ProductImageService productImageService;
 
     public ProductController(ProductService productService) {
+        this(productService, null);
+    }
+
+    @Autowired
+    public ProductController(
+            ProductService productService,
+            @Autowired(required = false) ProductImageService productImageService
+    ) {
         this.productService = productService;
+        this.productImageService = productImageService;
     }
 
     @GetMapping
@@ -47,8 +60,18 @@ public class ProductController {
                                 @RequestParam(defaultValue = "0") int page,
                                 @RequestParam(defaultValue = "20") int size) {
         ProductPage result = productService.search(q, page, size);
-        return new PagedProducts(result.items().stream().map(ProductResponse::from).toList(),
-                result.page(), result.size(), result.totalElements(), result.totalPages());
+        Map<Long, String> imageUrls = productImageService == null
+                ? Map.of()
+                : productImageService.resolvePrimaryImageUrls(result.items().stream().map(Product::id).toList());
+        return new PagedProducts(
+                result.items().stream()
+                        .map(p -> ProductResponse.from(p, imageUrls.get(p.id())))
+                        .toList(),
+                result.page(),
+                result.size(),
+                result.totalElements(),
+                result.totalPages()
+        );
     }
 
     public record PagedProducts(List<ProductResponse> items, int page, int size,
@@ -57,7 +80,9 @@ public class ProductController {
 
     @GetMapping("/{id}")
     public ProductResponse getById(@PathVariable Long id) {
-        return ProductResponse.from(productService.getById(id));
+        Product product = productService.getById(id);
+        String primaryUrl = productImageService == null ? null : productImageService.resolvePrimaryImageUrl(id);
+        return ProductResponse.from(product, primaryUrl);
     }
 
     @PostMapping
@@ -70,13 +95,17 @@ public class ProductController {
 
     @PutMapping("/{id}")
     public ProductResponse update(Authentication authentication, @PathVariable Long id, @Valid @RequestBody UpdateProductRequest request) {
-        return ProductResponse.from(productService.update(authentication.getName(), id, request.name(), request.description(),
-                request.price(), request.stockQuantity()));
+        Product updated = productService.update(authentication.getName(), id, request.name(), request.description(),
+                request.price(), request.stockQuantity());
+        String primaryUrl = productImageService == null ? null : productImageService.resolvePrimaryImageUrl(id);
+        return ProductResponse.from(updated, primaryUrl);
     }
 
     @PatchMapping("/{id}/stock")
     public ProductResponse updateStock(Authentication authentication, @PathVariable Long id, @Valid @RequestBody UpdateStockRequest request) {
-        return ProductResponse.from(productService.updateStock(authentication.getName(), id, request.stockQuantity()));
+        Product updated = productService.updateStock(authentication.getName(), id, request.stockQuantity());
+        String primaryUrl = productImageService == null ? null : productImageService.resolvePrimaryImageUrl(id);
+        return ProductResponse.from(updated, primaryUrl);
     }
 
     @DeleteMapping("/{id}")
@@ -113,12 +142,17 @@ public class ProductController {
             BigDecimal price,
             int stockQuantity,
             String status,
-            Long version
+            Long version,
+            String primaryImageUrl
     ) {
         public static ProductResponse from(Product product) {
+            return from(product, null);
+        }
+
+        public static ProductResponse from(Product product, String primaryImageUrl) {
             return new ProductResponse(
                     product.id(), product.sku(), product.name(), product.description(), product.price(),
-                    product.stockQuantity(), product.status().name(), product.version()
+                    product.stockQuantity(), product.status().name(), product.version(), primaryImageUrl
             );
         }
     }

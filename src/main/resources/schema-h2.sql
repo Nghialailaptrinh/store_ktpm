@@ -49,3 +49,51 @@ CREATE INDEX IF NOT EXISTS idx_h2_orders_status_created_id ON orders (status, cr
 CREATE INDEX IF NOT EXISTS idx_h2_orders_created_id ON orders (created_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_h2_order_items_order_id ON order_items (order_id, id);
 CREATE INDEX IF NOT EXISTS idx_h2_inventory_product_created_id ON inventory_movements (product_id, created_at, id);
+
+CREATE TABLE IF NOT EXISTS upload_sessions (
+    id VARCHAR(36) NOT NULL PRIMARY KEY,
+    owner_user_id BIGINT NOT NULL,
+    target_type VARCHAR(24) NOT NULL,
+    target_id BIGINT NOT NULL,
+    staging_object_key VARCHAR(255) NOT NULL UNIQUE,
+    verified_object_key VARCHAR(255),
+    original_filename VARCHAR(180) NOT NULL,
+    content_type VARCHAR(64) NOT NULL,
+    declared_size_bytes BIGINT NOT NULL CHECK (declared_size_bytes > 0),
+    actual_size_bytes BIGINT,
+    status VARCHAR(24) NOT NULL,
+    failure_reason VARCHAR(255),
+    expires_at TIMESTAMP NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    completed_at TIMESTAMP,
+    FOREIGN KEY (owner_user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS product_images (
+    image_id VARCHAR(36) NOT NULL PRIMARY KEY,
+    product_id BIGINT NOT NULL,
+    upload_session_id VARCHAR(36),
+    object_key VARCHAR(255) NOT NULL UNIQUE,
+    content_type VARCHAR(64) NOT NULL,
+    size_bytes BIGINT NOT NULL CHECK (size_bytes > 0),
+    display_order INT NOT NULL DEFAULT 0,
+    is_primary BOOLEAN NOT NULL DEFAULT FALSE,
+    uploaded_by_user_id BIGINT NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE,
+    FOREIGN KEY (upload_session_id) REFERENCES upload_sessions(id) ON DELETE SET NULL,
+    FOREIGN KEY (uploaded_by_user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS user_avatars (
+    user_id BIGINT NOT NULL PRIMARY KEY,
+    object_key VARCHAR(255) NOT NULL UNIQUE,
+    content_type VARCHAR(64) NOT NULL,
+    size_bytes BIGINT NOT NULL CHECK (size_bytes > 0),
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_h2_upload_sessions_status_expires ON upload_sessions (status, expires_at);
+CREATE INDEX IF NOT EXISTS idx_h2_upload_sessions_target ON upload_sessions (target_type, target_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_h2_product_images_product_order ON product_images (product_id, is_primary, display_order, created_at);

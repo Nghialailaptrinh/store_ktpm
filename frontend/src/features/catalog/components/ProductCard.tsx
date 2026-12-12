@@ -1,3 +1,4 @@
+/* eslint-disable @next/next/no-img-element */
 'use client';
 
 import Link from 'next/link';
@@ -14,6 +15,22 @@ export default function ProductCard({
   const available = product.status === 'ACTIVE' && product.stockQuantity > 0;
   return (
     <div className="card product-card">
+      {product.primaryImageUrl ? (
+        <Link href={`/products/${product.id}`}>
+          <img
+            src={product.primaryImageUrl}
+            alt={product.name}
+            data-testid="catalog-product-image"
+            style={{
+              width: '100%',
+              height: '160px',
+              objectFit: 'cover',
+              borderRadius: '6px',
+              marginBottom: '8px',
+            }}
+          />
+        </Link>
+      ) : null}
       <Link className="product-card-title" href={`/products/${product.id}`}>
         {product.name}
       </Link>

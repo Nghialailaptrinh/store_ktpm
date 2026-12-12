@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useAuth } from '@/features/auth/context/auth';
+import AvatarMenuControl from '@/components/AvatarMenuControl';
 
 export default function NavBar() {
   const { user, isAuthenticated, logout } = useAuth();
@@ -25,6 +26,7 @@ export default function NavBar() {
         <div className="nav-user">
           {isAuthenticated ? (
             <>
+              <AvatarMenuControl fallbackInitial={(user?.fullName ?? 'U').charAt(0).toUpperCase()} />
               <span className="nav-name">{user?.fullName}</span>
               <button className="btn btn-ghost" onClick={logout}>
                 Đăng xuất

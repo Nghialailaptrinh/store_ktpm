@@ -11,6 +11,56 @@ export interface Product {
   stockQuantity: number;
   status: ProductStatus;
   version: number;
+  primaryImageUrl?: string | null;
+}
+
+export type UploadSessionStatus = 'PENDING' | 'UPLOADED' | 'VERIFIED' | 'FAILED' | 'EXPIRED';
+
+export interface UploadIntent {
+  imageId: string;
+  uploadUrl: string;
+  objectKey: string;
+  expiresInSeconds: number;
+  requiredHeaders: Record<string, string>;
+  status: UploadSessionStatus;
+}
+
+export interface ProductImageItem {
+  imageId: string;
+  productId: number;
+  objectKey: string;
+  url: string;
+  contentType: string;
+  sizeBytes: number;
+  displayOrder: number;
+  primary: boolean;
+  createdAt: string;
+}
+
+export interface UploadSessionItem {
+  imageId: string;
+  originalFilename: string;
+  contentType: string;
+  declaredSizeBytes: number;
+  actualSizeBytes: number | null;
+  status: UploadSessionStatus;
+  failureReason: string | null;
+  expiresAt: string;
+  createdAt: string;
+  completedAt: string | null;
+}
+
+export interface AdminProductImagesOverview {
+  images: ProductImageItem[];
+  uploadSessions: UploadSessionItem[];
+}
+
+export interface UserAvatar {
+  userId: number;
+  objectKey: string | null;
+  url: string | null;
+  sizeBytes: number;
+  updatedAt: string | null;
 }
 
 export interface Paged<T> {

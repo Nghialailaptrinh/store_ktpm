@@ -25,11 +25,23 @@ import time
 
 SERVICE_TO_CANONICAL: dict[str, str] = {
     "api": "api",
+    "api-2": "api_2",
+    "api-3": "api_3",
     "mysql": "mysql_primary",
     "mysql-replica": "mysql_replica",
     "gatekeeper": "gateway",
     "frontend": "frontend",
     "telemetry-sidecar": "sidecar",
+    "object-storage": "object_storage",
+    "rabbitmq": "rabbitmq",
+    "worker": "worker",
+    "worker-1": "worker_1",
+    "worker-2": "worker_2",
+    "worker-3": "worker_3",
+    "worker-4": "worker_4",
+    "provider-simulator": "provider_simulator",
+    "ambassador": "ambassador",
+    "waf": "waf",
 }
 
 ALL_CANONICAL_COMPONENTS: tuple[str, ...] = (
@@ -188,7 +200,10 @@ def summarize_resource_snapshots(
     cpus_denom = max(1, logical_cpus)
     per_component: dict[str, dict] = {}
 
-    for comp in ALL_CANONICAL_COMPONENTS:
+    ordered_components = tuple(
+        dict.fromkeys([*ALL_CANONICAL_COMPONENTS, *sorted(enabled_components), *sorted(discovered.keys())])
+    )
+    for comp in ordered_components:
         meta = discovered.get(comp)
         if meta is None:
             status = "NOT_AVAILABLE" if comp in enabled_components else "NOT_ENABLED"

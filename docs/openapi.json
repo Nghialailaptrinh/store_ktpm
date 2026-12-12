@@ -1861,6 +1861,501 @@
           }
         }
       }
+    },
+    "/api/products/{productId}/images": {
+      "get": {
+        "tags": [
+          "Products"
+        ],
+        "operationId": "listPublicProductImages",
+        "summary": "Danh sách ảnh đã xác minh của sản phẩm",
+        "security": [],
+        "x-roles": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/productId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProductImageResponse"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/admin/products/{productId}/images": {
+      "get": {
+        "tags": [
+          "Products"
+        ],
+        "operationId": "listAdminProductImages",
+        "summary": "Danh sách ảnh sản phẩm và phiên tải lên (Admin)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/productId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminProductImagesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/admin/products/{productId}/images/upload-intents": {
+      "post": {
+        "tags": [
+          "Products"
+        ],
+        "operationId": "createProductImageUploadIntent",
+        "summary": "Cấp Valet Key presigned PUT URL tải ảnh sản phẩm",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/productId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadIntentRequest"
+              },
+              "example": {
+                "fileName": "laptop-front.png",
+                "contentType": "image/png",
+                "sizeBytes": 125000
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Đã cấp quyền upload.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadIntentResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/admin/products/{productId}/images/{imageId}/complete": {
+      "post": {
+        "tags": [
+          "Products"
+        ],
+        "operationId": "completeProductImageUpload",
+        "summary": "Xác minh chữ ký tệp và gắn ảnh vào sản phẩm",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/productId"
+          },
+          {
+            "$ref": "#/components/parameters/imageId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompleteUploadRequest"
+              },
+              "example": {
+                "primary": true,
+                "displayOrder": 0
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Đã xác minh và kích hoạt ảnh.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductImageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/admin/products/{productId}/images/{imageId}": {
+      "patch": {
+        "tags": [
+          "Products"
+        ],
+        "operationId": "updateProductImage",
+        "summary": "Cập nhật ảnh đại diện hoặc thứ tự ảnh sản phẩm",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/productId"
+          },
+          {
+            "$ref": "#/components/parameters/imageId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateProductImageRequest"
+              },
+              "example": {
+                "primary": true,
+                "displayOrder": 1
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Đã cập nhật.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductImageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Products"
+        ],
+        "operationId": "deleteProductImage",
+        "summary": "Xóa ảnh sản phẩm",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/productId"
+          },
+          {
+            "$ref": "#/components/parameters/imageId"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Đã xóa."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/users/me/avatar": {
+      "get": {
+        "tags": [
+          "Account"
+        ],
+        "operationId": "getMyAvatar",
+        "summary": "Lấy thông tin ảnh đại diện hiện tại",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "CUSTOMER",
+          "ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserAvatarResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Account"
+        ],
+        "operationId": "deleteMyAvatar",
+        "summary": "Xóa ảnh đại diện của chính mình",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "CUSTOMER",
+          "ADMIN"
+        ],
+        "responses": {
+          "204": {
+            "description": "Đã xóa."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/users/me/avatar/upload-intents": {
+      "post": {
+        "tags": [
+          "Account"
+        ],
+        "operationId": "createAvatarUploadIntent",
+        "summary": "Cấp Valet Key presigned PUT URL tải ảnh đại diện cá nhân",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "CUSTOMER",
+          "ADMIN"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadIntentRequest"
+              },
+              "example": {
+                "fileName": "avatar.png",
+                "contentType": "image/png",
+                "sizeBytes": 64000
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Đã cấp quyền upload.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadIntentResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/users/me/avatar/{imageId}/complete": {
+      "post": {
+        "tags": [
+          "Account"
+        ],
+        "operationId": "completeAvatarUpload",
+        "summary": "Xác minh chữ ký tệp và cập nhật ảnh đại diện cá nhân",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "CUSTOMER",
+          "ADMIN"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/imageId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Đã cập nhật ảnh đại diện.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserAvatarResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1932,6 +2427,24 @@
           "default": ""
         },
         "description": "Tìm chứa chuỗi theo tên hoặc SKU, không phân biệt hoa thường, trim khoảng trắng."
+      },
+      "imageId": {
+        "name": "imageId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "description": "UUID của ảnh hoặc phiên tải lên Valet Key."
+      },
+      "productId": {
+        "name": "productId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "integer",
+          "format": "int64"
+        }
       }
     },
     "schemas": {
@@ -2221,6 +2734,10 @@
           "version": {
             "type": "integer",
             "format": "int64"
+          },
+          "primaryImageUrl": {
+            "type": "string",
+            "nullable": true
           }
         }
       },
@@ -2756,6 +3273,236 @@
           },
           "completedRevenue": {
             "type": "number"
+          }
+        }
+      },
+      "UploadIntentRequest": {
+        "type": "object",
+        "required": [
+          "fileName",
+          "contentType",
+          "sizeBytes"
+        ],
+        "properties": {
+          "fileName": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "contentType": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          }
+        }
+      },
+      "CompleteUploadRequest": {
+        "type": "object",
+        "required": [],
+        "properties": {
+          "primary": {
+            "type": "boolean"
+          },
+          "displayOrder": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "UpdateProductImageRequest": {
+        "type": "object",
+        "required": [],
+        "properties": {
+          "primary": {
+            "type": "boolean"
+          },
+          "displayOrder": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "UploadIntentResponse": {
+        "type": "object",
+        "required": [
+          "imageId",
+          "uploadUrl",
+          "objectKey",
+          "expiresInSeconds",
+          "requiredHeaders",
+          "status"
+        ],
+        "properties": {
+          "imageId": {
+            "type": "string"
+          },
+          "uploadUrl": {
+            "type": "string"
+          },
+          "objectKey": {
+            "type": "string"
+          },
+          "expiresInSeconds": {
+            "type": "integer"
+          },
+          "requiredHeaders": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "ProductImageResponse": {
+        "type": "object",
+        "required": [
+          "imageId",
+          "productId",
+          "objectKey",
+          "url",
+          "contentType",
+          "sizeBytes",
+          "displayOrder",
+          "primary"
+        ],
+        "properties": {
+          "imageId": {
+            "type": "string"
+          },
+          "productId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "objectKey": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "contentType": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "displayOrder": {
+            "type": "integer"
+          },
+          "primary": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "UploadSessionResponse": {
+        "type": "object",
+        "required": [
+          "imageId",
+          "originalFilename",
+          "contentType",
+          "declaredSizeBytes",
+          "status",
+          "expiresAt"
+        ],
+        "properties": {
+          "imageId": {
+            "type": "string"
+          },
+          "originalFilename": {
+            "type": "string"
+          },
+          "contentType": {
+            "type": "string"
+          },
+          "declaredSizeBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "actualSizeBytes": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "status": {
+            "type": "string"
+          },
+          "failureReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "completedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        }
+      },
+      "AdminProductImagesResponse": {
+        "type": "object",
+        "required": [
+          "images",
+          "uploadSessions"
+        ],
+        "properties": {
+          "images": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductImageResponse"
+            }
+          },
+          "uploadSessions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UploadSessionResponse"
+            }
+          }
+        }
+      },
+      "UserAvatarResponse": {
+        "type": "object",
+        "required": [
+          "userId",
+          "sizeBytes"
+        ],
+        "properties": {
+          "userId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "objectKey": {
+            "type": "string",
+            "nullable": true
+          },
+          "url": {
+            "type": "string",
+            "nullable": true
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
           }
         }
       }

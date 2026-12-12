@@ -1,5 +1,6 @@
 package vn.edu.sales.api.order;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -9,23 +10,37 @@ import vn.edu.sales.api.product.ProductController.ProductResponse;
 import vn.edu.sales.application.port.out.AdminDashboardReadStore;
 import vn.edu.sales.application.port.out.ProductPage;
 import vn.edu.sales.application.service.AdminDashboardQueryService;
+import vn.edu.sales.application.service.ProductImageService;
 import vn.edu.sales.application.service.ProductQueryService;
+import vn.edu.sales.domain.model.Product;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/admin")
 public class AdminDashboardController {
     private final AdminDashboardQueryService dashboardService;
     private final ProductQueryService productQueryService;
+    private final ProductImageService productImageService;
 
     public AdminDashboardController(
             AdminDashboardQueryService dashboardService,
             ProductQueryService productQueryService
     ) {
+        this(dashboardService, productQueryService, null);
+    }
+
+    @Autowired
+    public AdminDashboardController(
+            AdminDashboardQueryService dashboardService,
+            ProductQueryService productQueryService,
+            @Autowired(required = false) ProductImageService productImageService
+    ) {
         this.dashboardService = dashboardService;
         this.productQueryService = productQueryService;
+        this.productImageService = productImageService;
     }
 
     @GetMapping("/dashboard/summary")
@@ -46,8 +61,11 @@ public class AdminDashboardController {
             @RequestParam(defaultValue = "10") int size
     ) {
         ProductPage result = productQueryService.searchStrong(q, page, size);
+        Map<Long, String> imageUrls = productImageService == null
+                ? Map.of()
+                : productImageService.resolvePrimaryImageUrls(result.items().stream().map(Product::id).toList());
         return new PagedProducts(
-                result.items().stream().map(ProductResponse::from).toList(),
+                result.items().stream().map(p -> ProductResponse.from(p, imageUrls.get(p.id()))).toList(),
                 result.page(),
                 result.size(),
                 result.totalElements(),

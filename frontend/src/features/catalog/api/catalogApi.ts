@@ -1,5 +1,5 @@
 import http from '@/lib/http/client';
-import type { PagedProducts, Product } from '@/lib/types/models';
+import type { PagedProducts, Product, ProductImageItem } from '@/lib/types/models';
 
 /** Lấy danh sách sản phẩm ACTIVE có phân trang. */
 export async function listProducts(page = 0, size = 12): Promise<PagedProducts> {
@@ -20,4 +20,9 @@ export async function searchProducts(q: string, page = 0, size = 12): Promise<Pa
 /** Chi tiết một sản phẩm. */
 export async function getProductById(id: number): Promise<Product> {
   return http.get<Product>(`/api/products/${id}`);
+}
+
+/** Danh sách ảnh đã xác minh của sản phẩm (public). */
+export async function getProductImages(productId: number): Promise<ProductImageItem[]> {
+  return http.get<ProductImageItem[]>(`/api/products/${productId}/images`);
 }

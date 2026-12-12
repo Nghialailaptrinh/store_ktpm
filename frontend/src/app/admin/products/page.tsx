@@ -1,8 +1,10 @@
 
+/* eslint-disable @next/next/no-img-element */
 "use client";
 
 import { Product } from "@/lib/types/models";
 import ProductForm from "@/features/admin/components/ProductForm";
+import ProductImageManagerModal from "@/features/admin/components/ProductImageManagerModal";
 import { useEffect, useState } from "react";
 import adminApi from "@/features/admin/api/adminApi";
 import { ApiRequestError } from "@/lib/http/client";
@@ -10,6 +12,7 @@ import { ApiRequestError } from "@/lib/http/client";
 export default function ProductsPage() {
     const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
     const [isFormOpen, setIsFormOpen] = useState<boolean>(false);
+    const [imageManagerProduct, setImageManagerProduct] = useState<Product | null>(null);
 
     const [products, setProducts] = useState<Product[]>([]);
     const [keyword, setKeyword] = useState<string>("");
@@ -180,6 +183,19 @@ export default function ProductsPage() {
                                 className="product-card"
                                 key={product.id}
                             >
+                                {product.primaryImageUrl && (
+                                    <img
+                                        src={product.primaryImageUrl}
+                                        alt={product.name}
+                                        style={{
+                                            width: "100%",
+                                            maxHeight: "140px",
+                                            objectFit: "cover",
+                                            borderRadius: "6px",
+                                            marginBottom: "8px",
+                                        }}
+                                    />
+                                )}
                                 <h3>{product.name}</h3>
 
                                 <p>SKU: {product.sku}</p>
@@ -193,6 +209,14 @@ export default function ProductsPage() {
                                         onClick={() => handleEdit(product)}
                                     >
                                         Sửa
+                                    </button>
+
+                                    <button
+                                        type="button"
+                                        data-testid={`manage-images-${product.sku}`}
+                                        onClick={() => setImageManagerProduct(product)}
+                                    >
+                                        Quản lý ảnh
                                     </button>
 
                                     <button
@@ -289,6 +313,16 @@ export default function ProductsPage() {
                                 alert("Đã xảy ra lỗi không xác định.");
                             }
                         }
+                    }}
+                />
+            )}
+
+            {imageManagerProduct && (
+                <ProductImageManagerModal
+                    product={imageManagerProduct}
+                    onClose={() => setImageManagerProduct(null)}
+                    onChanged={() => {
+                        void loadProducts(currentPage, searchedKeyword);
                     }}
                 />
             )}

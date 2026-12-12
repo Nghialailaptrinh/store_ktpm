@@ -6,7 +6,15 @@ import {
     UpdateStockRequest
 } from "@/lib/types/api";
 import http from "@/lib/http/client";
-import {InventoryMovement, Order, OrderStatus, Paged} from "@/lib/types/models";
+import {
+    AdminProductImagesOverview,
+    InventoryMovement,
+    Order,
+    OrderStatus,
+    Paged,
+    ProductImageItem,
+    UploadIntent,
+} from "@/lib/types/models";
 
 class AdminApi {
     getDashboardSummary(): Promise<{
@@ -117,8 +125,42 @@ class AdminApi {
         };
     }
 
+    getProductImagesOverview(productId: number): Promise<AdminProductImagesOverview> {
+        return http.get<AdminProductImagesOverview>(`/api/admin/products/${productId}/images`);
+    }
 
+    createProductImageUploadIntent(
+        productId: number,
+        payload: { fileName: string; contentType: string; sizeBytes: number }
+    ): Promise<UploadIntent> {
+        return http.post<UploadIntent>(`/api/admin/products/${productId}/images/upload-intents`, payload);
+    }
 
+    completeProductImageUpload(
+        productId: number,
+        imageId: string,
+        payload: { primary?: boolean; displayOrder?: number } = {}
+    ): Promise<ProductImageItem> {
+        return http.post<ProductImageItem>(
+            `/api/admin/products/${productId}/images/${encodeURIComponent(imageId)}/complete`,
+            payload
+        );
+    }
+
+    updateProductImage(
+        productId: number,
+        imageId: string,
+        payload: { primary?: boolean; displayOrder?: number }
+    ): Promise<ProductImageItem> {
+        return http.patch<ProductImageItem>(
+            `/api/admin/products/${productId}/images/${encodeURIComponent(imageId)}`,
+            payload
+        );
+    }
+
+    deleteProductImage(productId: number, imageId: string): Promise<void> {
+        return http.delete(`/api/admin/products/${productId}/images/${encodeURIComponent(imageId)}`);
+    }
 }
 const adminApi = new AdminApi();
 

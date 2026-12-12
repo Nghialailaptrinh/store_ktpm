@@ -19,9 +19,11 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import vn.edu.sales.domain.exception.BusinessConflictException;
+import vn.edu.sales.domain.exception.ForbiddenOperationException;
 import vn.edu.sales.domain.exception.IdempotencyConflictException;
 import vn.edu.sales.domain.exception.InvalidCredentialsException;
 import vn.edu.sales.domain.exception.ResourceNotFoundException;
+import vn.edu.sales.domain.exception.StorageUnavailableException;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -33,6 +35,17 @@ public class ApiExceptionHandler {
     @ExceptionHandler(ResourceNotFoundException.class)
     ResponseEntity<ApiError> handleNotFound(ResourceNotFoundException exception, HttpServletRequest request) {
         return error(HttpStatus.NOT_FOUND, "RESOURCE_NOT_FOUND", exception.getMessage(), request.getRequestURI(), null);
+    }
+
+    @ExceptionHandler(ForbiddenOperationException.class)
+    ResponseEntity<ApiError> handleForbidden(ForbiddenOperationException exception, HttpServletRequest request) {
+        return error(HttpStatus.FORBIDDEN, "FORBIDDEN", exception.getMessage(), request.getRequestURI(), null);
+    }
+
+    @ExceptionHandler(StorageUnavailableException.class)
+    ResponseEntity<ApiError> handleStorageUnavailable(StorageUnavailableException exception, HttpServletRequest request) {
+        log.warn("Object storage unavailable at {}: {}", request.getRequestURI(), exception.getMessage());
+        return error(HttpStatus.SERVICE_UNAVAILABLE, "STORAGE_UNAVAILABLE", exception.getMessage(), request.getRequestURI(), null);
     }
 
     @ExceptionHandler(BusinessConflictException.class)

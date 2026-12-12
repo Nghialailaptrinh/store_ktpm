@@ -1,0 +1,55 @@
+# Phase 3.1 S3-compatible Object Storage overlay (Valet Key & Claim Check).
+# Usage: docker compose -f compose.yaml -f compose.storage.yaml up --build -d --wait
+# Note: Only the S3 data API port (:9000 -> 127.0.0.1:${STORAGE_HOST_PORT:-19000}) is published as a controlled
+# direct-upload endpoint for browser Valet Key presigned URLs; management console (:9001) is NEVER published.
+services:
+  object-storage:
+    image: ${OBJECT_STORAGE_IMAGE:-pgsty/silo:RELEASE.2026-11-12T00-00-00Z}
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${OBJECT_STORAGE_ACCESS_KEY:?Set OBJECT_STORAGE_ACCESS_KEY in .env for storage profile}
+      MINIO_ROOT_PASSWORD: ${OBJECT_STORAGE_SECRET_KEY:?Set OBJECT_STORAGE_SECRET_KEY in .env for storage profile}
+      MINIO_API_CORS_ALLOW_ORIGIN: ${CORS_ALLOWED_ORIGINS:-http://localhost:${GATEWAY_HOST_PORT:-8080},http://127.0.0.1:${GATEWAY_HOST_PORT:-8080}}
+    ports:
+      - "127.0.0.1:${STORAGE_HOST_PORT:-19000}:9000"
+    volumes:
+      - object_storage_data:/data
+    networks:
+      - storage_net
+      - storage_public_net
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail --silent http://127.0.0.1:9000/minio/health/live >/dev/null || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  api:
+    depends_on:
+      object-storage:
+        condition: service_healthy
+    environment:
+      OBJECT_STORAGE_MODE: s3
+      OBJECT_STORAGE_INTERNAL_ENDPOINT: http://object-storage:9000
+      OBJECT_STORAGE_PUBLIC_ENDPOINT: ${OBJECT_STORAGE_PUBLIC_ENDPOINT:-http://127.0.0.1:${STORAGE_HOST_PORT:-19000}}
+      OBJECT_STORAGE_ACCESS_KEY: ${OBJECT_STORAGE_ACCESS_KEY:?Set OBJECT_STORAGE_ACCESS_KEY in .env for storage profile}
+      OBJECT_STORAGE_SECRET_KEY: ${OBJECT_STORAGE_SECRET_KEY:?Set OBJECT_STORAGE_SECRET_KEY in .env for storage profile}
+      OBJECT_STORAGE_STAGING_BUCKET: ${OBJECT_STORAGE_STAGING_BUCKET:-store-staging}
+      OBJECT_STORAGE_VERIFIED_BUCKET: ${OBJECT_STORAGE_VERIFIED_BUCKET:-store-media}
+      OBJECT_STORAGE_UPLOAD_TTL_SECONDS: ${OBJECT_STORAGE_UPLOAD_TTL_SECONDS:-300}
+      OBJECT_STORAGE_MAX_IMAGE_BYTES: ${OBJECT_STORAGE_MAX_IMAGE_BYTES:-5242880}
+      APP_STORAGE_BENCHMARK_MULTIPART_ENABLED: ${APP_STORAGE_BENCHMARK_MULTIPART_ENABLED:-false}
+    networks:
+      - storage_net
+
+networks:
+  storage_net:
+    driver: bridge
+    internal: true
+  # Dedicated single-service bridge allowing Docker loopback port binding (127.0.0.1:STORAGE_HOST_PORT->9000)
+  # exclusively for Valet Key presigned S3 transfers, with zero path to api or db_net.
+  storage_public_net:
+    driver: bridge
+
+volumes:
+  object_storage_data:
