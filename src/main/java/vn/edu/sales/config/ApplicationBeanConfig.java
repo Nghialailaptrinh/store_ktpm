@@ -67,6 +67,11 @@ public class ApplicationBeanConfig {
     }
 
     @Bean
+    AdminMessagingService adminMessagingService(MessagingOperationsPort messaging) {
+        return new AdminMessagingService(messaging);
+    }
+
+    @Bean
     NotificationService notificationService(NotificationStore notifications, UserRepository users,
                                             TransactionRunner transactions) {
         return new NotificationService(notifications, users, transactions);

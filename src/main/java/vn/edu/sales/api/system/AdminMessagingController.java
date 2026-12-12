@@ -11,21 +11,22 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import vn.edu.sales.application.port.out.MessagingOperationsPort;
+import vn.edu.sales.application.service.AdminMessagingService;
 
 import java.util.List;
 
 @RestController
 @RequestMapping("/api/admin/messaging")
 public class AdminMessagingController {
-    private final MessagingOperationsPort messaging;
+    private final AdminMessagingService messaging;
 
-    public AdminMessagingController(MessagingOperationsPort messaging) {
+    public AdminMessagingController(AdminMessagingService messaging) {
         this.messaging = messaging;
     }
 
     @GetMapping("/status")
     public MessagingOperationsPort.MessagingTelemetrySnapshot status() {
-        return messaging.snapshot();
+        return messaging.status();
     }
 
     @GetMapping("/dlq/{dlqName}")
@@ -41,8 +42,7 @@ public class AdminMessagingController {
             @PathVariable String dlqName,
             @Valid @RequestBody RedriveRequest request
     ) {
-        int max = (request == null || request.maxMessages() == null) ? 20 : request.maxMessages();
-        return messaging.redriveDlq(dlqName, max);
+        return messaging.redriveDlq(dlqName, request == null ? null : request.maxMessages());
     }
 
     public record RedriveRequest(

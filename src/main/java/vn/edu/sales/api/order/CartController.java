@@ -14,6 +14,7 @@ import vn.edu.sales.application.port.out.CartStore;
 import vn.edu.sales.application.service.CartService;
 import vn.edu.sales.application.service.OrderCommandService;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 @RestController
@@ -27,20 +28,20 @@ public class CartController {
         this.orderCommandService = orderCommandService;
     }
     @GetMapping
-    public List<CartStore.Line> mine(Authentication authentication) {
-        return service.mine(authentication.getName());
+    public List<Line> mine(Authentication authentication) {
+        return service.mine(authentication.getName()).stream().map(Line::from).toList();
     }
 
     @PutMapping("/items/{productId}")
-    public List<CartStore.Line> put(Authentication authentication, @PathVariable Long productId,
+    public List<Line> put(Authentication authentication, @PathVariable Long productId,
                                     @Valid @RequestBody QuantityRequest request) {
-        return service.put(authentication.getName(), productId, request.quantity());
+        return service.put(authentication.getName(), productId, request.quantity()).stream().map(Line::from).toList();
     }
 
     @PostMapping("/items/{productId}/increment")
-    public List<CartStore.Line> increment(Authentication authentication, @PathVariable Long productId,
+    public List<Line> increment(Authentication authentication, @PathVariable Long productId,
                                           @Valid @RequestBody QuantityRequest request) {
-        return service.increment(authentication.getName(), productId, request.quantity());
+        return service.increment(authentication.getName(), productId, request.quantity()).stream().map(Line::from).toList();
     }
 
     @DeleteMapping("/items/{productId}")
@@ -71,6 +72,14 @@ public class CartController {
         }
         return OrderController.OrderResponse.from(service.checkout(authentication.getName(),
                 request.recipientName(), request.recipientPhone(), request.shippingAddress()));
+    }
+
+    public record Line(Long productId, String sku, String name, BigDecimal unitPrice,
+                       int stockQuantity, String productStatus, int quantity) {
+        static Line from(CartStore.Line line) {
+            return new Line(line.productId(), line.sku(), line.name(), line.unitPrice(),
+                    line.stockQuantity(), line.productStatus(), line.quantity());
+        }
     }
 
     public record QuantityRequest(@NotNull @Min(1) Integer quantity) {}

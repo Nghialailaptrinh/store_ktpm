@@ -1,5 +1,7 @@
 package vn.edu.sales.application.service;
 
+import vn.edu.sales.application.model.OrderPage;
+
 import vn.edu.sales.application.port.out.*;
 import vn.edu.sales.domain.exception.BusinessConflictException;
 import vn.edu.sales.domain.exception.ResourceNotFoundException;
@@ -311,5 +313,4 @@ public class OrderService {
     public record CreateLine(Long productId, int quantity) {
     }
 
-    public record OrderPage(List<Order> items, int page, int size, long totalElements, int totalPages) {}
 }

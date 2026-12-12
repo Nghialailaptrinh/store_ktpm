@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.*;
 import vn.edu.sales.application.port.out.InventoryStore;
 import vn.edu.sales.application.service.InventoryService;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 @RestController
@@ -18,15 +19,25 @@ public class InventoryController {
     public InventoryController(InventoryService service) { this.service = service; }
 
     @GetMapping
-    public List<InventoryStore.Movement> movements(@PathVariable Long productId) {
-        return service.byProduct(productId);
+    public List<Movement> movements(@PathVariable Long productId) {
+        return service.byProduct(productId).stream().map(Movement::from).toList();
     }
 
     @PostMapping("/adjustments")
     @ResponseStatus(HttpStatus.CREATED)
-    public InventoryStore.Movement adjust(Authentication authentication, @PathVariable Long productId,
+    public Movement adjust(Authentication authentication, @PathVariable Long productId,
                                           @Valid @RequestBody AdjustmentRequest request) {
-        return service.adjust(authentication.getName(), productId, request.quantityChange(), request.note());
+        return Movement.from(service.adjust(authentication.getName(), productId, request.quantityChange(), request.note()));
+    }
+
+    public record Movement(Long id, Long productId, Long orderId, String type, int quantityChange,
+                           int stockBefore, int stockAfter, String referenceCode, String note,
+                           Long actorUserId, LocalDateTime createdAt) {
+        static Movement from(InventoryStore.Movement movement) {
+            return new Movement(movement.id(), movement.productId(), movement.orderId(), movement.type(),
+                    movement.quantityChange(), movement.stockBefore(), movement.stockAfter(),
+                    movement.referenceCode(), movement.note(), movement.actorUserId(), movement.createdAt());
+        }
     }
 
     public record AdjustmentRequest(@NotNull Integer quantityChange, @Size(max = 500) String note) {}
