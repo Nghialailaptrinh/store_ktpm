@@ -3202,6 +3202,513 @@
           }
         }
       }
+    },
+    "/api/orders/shipping-quotes": {
+      "post": {
+        "tags": [
+          "Orders"
+        ],
+        "operationId": "quoteCustomerShippingFee",
+        "summary": "Tính phí vận chuyển dự kiến qua Anti-Corruption Layer",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "CUSTOMER"
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShippingQuote"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShippingQuoteRequest"
+              },
+              "example": {
+                "destinationAddress": "144 Xuan Thuy, Hanoi",
+                "itemCount": 2
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/orders/{id}/fulfillment": {
+      "get": {
+        "tags": [
+          "Orders"
+        ],
+        "operationId": "getCustomerOrderFulfillment",
+        "summary": "Xem trạng thái thanh toán, vận đơn và sức khỏe đối tác của đơn hàng",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "CUSTOMER"
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderFulfillmentView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ]
+      }
+    },
+    "/api/orders/{id}/payments": {
+      "post": {
+        "tags": [
+          "Orders"
+        ],
+        "operationId": "initiateCustomerOrderPayment",
+        "summary": "Thực hiện thanh toán trực tuyến thử nghiệm có Idempotency và bảo vệ UNKNOWN timeout",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "CUSTOMER"
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentRecord"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InitiatePaymentRequest"
+              },
+              "example": {
+                "paymentToken": "tok_ok"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/orders/{id}/payments/reconcile": {
+      "post": {
+        "tags": [
+          "Orders"
+        ],
+        "operationId": "reconcileCustomerOrderPayment",
+        "summary": "Đối soát trạng thái thanh toán UNKNOWN/PENDING với cổng thanh toán",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "CUSTOMER"
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentRecord"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ]
+      }
+    },
+    "/api/orders/{id}/shipment": {
+      "post": {
+        "tags": [
+          "Orders"
+        ],
+        "operationId": "createOrSyncCustomerShipment",
+        "summary": "Tạo hoặc đồng bộ vận đơn đối tác cho đơn hàng của khách hàng",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "CUSTOMER"
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Shipment"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ]
+      }
+    },
+    "/api/admin/integrations/resilience": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "operationId": "getAdminResilienceOverview",
+        "summary": "Trạng thái Circuit Breaker, Bulkhead và Retry của các cổng tích hợp bên ngoài",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResilienceOverview"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/admin/integrations/orders/{id}/fulfillment": {
+      "get": {
+        "tags": [
+          "Orders"
+        ],
+        "operationId": "getAdminOrderFulfillment",
+        "summary": "Quản trị viên xem trạng thái thanh toán và vận đơn của đơn hàng",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderFulfillmentView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ]
+      }
+    },
+    "/api/admin/integrations/orders/{id}/payments/reconcile": {
+      "post": {
+        "tags": [
+          "Orders"
+        ],
+        "operationId": "reconcileAdminOrderPayment",
+        "summary": "Quản trị viên đối soát trạng thái thanh toán với cổng bên ngoài",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentRecord"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ]
+      }
+    },
+    "/api/admin/integrations/orders/{id}/shipment": {
+      "post": {
+        "tags": [
+          "Orders"
+        ],
+        "operationId": "createOrSyncAdminOrderShipment",
+        "summary": "Quản trị viên tạo hoặc đồng bộ vận đơn đối tác",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Shipment"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ]
+      }
+    },
+    "/api/admin/integrations/legacy-orders/{legacyCode}/import": {
+      "post": {
+        "tags": [
+          "Orders"
+        ],
+        "operationId": "importAdminLegacyOrder",
+        "summary": "Tra cứu và đối chiếu đơn hàng hệ thống cũ qua Anti-Corruption Layer",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Thành công.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegacyOrderSnapshot"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/legacyCode"
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -3318,6 +3825,15 @@
           "type": "string"
         },
         "description": "UUID của background job."
+      },
+      "legacyCode": {
+        "name": "legacyCode",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "description": "Mã đơn hàng trên hệ thống cũ (ví dụ: LEG-2025-0001)."
       }
     },
     "schemas": {
@@ -5028,6 +5544,344 @@
           "jobsFailedCount": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "ShippingQuoteRequest": {
+        "type": "object",
+        "required": [
+          "destinationAddress",
+          "itemCount"
+        ],
+        "properties": {
+          "destinationAddress": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "itemCount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          }
+        }
+      },
+      "ShippingQuote": {
+        "type": "object",
+        "required": [
+          "quoteId",
+          "feeVnd",
+          "currency",
+          "estimatedDays"
+        ],
+        "properties": {
+          "quoteId": {
+            "type": "string"
+          },
+          "feeVnd": {
+            "type": "number"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "estimatedDays": {
+            "type": "integer"
+          }
+        }
+      },
+      "InitiatePaymentRequest": {
+        "type": "object",
+        "required": [
+          "paymentToken"
+        ],
+        "properties": {
+          "paymentToken": {
+            "type": "string",
+            "maxLength": 64
+          }
+        }
+      },
+      "PaymentRecord": {
+        "type": "object",
+        "required": [
+          "paymentId",
+          "orderId",
+          "userId",
+          "amount",
+          "currency",
+          "status",
+          "idempotencyKey"
+        ],
+        "properties": {
+          "paymentId": {
+            "type": "string"
+          },
+          "orderId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "userId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "amount": {
+            "type": "number"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "CONFIRMED",
+              "FAILED",
+              "UNKNOWN",
+              "REFUNDED"
+            ]
+          },
+          "providerTransactionId": {
+            "type": "string",
+            "nullable": true
+          },
+          "idempotencyKey": {
+            "type": "string"
+          },
+          "failureReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ShippingAddress": {
+        "type": "object",
+        "required": [
+          "recipientName",
+          "recipientPhone",
+          "addressLine"
+        ],
+        "properties": {
+          "recipientName": {
+            "type": "string"
+          },
+          "recipientPhone": {
+            "type": "string"
+          },
+          "addressLine": {
+            "type": "string"
+          }
+        }
+      },
+      "Shipment": {
+        "type": "object",
+        "required": [
+          "shipmentId",
+          "orderId",
+          "orderCode",
+          "waybillCode",
+          "shippingFee",
+          "currency",
+          "status",
+          "address"
+        ],
+        "properties": {
+          "shipmentId": {
+            "type": "string"
+          },
+          "orderId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "orderCode": {
+            "type": "string"
+          },
+          "waybillCode": {
+            "type": "string"
+          },
+          "shippingFee": {
+            "type": "number"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "SHIPPING",
+              "DELIVERED",
+              "RETURNED"
+            ]
+          },
+          "address": {
+            "$ref": "#/components/schemas/ShippingAddress"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "OrderFulfillmentView": {
+        "type": "object",
+        "required": [
+          "orderId",
+          "orderCode",
+          "orderStatus",
+          "orderTotalAmount",
+          "shippingProviderDegraded",
+          "paymentProviderDegraded"
+        ],
+        "properties": {
+          "orderId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "orderCode": {
+            "type": "string"
+          },
+          "orderStatus": {
+            "type": "string"
+          },
+          "orderTotalAmount": {
+            "type": "number"
+          },
+          "payment": {
+            "$ref": "#/components/schemas/PaymentRecord",
+            "nullable": true
+          },
+          "shipment": {
+            "$ref": "#/components/schemas/Shipment",
+            "nullable": true
+          },
+          "shippingProviderDegraded": {
+            "type": "boolean"
+          },
+          "paymentProviderDegraded": {
+            "type": "boolean"
+          }
+        }
+      },
+      "LegacyOrderSnapshot": {
+        "type": "object",
+        "required": [
+          "sourceSystem",
+          "orderReference",
+          "customerName",
+          "totalAmountVnd",
+          "mappedStatus"
+        ],
+        "properties": {
+          "sourceSystem": {
+            "type": "string"
+          },
+          "orderReference": {
+            "type": "string"
+          },
+          "customerName": {
+            "type": "string"
+          },
+          "customerPhone": {
+            "type": "string",
+            "nullable": true
+          },
+          "totalAmountVnd": {
+            "type": "number"
+          },
+          "mappedStatus": {
+            "$ref": "#/components/schemas/OrderStatus"
+          },
+          "importedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ProviderResilienceSnapshot": {
+        "type": "object",
+        "required": [
+          "providerKey",
+          "circuitBreakerState",
+          "bufferedCalls",
+          "failedCalls",
+          "notPermittedCalls",
+          "bulkheadAvailableConcurrentCalls",
+          "bulkheadMaxAllowedConcurrentCalls",
+          "bulkheadRejectedCount",
+          "retryAttemptsCount",
+          "degraded"
+        ],
+        "properties": {
+          "providerKey": {
+            "type": "string"
+          },
+          "circuitBreakerState": {
+            "type": "string"
+          },
+          "failureRatePct": {
+            "type": "number",
+            "nullable": true
+          },
+          "bufferedCalls": {
+            "type": "integer"
+          },
+          "failedCalls": {
+            "type": "integer"
+          },
+          "notPermittedCalls": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "bulkheadAvailableConcurrentCalls": {
+            "type": "integer"
+          },
+          "bulkheadMaxAllowedConcurrentCalls": {
+            "type": "integer"
+          },
+          "bulkheadRejectedCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "retryAttemptsCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "lastCallLatencyMs": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "degraded": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ResilienceOverview": {
+        "type": "object",
+        "required": [
+          "resilienceMode",
+          "providers"
+        ],
+        "properties": {
+          "resilienceMode": {
+            "type": "string"
+          },
+          "providers": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ProviderResilienceSnapshot"
+            }
           }
         }
       }

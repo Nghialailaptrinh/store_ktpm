@@ -117,6 +117,31 @@ app:
     max-active-jobs: ${APP_JOBS_MAX_ACTIVE_JOBS:500}
     import-batch-size: ${APP_JOBS_IMPORT_BATCH_SIZE:100}
     benchmark-sync-enabled: ${APP_JOBS_BENCHMARK_SYNC_ENABLED:false}
+  integration:
+    enabled: ${APP_INTEGRATION_ENABLED:false}
+    base-url: ${APP_INTEGRATION_BASE_URL:http://127.0.0.1:18090}
+    provider-api-key: ${APP_INTEGRATION_PROVIDER_API_KEY:}
+    resilience-mode: ${APP_INTEGRATION_RESILIENCE_MODE:R3}
+    bulkhead-isolated: ${APP_INTEGRATION_BULKHEAD_ISOLATED:true}
+    outbound-email-rate-limit-enabled: ${APP_INTEGRATION_OUTBOUND_EMAIL_RATE_LIMIT_ENABLED:true}
+    connect-timeout-ms: ${APP_INTEGRATION_CONNECT_TIMEOUT_MS:500}
+    read-timeout-ms: ${APP_INTEGRATION_READ_TIMEOUT_MS:900}
+    email-rate-limit-rps: ${APP_INTEGRATION_EMAIL_RATE_LIMIT_RPS:18}
+    email-rate-limit-wait-ms: ${APP_INTEGRATION_EMAIL_RATE_LIMIT_WAIT_MS:800}
+    retry:
+      max-attempts: ${APP_INTEGRATION_RETRY_MAX_ATTEMPTS:3}
+      initial-backoff-ms: ${APP_INTEGRATION_RETRY_BACKOFF_MS:120}
+    circuit-breaker:
+      sliding-window-size: ${APP_INTEGRATION_CB_WINDOW_SIZE:10}
+      minimum-calls: ${APP_INTEGRATION_CB_MIN_CALLS:6}
+      failure-rate-threshold: ${APP_INTEGRATION_CB_FAILURE_THRESHOLD:50.0}
+      wait-open-ms: ${APP_INTEGRATION_CB_WAIT_OPEN_MS:5000}
+      half-open-calls: ${APP_INTEGRATION_CB_HALF_OPEN_CALLS:3}
+    bulkhead:
+      shipping-max-concurrent: ${APP_INTEGRATION_SHIPPING_BULKHEAD_MAX:6}
+      payment-max-concurrent: ${APP_INTEGRATION_PAYMENT_BULKHEAD_MAX:6}
+      email-max-concurrent: ${APP_INTEGRATION_EMAIL_BULKHEAD_MAX:8}
+      max-wait-ms: ${APP_INTEGRATION_BULKHEAD_WAIT_MS:40}
 
 springdoc:
   swagger-ui:

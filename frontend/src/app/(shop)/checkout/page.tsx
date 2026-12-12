@@ -122,7 +122,7 @@ function CheckoutInner() {
       <h1>Thanh toán</h1>
       {error ? <p className="error">{error}</p> : null}
       <div className="checkout-grid">
-        <CheckoutForm onSubmit={handleSubmitOrder} submitting={submitting} />
+        <CheckoutForm onSubmit={handleSubmitOrder} submitting={submitting} itemCount={items.length} />
         <aside className="summary">
           <h3>Đơn hàng ({items.length})</h3>
           {items.map((it) => (

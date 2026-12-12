@@ -1,0 +1,55 @@
+# Phase 3.5 & 3.6 External Provider Simulator overlay (Shipping, Payment, Email, Legacy Shop).
+# Usage: docker compose -f compose.yaml -f compose.integration.yaml up --build -d --wait
+# Security invariant: Provider Simulator runs strictly inside `integration_net` (internal: true) in deployment;
+# fault injection control endpoints are disabled (`SIMULATOR_FAULT_CONTROL_ENABLED=false`) unless explicitly enabled
+# in isolated test/benchmark profiles.
+services:
+  provider-simulator:
+    build:
+      context: ./deploy/simulator
+      args:
+        SIMULATOR_BASE_IMAGE: ${SIMULATOR_BASE_IMAGE:-python:3.12-alpine}
+    environment:
+      SIMULATOR_BIND_HOST: "0.0.0.0"
+      SIMULATOR_PORT: "8090"
+      EMAIL_QUOTA_RPS: ${EMAIL_PROVIDER_QUOTA_RPS:-20}
+      PROVIDER_EXPECTED_API_KEY: ${PROVIDER_EXPECTED_API_KEY:-}
+      SIMULATOR_FAULT_CONTROL_ENABLED: ${SIMULATOR_FAULT_CONTROL_ENABLED:-false}
+      SIMULATOR_CONTROL_TOKEN: ${SIMULATOR_CONTROL_TOKEN:-sim-test-control-token}
+    networks:
+      - integration_net
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 5s
+
+  api:
+    depends_on:
+      provider-simulator:
+        condition: service_healthy
+    environment:
+      APP_INTEGRATION_ENABLED: "true"
+      APP_INTEGRATION_BASE_URL: ${APP_INTEGRATION_BASE_URL:-http://provider-simulator:8090}
+      APP_INTEGRATION_PROVIDER_API_KEY: ${APP_INTEGRATION_PROVIDER_API_KEY:-}
+      APP_INTEGRATION_RESILIENCE_MODE: ${APP_INTEGRATION_RESILIENCE_MODE:-R3}
+      APP_INTEGRATION_READ_TIMEOUT_MS: ${APP_INTEGRATION_READ_TIMEOUT_MS:-900}
+      APP_INTEGRATION_CONNECT_TIMEOUT_MS: ${APP_INTEGRATION_CONNECT_TIMEOUT_MS:-500}
+      APP_INTEGRATION_SHIPPING_BULKHEAD_MAX: ${APP_INTEGRATION_SHIPPING_BULKHEAD_MAX:-6}
+      APP_INTEGRATION_PAYMENT_BULKHEAD_MAX: ${APP_INTEGRATION_PAYMENT_BULKHEAD_MAX:-6}
+      APP_INTEGRATION_BULKHEAD_ISOLATED: ${APP_INTEGRATION_BULKHEAD_ISOLATED:-true}
+      APP_INTEGRATION_CB_WINDOW_SIZE: ${APP_INTEGRATION_CB_WINDOW_SIZE:-10}
+      APP_INTEGRATION_CB_MIN_CALLS: ${APP_INTEGRATION_CB_MIN_CALLS:-6}
+      APP_INTEGRATION_CB_WAIT_OPEN_MS: ${APP_INTEGRATION_CB_WAIT_OPEN_MS:-5000}
+      APP_INTEGRATION_OUTBOUND_EMAIL_RATE_LIMIT_ENABLED: ${APP_INTEGRATION_OUTBOUND_EMAIL_RATE_LIMIT_ENABLED:-true}
+      APP_INTEGRATION_EMAIL_RATE_LIMIT_RPS: ${APP_INTEGRATION_EMAIL_RATE_LIMIT_RPS:-18}
+      APP_INTEGRATION_EMAIL_RATE_LIMIT_WAIT_MS: ${APP_INTEGRATION_EMAIL_RATE_LIMIT_WAIT_MS:-800}
+      APP_INTEGRATION_BENCHMARK_CONTROL_ENABLED: ${APP_INTEGRATION_BENCHMARK_CONTROL_ENABLED:-false}
+    networks:
+      - integration_net
+
+networks:
+  integration_net:
+    driver: bridge
+    internal: true

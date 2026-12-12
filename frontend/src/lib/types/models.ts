@@ -254,3 +254,85 @@ export interface JobQueueTelemetry {
   jobsFailedCount: number;
 }
 
+export type PaymentStatus = 'PENDING' | 'CONFIRMED' | 'FAILED' | 'UNKNOWN' | 'REFUNDED';
+export type ShipmentStatus = 'PENDING' | 'SHIPPING' | 'DELIVERED' | 'RETURNED';
+
+export interface ShippingQuote {
+  quoteId: string;
+  feeVnd: number;
+  currency: string;
+  estimatedDays: number;
+}
+
+export interface PaymentRecordItem {
+  paymentId: string;
+  orderId: number;
+  userId: number;
+  amount: number;
+  currency: string;
+  status: PaymentStatus;
+  providerTransactionId: string | null;
+  idempotencyKey: string;
+  failureReason: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ShipmentItem {
+  shipmentId: string;
+  orderId: number;
+  orderCode: string;
+  waybillCode: string;
+  shippingFee: number;
+  currency: string;
+  status: ShipmentStatus;
+  address: {
+    recipientName: string;
+    recipientPhone: string;
+    addressLine: string;
+  };
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OrderFulfillmentView {
+  orderId: number;
+  orderCode: string;
+  orderStatus: OrderStatus;
+  orderTotalAmount: number;
+  payment: PaymentRecordItem | null;
+  shipment: ShipmentItem | null;
+  shippingProviderDegraded: boolean;
+  paymentProviderDegraded: boolean;
+}
+
+export interface LegacyOrderSnapshotItem {
+  sourceSystem: string;
+  orderReference: string;
+  customerName: string;
+  customerPhone: string;
+  totalAmountVnd: number;
+  mappedStatus: OrderStatus;
+  importedAt: string;
+}
+
+export interface ProviderResilienceSnapshot {
+  providerKey: string;
+  circuitBreakerState: string;
+  failureRatePct: number | null;
+  bufferedCalls: number;
+  failedCalls: number;
+  notPermittedCalls: number;
+  bulkheadAvailableConcurrentCalls: number;
+  bulkheadMaxAllowedConcurrentCalls: number;
+  bulkheadRejectedCount: number;
+  retryAttemptsCount: number;
+  lastCallLatencyMs: number | null;
+  degraded: boolean;
+}
+
+export interface ResilienceOverview {
+  resilienceMode: string;
+  providers: Record<string, ProviderResilienceSnapshot>;
+}
+

@@ -35,6 +35,8 @@ services:
     environment:
       SPRING_PROFILES_ACTIVE: mysql
       SERVER_PORT: 8080
+      SERVER_MAX_THREADS: ${SERVER_MAX_THREADS:-200}
+      SERVER_MIN_SPARE_THREADS: ${SERVER_MIN_SPARE_THREADS:-20}
       DB_URL: jdbc:mysql://mysql:3306/single_store_team?useSSL=false&allowPublicKeyRetrieval=true&rewriteBatchedStatements=true&serverTimezone=Asia/Bangkok
       REPLICA_DB_URL: ${REPLICA_DB_URL:-}
       DB_CLUSTER_REQUIRED: ${DB_CLUSTER_REQUIRED:-false}

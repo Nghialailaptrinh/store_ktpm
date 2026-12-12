@@ -1650,11 +1650,519 @@ def run_bm_p3_06_import_pipeline(*, repetitions: int = 3, batch_size: int = 100)
             subprocess.run([*base_cmd, "down", "--volumes", "--remove-orphans"], cwd=REPO_ROOT, check=False)
 
 
+def _sim_exec_json(project_name: str, token: str, path: str, payload: dict | None = None) -> dict:
+    cid_proc = subprocess.run(
+        [
+            "docker", "ps",
+            "--filter", f"label=com.docker.compose.project={project_name}",
+            "--filter", "label=com.docker.compose.service=provider-simulator",
+            "-q",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    cid = cid_proc.stdout.strip().splitlines()[0]
+    py_code = (
+        "import json, sys, urllib.request; "
+        f"url='http://127.0.0.1:8090{path}'; "
+        f"hdr={{'X-Sim-Control-Token': {token!r}, 'Content-Type': 'application/json'}}; "
+        f"data={json.dumps(payload).encode('utf-8') if payload is not None else None!r}; "
+        "req=urllib.request.Request(url, data=data, headers=hdr, method='POST' if data is not None else 'GET'); "
+        "resp=urllib.request.urlopen(req, timeout=5); "
+        "sys.stdout.write(resp.read().decode('utf-8'))"
+    )
+    proc = subprocess.run(["docker", "exec", cid, "python", "-c", py_code], capture_output=True, text=True, check=True)
+    return json.loads(proc.stdout)
+
+
+def run_bm_p3_07_resilience_modes(*, repetitions: int = 3, calls_per_rep: int = 28, concurrency: int = 8) -> dict:
+    """BM-P3-07 (P3-RESILIENCE): Compare R0, R1, R2, R3 under External Provider Slow/Timeout Failure & Recovery."""
+    if not JAR_PATH.is_file():
+        raise RuntimeError(f"Missing Spring Boot JAR at {JAR_PATH}")
+
+    project_name = "store-bmp307-resil"
+    api_port = 18203
+    admin_email = "bench-p307@example.test"
+    admin_pw = "BenchResil@2026!"
+    sim_token = "bmp307-sim-token"
+
+    compose_files = [
+        str(REPO_ROOT / "compose.yaml"),
+        str(REPO_ROOT / "compose.debug.yaml"),
+        str(REPO_ROOT / "compose.integration.yaml"),
+    ]
+
+    with tempfile.TemporaryDirectory() as tmp:
+        env_file = Path(tmp) / "bmp307.env"
+        env_lines = [
+            f"COMPOSE_PROJECT_NAME={project_name}",
+            "APP_BUILD_STAGE=prebuilt-jar",
+            "RUNTIME_BASE_IMAGE=single-store-team-api:latest",
+            "SIMULATOR_BASE_IMAGE=rabbitmq-pubsub-lab-email:latest",
+            "EDGE_SUBNET=172.29.241.0/28",
+            "GATEKEEPER_IPV4=172.29.241.10",
+            "GATEWAY_HOST_PORT=18202",
+            f"API_HOST_PORT={api_port}",
+            "FRONTEND_HOST_PORT=13202",
+            "MYSQL_HOST_PORT=13402",
+            "MYSQL_USER=bench_p307_user",
+            "MYSQL_PASSWORD=" + secrets.token_hex(20),
+            "MYSQL_ROOT_PASSWORD=" + secrets.token_hex(20),
+            "JWT_SECRET=" + base64.b64encode(secrets.token_bytes(48)).decode("ascii"),
+            f"BOOTSTRAP_ADMIN_EMAIL={admin_email}",
+            f"BOOTSTRAP_ADMIN_PASSWORD={admin_pw}",
+            "SIMULATOR_FAULT_CONTROL_ENABLED=true",
+            f"SIMULATOR_CONTROL_TOKEN={sim_token}",
+            "APP_INTEGRATION_BENCHMARK_CONTROL_ENABLED=true",
+            "APP_INTEGRATION_READ_TIMEOUT_MS=400",
+            "APP_INTEGRATION_CONNECT_TIMEOUT_MS=300",
+            "APP_INTEGRATION_CB_WINDOW_SIZE=8",
+            "APP_INTEGRATION_CB_MIN_CALLS=4",
+            "APP_INTEGRATION_CB_WAIT_OPEN_MS=1200",
+            "APP_INTEGRATION_SHIPPING_BULKHEAD_MAX=4",
+            "AUTH_RATE_LIMIT_PER_MINUTE=50000",
+        ]
+        env_file.write_text("\n".join(env_lines) + "\n", encoding="utf-8")
+
+        base_cmd = ["docker", "compose", "--env-file", str(env_file), "--project-name", project_name]
+        for cf in compose_files:
+            base_cmd.extend(["-f", cf])
+
+        try:
+            subprocess.run(
+                [*base_cmd, "up", "--build", "--pull", "never", "-d", "--wait", "--wait-timeout", "240", "mysql", "provider-simulator", "api"],
+                cwd=REPO_ROOT,
+                check=True,
+            )
+            api_base = f"http://127.0.0.1:{api_port}"
+            _, admin_auth = http_json(f"{api_base}/api/auth/login", method="POST", body={"email": admin_email, "password": admin_pw})
+            admin_hdr = {"Authorization": f"Bearer {admin_auth['accessToken']}"}
+
+            _, cust_reg = http_json(
+                f"{api_base}/api/auth/register",
+                method="POST",
+                body={"fullName": "Resilience Buyer", "email": "buyer-p307@example.test", "password": "Buyer@2026Pass!"},
+            )
+            cust_hdr = {"Authorization": f"Bearer {cust_reg['accessToken']}"}
+
+            http_json(
+                f"{api_base}/api/products",
+                method="POST",
+                headers=admin_hdr,
+                body={"sku": "P307-ITEM", "name": "Resilience Item", "description": "Catalog", "price": 300000, "stockQuantity": 500},
+            )
+
+            # Warm-up in NORMAL mode
+            for _ in range(5):
+                http_json(
+                    f"{api_base}/api/orders/shipping-quotes",
+                    method="POST",
+                    headers=cust_hdr,
+                    body={"destinationAddress": "Hà Nội", "itemCount": 1},
+                )
+
+            logical_cpus = psutil.cpu_count(logical=True) or 1
+            modes_report: dict[str, dict] = {}
+
+            for r_mode in ("R0", "R1", "R2", "R3"):
+                reps = []
+                for rep in range(1, repetitions + 1):
+                    _sim_exec_json(project_name, sim_token, "/internal/fault-control", {"reset": True})
+                    _sim_exec_json(
+                        project_name,
+                        sim_token,
+                        "/internal/fault-control",
+                        {"service": "shipping", "mode": "SLOW_RESPONSE", "delayMs": 950},
+                    )
+                    http_json(
+                        f"{api_base}/api/admin/benchmark-resilience/configure",
+                        method="POST",
+                        headers=admin_hdr,
+                        body={"resilienceMode": r_mode, "bulkheadIsolated": True, "resetMetrics": True},
+                    )
+
+                    collector = ComposeResourceCollector(
+                        project_name=project_name,
+                        logical_cpus=logical_cpus,
+                        enabled_components={"api", "mysql_primary", "provider_simulator"},
+                        sampling_interval_sec=0.5,
+                    )
+                    collector.start()
+
+                    stop_catalog = False
+                    catalog_ok = 0
+
+                    def bg_catalog() -> None:
+                        nonlocal catalog_ok
+                        while not stop_catalog:
+                            try:
+                                st_c, _ = http_json(f"{api_base}/api/products?page=0&size=10", timeout=5.0)
+                                if st_c == 200:
+                                    catalog_ok += 1
+                            except Exception:
+                                pass
+                            time.sleep(0.01)
+
+                    bg_pool = ThreadPoolExecutor(max_workers=4)
+                    bg_futs = [bg_pool.submit(bg_catalog) for _ in range(4)]
+
+                    call_lats: list[float] = []
+                    http_503 = 0
+                    http_200 = 0
+                    t_start = time.perf_counter()
+
+                    def fire_quote() -> tuple[int, float]:
+                        t0 = time.perf_counter()
+                        req = urllib.request.Request(
+                            f"{api_base}/api/orders/shipping-quotes",
+                            data=json.dumps({"destinationAddress": "Hà Nội", "itemCount": 1}).encode("utf-8"),
+                            headers={**cust_hdr, "Content-Type": "application/json"},
+                            method="POST",
+                        )
+                        try:
+                            with DIRECT_OPENER.open(req, timeout=15.0) as resp:
+                                resp.read()
+                                return resp.status, (time.perf_counter() - t0) * 1000.0
+                        except urllib.error.HTTPError as he:
+                            he.read()
+                            return he.code, (time.perf_counter() - t0) * 1000.0
+
+                    with ThreadPoolExecutor(max_workers=concurrency) as pool:
+                        for code, lat in pool.map(lambda _: fire_quote(), range(calls_per_rep)):
+                            call_lats.append(lat)
+                            if code == 200:
+                                http_200 += 1
+                            else:
+                                http_503 += 1
+
+                    outage_elapsed_sec = max(0.001, time.perf_counter() - t_start)
+                    stop_catalog = True
+                    for bf in bg_futs:
+                        bf.result(timeout=5.0)
+                    bg_pool.shutdown(wait=False)
+
+                    sim_stats = _sim_exec_json(project_name, sim_token, "/internal/stats")
+                    _, resil_snap = http_json(f"{api_base}/api/admin/integrations/resilience", headers=admin_hdr)
+                    ship_snap = resil_snap["providers"]["shippingProvider"]
+
+                    # Measure recovery time once provider returns to NORMAL
+                    _sim_exec_json(project_name, sim_token, "/internal/fault-control", {"service": "shipping", "mode": "NORMAL"})
+                    t_rec = time.perf_counter()
+                    recovered = False
+                    while (time.perf_counter() - t_rec) < 4.0:
+                        code_r, _ = fire_quote()
+                        if code_r == 200:
+                            recovered = True
+                            break
+                        time.sleep(0.08)
+                    recovery_ms = round((time.perf_counter() - t_rec) * 1000.0, 2) if recovered else None
+                    resources = collector.stop_and_summarize()
+
+                    reps.append({
+                        "repetition": rep,
+                        "mode": r_mode,
+                        "outage_elapsed_sec": round(outage_elapsed_sec, 3),
+                        "p50_ms": percentile_ms(call_lats, 50),
+                        "p95_ms": percentile_ms(call_lats, 95),
+                        "p99_ms": percentile_ms(call_lats, 99),
+                        "http_200_slow_succeeded": http_200,
+                        "http_503_controlled_fail_fast": http_503,
+                        "actual_provider_network_calls": sim_stats["stats"]["shipping_calls"],
+                        "retry_attempts": ship_snap["retryAttemptsCount"],
+                        "circuit_breaker_state_at_end_of_outage": ship_snap["circuitBreakerState"],
+                        "circuit_not_permitted_calls": ship_snap["notPermittedCalls"],
+                        "bulkhead_rejected_calls": ship_snap["bulkheadRejectedCount"],
+                        "unrelated_catalog_rps": round(catalog_ok / outage_elapsed_sec, 2),
+                        "recovery_to_200_ms": recovery_ms,
+                        "docker_resources": resources,
+                    })
+
+                modes_report[r_mode] = {
+                    "mode": r_mode,
+                    "repetitions": reps,
+                    "summary": {
+                        "p50_ms": summarize_series([r["p50_ms"] for r in reps]),
+                        "p95_ms": summarize_series([r["p95_ms"] for r in reps]),
+                        "p99_ms": summarize_series([r["p99_ms"] for r in reps]),
+                        "outage_elapsed_sec": summarize_series([r["outage_elapsed_sec"] for r in reps]),
+                        "actual_provider_network_calls": summarize_series([float(r["actual_provider_network_calls"]) for r in reps]),
+                        "retry_attempts": summarize_series([float(r["retry_attempts"]) for r in reps]),
+                        "bulkhead_rejected_calls": summarize_series([float(r["bulkhead_rejected_calls"]) for r in reps]),
+                        "unrelated_catalog_rps": summarize_series([r["unrelated_catalog_rps"] for r in reps]),
+                        "recovery_to_200_ms": summarize_series([r["recovery_to_200_ms"] for r in reps if r["recovery_to_200_ms"] is not None]),
+                        "end_state": reps[-1]["circuit_breaker_state_at_end_of_outage"],
+                    },
+                }
+
+            report = {
+                "benchmark_id": "BM-P3-07",
+                "namespace": "P3-RESILIENCE",
+                "metadata": git_metadata(),
+                "workload": {
+                    "calls_per_repetition": calls_per_rep,
+                    "concurrency": concurrency,
+                    "provider_slow_delay_ms": 950,
+                    "client_read_timeout_ms": 400,
+                    "repetitions": repetitions,
+                },
+                "modes": modes_report,
+            }
+            RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+            out_json = RESULTS_DIR / "bm_p3_07_resilience_modes.json"
+            out_json.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+            print(f"Saved BM-P3-07 raw results to {out_json}")
+            return report
+        finally:
+            subprocess.run([*base_cmd, "down", "--volumes", "--remove-orphans"], cwd=REPO_ROOT, check=False)
+
+
+def run_bm_p3_08_bulkhead_isolation(*, repetitions: int = 3) -> dict:
+    """BM-P3-08 (P3-RESILIENCE): Shared Resources vs Semaphore Bulkhead Isolation under Slow Shipping Flood."""
+    if not JAR_PATH.is_file():
+        raise RuntimeError(f"Missing Spring Boot JAR at {JAR_PATH}")
+
+    project_name = "store-bmp308-bh"
+    api_port = 18205
+    admin_email = "bench-p308@example.test"
+    admin_pw = "BenchBulkhead@2026!"
+    sim_token = "bmp308-sim-token"
+
+    compose_files = [
+        str(REPO_ROOT / "compose.yaml"),
+        str(REPO_ROOT / "compose.debug.yaml"),
+        str(REPO_ROOT / "compose.integration.yaml"),
+    ]
+
+    with tempfile.TemporaryDirectory() as tmp:
+        env_file = Path(tmp) / "bmp308.env"
+        # Constrain Tomcat max threads to 12 so 11 slow (650ms) Shipping calls saturate the server
+        # when unisolated, while Semaphore Bulkhead (max=3) reserves 9 threads for Catalog & COD Checkout!
+        env_lines = [
+            f"COMPOSE_PROJECT_NAME={project_name}",
+            "APP_BUILD_STAGE=prebuilt-jar",
+            "RUNTIME_BASE_IMAGE=single-store-team-api:latest",
+            "SIMULATOR_BASE_IMAGE=rabbitmq-pubsub-lab-email:latest",
+            "EDGE_SUBNET=172.29.242.0/28",
+            "GATEKEEPER_IPV4=172.29.242.10",
+            "GATEWAY_HOST_PORT=18204",
+            f"API_HOST_PORT={api_port}",
+            "FRONTEND_HOST_PORT=13204",
+            "MYSQL_HOST_PORT=13404",
+            "MYSQL_USER=bench_p308_user",
+            "MYSQL_PASSWORD=" + secrets.token_hex(20),
+            "MYSQL_ROOT_PASSWORD=" + secrets.token_hex(20),
+            "JWT_SECRET=" + base64.b64encode(secrets.token_bytes(48)).decode("ascii"),
+            f"BOOTSTRAP_ADMIN_EMAIL={admin_email}",
+            f"BOOTSTRAP_ADMIN_PASSWORD={admin_pw}",
+            "SERVER_MAX_THREADS=12",
+            "SERVER_MIN_SPARE_THREADS=4",
+            "DB_POOL_MAX_SIZE=12",
+            "SIMULATOR_FAULT_CONTROL_ENABLED=true",
+            f"SIMULATOR_CONTROL_TOKEN={sim_token}",
+            "APP_INTEGRATION_BENCHMARK_CONTROL_ENABLED=true",
+            "APP_INTEGRATION_READ_TIMEOUT_MS=2000",
+            "APP_INTEGRATION_SHIPPING_BULKHEAD_MAX=3",
+            "AUTH_RATE_LIMIT_PER_MINUTE=50000",
+        ]
+        env_file.write_text("\n".join(env_lines) + "\n", encoding="utf-8")
+
+        base_cmd = ["docker", "compose", "--env-file", str(env_file), "--project-name", project_name]
+        for cf in compose_files:
+            base_cmd.extend(["-f", cf])
+
+        try:
+            subprocess.run(
+                [*base_cmd, "up", "--build", "--pull", "never", "-d", "--wait", "--wait-timeout", "240", "mysql", "provider-simulator", "api"],
+                cwd=REPO_ROOT,
+                check=True,
+            )
+            api_base = f"http://127.0.0.1:{api_port}"
+            _, admin_auth = http_json(f"{api_base}/api/auth/login", method="POST", body={"email": admin_email, "password": admin_pw})
+            admin_hdr = {"Authorization": f"Bearer {admin_auth['accessToken']}"}
+
+            buyers: list[dict[str, str]] = []
+            for b in range(8):
+                _, reg = http_json(
+                    f"{api_base}/api/auth/register",
+                    method="POST",
+                    body={"fullName": f"BH Buyer {b}", "email": f"bh-buyer-{b}@example.test", "password": "Buyer@2026Pass!"},
+                )
+                buyers.append({"Authorization": f"Bearer {reg['accessToken']}"})
+
+            _, prod = http_json(
+                f"{api_base}/api/products",
+                method="POST",
+                headers=admin_hdr,
+                body={"sku": "P308-CORE-ITEM", "name": "Core Checkout Product", "description": "Core", "price": 199000, "stockQuantity": 50000},
+            )
+            product_id = prod["id"]
+
+            # Shipping is slow (650ms) but returns 200 OK (< 2000ms timeout) so Circuit Breaker stays CLOSED
+            # and we isolate pure Semaphore Bulkhead thread-pool protection!
+            _sim_exec_json(
+                project_name,
+                sim_token,
+                "/internal/fault-control",
+                {"service": "shipping", "mode": "SLOW_RESPONSE", "delayMs": 650},
+            )
+
+            logical_cpus = psutil.cpu_count(logical=True) or 1
+
+            def run_variant(label: str, use_bulkhead: bool) -> dict:
+                reps = []
+                for rep in range(1, repetitions + 1):
+                    http_json(
+                        f"{api_base}/api/admin/benchmark-resilience/configure",
+                        method="POST",
+                        headers=admin_hdr,
+                        body={
+                            "resilienceMode": "R3" if use_bulkhead else "R0",
+                            "bulkheadIsolated": True,
+                            "resetMetrics": True,
+                        },
+                    )
+                    collector = ComposeResourceCollector(
+                        project_name=project_name,
+                        logical_cpus=logical_cpus,
+                        enabled_components={"api", "mysql_primary", "provider_simulator"},
+                        sampling_interval_sec=0.5,
+                    )
+                    collector.start()
+
+                    stop_flood = False
+                    ship_200 = 0
+                    ship_503 = 0
+
+                    def shipping_flooder() -> None:
+                        nonlocal ship_200, ship_503
+                        while not stop_flood:
+                            req = urllib.request.Request(
+                                f"{api_base}/api/orders/shipping-quotes",
+                                data=json.dumps({"destinationAddress": "Hà Nội", "itemCount": 1}).encode("utf-8"),
+                                headers={**buyers[0], "Content-Type": "application/json"},
+                                method="POST",
+                            )
+                            try:
+                                with DIRECT_OPENER.open(req, timeout=5.0) as r:
+                                    r.read()
+                                    ship_200 += 1
+                            except urllib.error.HTTPError as he:
+                                he.read()
+                                if he.code == 503:
+                                    ship_503 += 1
+                            except Exception:
+                                pass
+
+                    # 11 concurrent slow shipping callers against a 12-thread API server
+                    flood_pool = ThreadPoolExecutor(max_workers=11)
+                    flood_futs = [flood_pool.submit(shipping_flooder) for _ in range(11)]
+                    time.sleep(0.25)
+
+                    # Measure 36 core Catalog + COD Checkout operations during the shipping flood
+                    core_lats: list[float] = []
+                    core_errors = 0
+                    t_core = time.perf_counter()
+
+                    def core_op(idx: int) -> float:
+                        t0 = time.perf_counter()
+                        if idx % 3 != 0:
+                            st, _ = http_json(f"{api_base}/api/products?page=0&size=12", timeout=10.0)
+                            if st != 200:
+                                raise RuntimeError(f"Catalog failed: {st}")
+                        else:
+                            bh = buyers[(idx % (len(buyers) - 1)) + 1]
+                            st, _ = http_json(
+                                f"{api_base}/api/orders",
+                                method="POST",
+                                headers={**bh, "Idempotency-Key": f"bh-ord-{use_bulkhead}-{rep}-{idx}-{uuid.uuid4().hex[:8]}"},
+                                body={
+                                    "recipientName": "Core Buyer",
+                                    "recipientPhone": "0901234567",
+                                    "shippingAddress": "Hà Nội",
+                                    "items": [{"productId": product_id, "quantity": 1}],
+                                },
+                                timeout=10.0,
+                            )
+                            if st != 201:
+                                raise RuntimeError(f"Checkout failed: {st}")
+                        return (time.perf_counter() - t0) * 1000.0
+
+                    with ThreadPoolExecutor(max_workers=6) as c_pool:
+                        futs = [c_pool.submit(core_op, i) for i in range(36)]
+                        for f in as_completed(futs):
+                            try:
+                                core_lats.append(f.result())
+                            except Exception:
+                                core_errors += 1
+
+                    core_elapsed = max(0.001, time.perf_counter() - t_core)
+                    stop_flood = True
+                    for ff in flood_futs:
+                        ff.result(timeout=5.0)
+                    flood_pool.shutdown(wait=False)
+                    resources = collector.stop_and_summarize()
+                    _, resil_snap = http_json(f"{api_base}/api/admin/integrations/resilience", headers=admin_hdr)
+
+                    reps.append({
+                        "repetition": rep,
+                        "core_ops_completed": len(core_lats),
+                        "core_errors": core_errors,
+                        "core_rps": round(len(core_lats) / core_elapsed, 2),
+                        "core_p50_ms": percentile_ms(core_lats, 50),
+                        "core_p95_ms": percentile_ms(core_lats, 95),
+                        "core_p99_ms": percentile_ms(core_lats, 99),
+                        "shipping_200_count": ship_200,
+                        "shipping_503_bulkhead_rejected": ship_503,
+                        "bulkhead_rejected_metric": resil_snap["providers"]["shippingProvider"]["bulkheadRejectedCount"],
+                        "docker_resources": resources,
+                    })
+
+                return {
+                    "variant": label,
+                    "repetitions": reps,
+                    "summary": {
+                        "core_rps": summarize_series([r["core_rps"] for r in reps]),
+                        "core_p50_ms": summarize_series([r["core_p50_ms"] for r in reps]),
+                        "core_p95_ms": summarize_series([r["core_p95_ms"] for r in reps]),
+                        "core_p99_ms": summarize_series([r["core_p99_ms"] for r in reps]),
+                        "shipping_503_bulkhead_rejected": summarize_series([float(r["shipping_503_bulkhead_rejected"]) for r in reps]),
+                        "core_errors": sum(r["core_errors"] for r in reps),
+                    },
+                }
+
+            shared_res = run_variant("A_SHARED_RESOURCES_NO_BULKHEAD", use_bulkhead=False)
+            isolated_res = run_variant("B_SEMAPHORE_BULKHEAD_ISOLATION", use_bulkhead=True)
+
+            report = {
+                "benchmark_id": "BM-P3-08",
+                "namespace": "P3-RESILIENCE",
+                "metadata": git_metadata(),
+                "workload": {
+                    "server_max_threads": 12,
+                    "shipping_flood_workers": 11,
+                    "shipping_slow_delay_ms": 650,
+                    "shipping_bulkhead_max_concurrent": 3,
+                    "core_catalog_and_checkout_ops": 36,
+                    "repetitions": repetitions,
+                },
+                "mode_a_shared": shared_res,
+                "mode_b_bulkhead_isolated": isolated_res,
+            }
+            RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+            out_json = RESULTS_DIR / "bm_p3_08_bulkhead.json"
+            out_json.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+            print(f"Saved BM-P3-08 raw results to {out_json}")
+            return report
+        finally:
+            subprocess.run([*base_cmd, "down", "--volumes", "--remove-orphans"], cwd=REPO_ROOT, check=False)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run Phase 3 architecture A/B benchmarks")
     parser.add_argument(
         "--benchmark",
-        choices=("BM-P3-01", "BM-P3-02", "BM-P3-03", "BM-P3-04", "BM-P3-05", "BM-P3-06"),
+        choices=("BM-P3-01", "BM-P3-02", "BM-P3-03", "BM-P3-04", "BM-P3-05", "BM-P3-06", "BM-P3-07", "BM-P3-08"),
         required=True,
     )
     parser.add_argument("--repetitions", type=int, default=3)
@@ -1708,6 +2216,15 @@ def main() -> None:
         print(json.dumps({
             ds: {m: v["summary"] for m, v in modes.items()}
             for ds, modes in res["results"].items()
+        }, indent=2))
+    elif args.benchmark == "BM-P3-07":
+        res = run_bm_p3_07_resilience_modes(repetitions=args.repetitions)
+        print(json.dumps({k: v["summary"] for k, v in res["modes"].items()}, indent=2))
+    elif args.benchmark == "BM-P3-08":
+        res = run_bm_p3_08_bulkhead_isolation(repetitions=args.repetitions)
+        print(json.dumps({
+            "shared": res["mode_a_shared"]["summary"],
+            "bulkhead_isolated": res["mode_b_bulkhead_isolated"]["summary"],
         }, indent=2))
 
 

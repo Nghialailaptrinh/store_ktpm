@@ -15,11 +15,16 @@ import {
     InventoryMovement,
     JobPriority,
     JobQueueTelemetry,
+    LegacyOrderSnapshotItem,
     Order,
+    OrderFulfillmentView,
     OrderStatus,
     Paged,
+    PaymentRecordItem,
     ProductImageItem,
     ReportExportType,
+    ResilienceOverview,
+    ShipmentItem,
     UploadIntent,
 } from "@/lib/types/models";
 
@@ -210,6 +215,29 @@ class AdminApi {
 
     getJobQueueTelemetry(): Promise<JobQueueTelemetry> {
         return http.get<JobQueueTelemetry>("/api/admin/jobs/queue-telemetry");
+    }
+
+    getResilienceOverview(): Promise<ResilienceOverview> {
+        return http.get<ResilienceOverview>("/api/admin/integrations/resilience");
+    }
+
+    getOrderFulfillment(orderId: number): Promise<OrderFulfillmentView> {
+        return http.get<OrderFulfillmentView>(`/api/admin/integrations/orders/${orderId}/fulfillment`);
+    }
+
+    reconcileOrderPayment(orderId: number): Promise<PaymentRecordItem> {
+        return http.post<PaymentRecordItem>(`/api/admin/integrations/orders/${orderId}/payments/reconcile`, {});
+    }
+
+    createOrSyncOrderShipment(orderId: number): Promise<ShipmentItem> {
+        return http.post<ShipmentItem>(`/api/admin/integrations/orders/${orderId}/shipment`, {});
+    }
+
+    importLegacyOrder(legacyCode: string): Promise<LegacyOrderSnapshotItem> {
+        return http.post<LegacyOrderSnapshotItem>(
+            `/api/admin/integrations/legacy-orders/${encodeURIComponent(legacyCode.trim())}/import`,
+            {}
+        );
     }
 }
 const adminApi = new AdminApi();

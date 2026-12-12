@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import vn.edu.sales.domain.exception.BusinessConflictException;
+import vn.edu.sales.domain.exception.ExternalProviderUnavailableException;
 import vn.edu.sales.domain.exception.ForbiddenOperationException;
 import vn.edu.sales.domain.exception.IdempotencyConflictException;
 import vn.edu.sales.domain.exception.InvalidCredentialsException;
@@ -47,6 +48,24 @@ public class ApiExceptionHandler {
     ResponseEntity<ApiError> handleStorageUnavailable(StorageUnavailableException exception, HttpServletRequest request) {
         log.warn("Object storage unavailable at {}: {}", request.getRequestURI(), exception.getMessage());
         return error(HttpStatus.SERVICE_UNAVAILABLE, "STORAGE_UNAVAILABLE", exception.getMessage(), request.getRequestURI(), null);
+    }
+
+    @ExceptionHandler(ExternalProviderUnavailableException.class)
+    ResponseEntity<ApiError> handleExternalProviderUnavailable(
+            ExternalProviderUnavailableException exception,
+            HttpServletRequest request
+    ) {
+        log.warn("External provider {} unavailable ({}) at {}: {}",
+                exception.getProviderName(), exception.getReasonCode(), request.getRequestURI(), exception.getMessage());
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .header("Retry-After", String.valueOf(exception.getRetryAfterSeconds()))
+                .body(ApiError.of(
+                        HttpStatus.SERVICE_UNAVAILABLE.value(),
+                        exception.getReasonCode() != null ? exception.getReasonCode() : "EXTERNAL_PROVIDER_UNAVAILABLE",
+                        exception.getMessage(),
+                        request.getRequestURI(),
+                        null
+                ));
     }
 
     @ExceptionHandler(QueueBackpressureException.class)

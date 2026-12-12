@@ -1,5 +1,15 @@
 import http from '@/lib/http/client';
-import type { CartCheckoutPayload, CheckoutPayload, Order, OrderStatus, PagedOrders } from '@/lib/types/models';
+import type {
+  CartCheckoutPayload,
+  CheckoutPayload,
+  Order,
+  OrderFulfillmentView,
+  OrderStatus,
+  PagedOrders,
+  PaymentRecordItem,
+  ShipmentItem,
+  ShippingQuote,
+} from '@/lib/types/models';
 
 /** Thanh toán toàn bộ giỏ hàng (POST /api/cart/checkout) kèm Idempotency-Key chống đặt trùng. */
 export async function checkoutCart(payload: CartCheckoutPayload, idempotencyKey?: string): Promise<Order> {
@@ -45,4 +55,24 @@ export async function getMyOrderById(id: number): Promise<Order> {
 /** Hủy đơn hàng còn ở trạng thái PENDING. */
 export async function cancelMyOrder(id: number): Promise<Order> {
   return http.patch<Order>(`/api/orders/${id}/cancel`);
+}
+
+export async function quoteShippingFee(destinationAddress: string, itemCount: number): Promise<ShippingQuote> {
+  return http.post<ShippingQuote>('/api/orders/shipping-quotes', { destinationAddress, itemCount });
+}
+
+export async function getMyOrderFulfillment(orderId: number): Promise<OrderFulfillmentView> {
+  return http.get<OrderFulfillmentView>(`/api/orders/${orderId}/fulfillment`);
+}
+
+export async function initiateMyOrderPayment(orderId: number, paymentToken: string = 'tok_ok'): Promise<PaymentRecordItem> {
+  return http.post<PaymentRecordItem>(`/api/orders/${orderId}/payments`, { paymentToken });
+}
+
+export async function reconcileMyOrderPayment(orderId: number): Promise<PaymentRecordItem> {
+  return http.post<PaymentRecordItem>(`/api/orders/${orderId}/payments/reconcile`, {});
+}
+
+export async function createOrSyncMyOrderShipment(orderId: number): Promise<ShipmentItem> {
+  return http.post<ShipmentItem>(`/api/orders/${orderId}/shipment`, {});
 }
