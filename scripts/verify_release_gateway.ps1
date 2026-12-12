@@ -31,6 +31,9 @@ $stack = @("compose", "-p", $run, "-f", "compose.yaml", "-f", "compose.async.yam
 $build = "--build"
 if ($LocalImages) {
     $env:PLAYWRIGHT_CHANNEL = "msedge"
+    $ErrorActionPreference = "Continue"
+    docker build -t store-audit-inventory-ui:local ./frontend
+    if ($LASTEXITCODE) { throw "Frontend build failed" }
     $stack += @("-f", "scripts/compose.acceptance-local.yaml")
     $build = "--no-build"
 }

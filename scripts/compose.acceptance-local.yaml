@@ -11,3 +11,5 @@ services:
     image: store-audit-inventory-ui:local
   provider-simulator:
     image: store-p3-e2e-accept-provider-simulator:latest
+    volumes:
+      - ./deploy/simulator/provider_simulator.py:/app/provider_simulator.py:ro
