@@ -208,45 +208,12 @@ public class ProductImageService {
             throw new BusinessConflictException("Phiên tải ảnh đã hết hạn");
         }
 
-        // Verify uploaded object outside DB transaction so network I/O never holds HikariCP connections
-        ObjectStoragePort.StoredObjectMeta meta = storage.headObject(stagingBucket, session.stagingObjectKey())
-                .orElseThrow(() -> new BusinessConflictException("Tệp ảnh chưa được tải lên kho lưu trữ"));
-
-        if (meta.sizeBytes() <= 0 || meta.sizeBytes() > maxImageBytes) {
-            safeDeleteObject(stagingBucket, session.stagingObjectKey());
-            markSessionTerminal(
-                    session.id(),
-                    UploadSessionStatus.FAILED,
-                    meta.sizeBytes(),
-                    "Kích thước tệp vượt giới hạn cho phép (" + meta.sizeBytes() + " bytes)",
-                    now
-            );
-            throw new IllegalArgumentException("Kích thước tệp ảnh thực tế vượt giới hạn cho phép (" + maxImageBytes + " bytes)");
-        }
-
-        byte[] prefix = storage.readObjectPrefix(stagingBucket, session.stagingObjectKey(), SIGNATURE_PROBE_BYTES);
+        String verifiedKey = "products/" + productId + "/" + session.id() + "/" + UUID.randomUUID()
+                + "." + ImageSignatureValidator.extensionFor(session.contentType());
+        var meta = copyVerifiedCandidate(session, verifiedKey);
+        ProductImage saved;
         try {
-            ImageSignatureValidator.verifyHeaderMatchesDeclaredMime(prefix, session.contentType());
-        } catch (IllegalArgumentException badSig) {
-            safeDeleteObject(stagingBucket, session.stagingObjectKey());
-            markSessionTerminal(session.id(), UploadSessionStatus.FAILED, meta.sizeBytes(), badSig.getMessage(), now);
-            throw badSig;
-        }
-
-        transactions.execute(() -> {
-            imageStore.updateUploadSessionStatus(
-                    session.id(), UploadSessionStatus.UPLOADED, meta.sizeBytes(), null, null, null
-            );
-            return null;
-        });
-
-        String ext = ImageSignatureValidator.extensionFor(session.contentType());
-        String verifiedKey = "products/" + productId + "/" + session.id() + "." + ext;
-        storage.copyObject(stagingBucket, session.stagingObjectKey(), verifiedBucket, verifiedKey);
-        safeDeleteObject(stagingBucket, session.stagingObjectKey());
-
-        try {
-            ProductImage saved = transactions.execute(() -> {
+            saved = transactions.execute(() -> {
                 products.findAllByIdsForUpdate(List.of(productId)).stream().findFirst()
                         .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy sản phẩm: " + productId));
                 UploadSession lockedSession = imageStore.findUploadSessionForUpdate(imageId)
@@ -256,6 +223,7 @@ public class ProductImageService {
                             .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy ảnh: " + imageId));
                 }
 
+                requireCompletable(lockedSession);
                 List<ProductImage> currentImages = imageStore.findProductImagesStrong(productId);
                 boolean shouldBePrimary = currentImages.isEmpty() || Boolean.TRUE.equals(makePrimary);
                 if (shouldBePrimary) {
@@ -290,11 +258,13 @@ public class ProductImageService {
                 evictProductCaches(productId);
                 return created;
             });
-            return toProductImageView(saved);
         } catch (RuntimeException dbFailure) {
             safeDeleteObject(verifiedBucket, verifiedKey);
             throw dbFailure;
         }
+        if (!verifiedKey.equals(saved.objectKey())) safeDeleteObject(verifiedBucket, verifiedKey);
+        safeDeleteObject(stagingBucket, session.stagingObjectKey());
+        return toProductImageView(saved);
     }
 
     public ProductImageView updateProductImage(
@@ -521,41 +491,32 @@ public class ProductImageService {
             throw new BusinessConflictException("Phiên tải ảnh đại diện đã hết hạn");
         }
 
-        ObjectStoragePort.StoredObjectMeta meta = storage.headObject(stagingBucket, session.stagingObjectKey())
-                .orElseThrow(() -> new BusinessConflictException("Tệp ảnh đại diện chưa được tải lên kho lưu trữ"));
-
-        if (meta.sizeBytes() <= 0 || meta.sizeBytes() > maxImageBytes) {
-            safeDeleteObject(stagingBucket, session.stagingObjectKey());
-            markSessionTerminal(session.id(), UploadSessionStatus.FAILED, meta.sizeBytes(), "Kích thước vượt giới hạn", now);
-            throw new IllegalArgumentException("Kích thước ảnh đại diện vượt giới hạn cho phép");
-        }
-
-        byte[] prefix = storage.readObjectPrefix(stagingBucket, session.stagingObjectKey(), SIGNATURE_PROBE_BYTES);
-        try {
-            ImageSignatureValidator.verifyHeaderMatchesDeclaredMime(prefix, session.contentType());
-        } catch (IllegalArgumentException badSig) {
-            safeDeleteObject(stagingBucket, session.stagingObjectKey());
-            markSessionTerminal(session.id(), UploadSessionStatus.FAILED, meta.sizeBytes(), badSig.getMessage(), now);
-            throw badSig;
-        }
-
-        String ext = ImageSignatureValidator.extensionFor(session.contentType());
-        String verifiedKey = "avatars/" + user.id() + "/" + session.id() + "." + ext;
-        storage.copyObject(stagingBucket, session.stagingObjectKey(), verifiedBucket, verifiedKey);
-        safeDeleteObject(stagingBucket, session.stagingObjectKey());
-
+        String verifiedKey = "avatars/" + user.id() + "/" + session.id() + "/" + UUID.randomUUID()
+                + "." + ImageSignatureValidator.extensionFor(session.contentType());
+        var meta = copyVerifiedCandidate(session, verifiedKey);
         Optional<UserAvatar> previousAvatar = imageStore.findUserAvatar(user.id());
         Instant completedAt = Instant.now(clock);
         UserAvatar nextAvatar = new UserAvatar(user.id(), verifiedKey, session.contentType(), meta.sizeBytes(), completedAt);
 
-        transactions.execute(() -> {
-            imageStore.updateUploadSessionStatus(
-                    session.id(), UploadSessionStatus.VERIFIED, meta.sizeBytes(), verifiedKey, null, completedAt
-            );
-            imageStore.upsertUserAvatar(nextAvatar);
-            return null;
-        });
-
+        UserAvatar saved;
+        try {
+            saved = transactions.execute(() -> {
+                var locked = imageStore.findUploadSessionForUpdate(session.id()).orElseThrow();
+                if (locked.status() == UploadSessionStatus.VERIFIED) return imageStore.findUserAvatar(user.id()).orElseThrow();
+                requireCompletable(locked);
+                imageStore.updateUploadSessionStatus(session.id(), UploadSessionStatus.VERIFIED, meta.sizeBytes(), verifiedKey, null, completedAt);
+                imageStore.upsertUserAvatar(nextAvatar);
+                return nextAvatar;
+            });
+        } catch (RuntimeException failure) {
+            safeDeleteObject(verifiedBucket, verifiedKey);
+            throw failure;
+        }
+        safeDeleteObject(stagingBucket, session.stagingObjectKey());
+        if (!verifiedKey.equals(saved.objectKey())) {
+            safeDeleteObject(verifiedBucket, verifiedKey);
+            return toAvatarView(saved);
+        }
         previousAvatar
                 .map(UserAvatar::objectKey)
                 .filter(oldKey -> !oldKey.equals(verifiedKey))
@@ -741,6 +702,36 @@ public class ProductImageService {
         );
     }
 
+    private void requireCompletable(UploadSession session) {
+        if ((session.status() != UploadSessionStatus.PENDING && session.status() != UploadSessionStatus.UPLOADED)
+                || session.isExpiredAt(Instant.now(clock))) {
+            throw new BusinessConflictException("Phiên tải ảnh không còn hiệu lực");
+        }
+    }
+
+    private ObjectStoragePort.StoredObjectMeta copyVerifiedCandidate(UploadSession session, String candidateKey) {
+        storage.headObject(stagingBucket, session.stagingObjectKey())
+                .orElseThrow(() -> new BusinessConflictException("Tệp ảnh chưa được tải lên kho lưu trữ"));
+        try {
+            storage.copyObject(stagingBucket, session.stagingObjectKey(), verifiedBucket, candidateKey);
+            var meta = storage.headObject(verifiedBucket, candidateKey).orElseThrow();
+            if (meta.sizeBytes() <= 0 || meta.sizeBytes() > Math.min(maxImageBytes, session.declaredSizeBytes())) {
+                throw new IllegalArgumentException("Kích thước ảnh vượt giới hạn hoặc không hợp lệ");
+            }
+            byte[] prefix = storage.readObjectPrefix(verifiedBucket, candidateKey, SIGNATURE_PROBE_BYTES);
+            ImageSignatureValidator.verifyHeaderMatchesDeclaredMime(prefix, session.contentType());
+            return meta;
+        } catch (IllegalArgumentException invalid) {
+            safeDeleteObject(verifiedBucket, candidateKey);
+            markSessionTerminal(session.id(), UploadSessionStatus.FAILED, null, invalid.getMessage(), Instant.now(clock));
+            safeDeleteObject(stagingBucket, session.stagingObjectKey());
+            throw invalid;
+        } catch (RuntimeException failure) {
+            safeDeleteObject(verifiedBucket, candidateKey);
+            throw failure;
+        }
+    }
+
     private void markSessionTerminal(
             String sessionId,
             UploadSessionStatus status,
@@ -749,6 +740,8 @@ public class ProductImageService {
             Instant completedAt
     ) {
         transactions.execute(() -> {
+            var locked = imageStore.findUploadSessionForUpdate(sessionId).orElseThrow();
+            if (locked.status() != UploadSessionStatus.PENDING && locked.status() != UploadSessionStatus.UPLOADED) return null;
             imageStore.updateUploadSessionStatus(sessionId, status, actualSize, null, reason, completedAt);
             return null;
         });

@@ -148,11 +148,13 @@ class ValetKeyProductImageApiIT {
         assertThat(afterPromote.get("primaryImageUrl").asText()).contains(img2Id);
 
         // 3. Delete active primary image (img2) -> img1 is automatically promoted back to primary and S3 object deleted!
+        String deletedKey = jdbc.queryForObject("SELECT object_key FROM product_images WHERE image_id=?", String.class, img2Id);
+        assertThat(storage.headObject("store-media", deletedKey)).isPresent();
         mvc.perform(delete("/api/admin/products/" + laptop.id() + "/images/" + img2Id)
                         .header("Authorization", adminAToken))
                 .andExpect(status().isNoContent());
 
-        assertThat(storage.headObject("store-media", "products/" + laptop.id() + "/" + img2Id + ".jpg")).isEmpty();
+        assertThat(storage.headObject("store-media", deletedKey)).isEmpty();
 
         var publicGallery = json.readTree(
                 mvc.perform(get("/api/products/" + laptop.id() + "/images"))
