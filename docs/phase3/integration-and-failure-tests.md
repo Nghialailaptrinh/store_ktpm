@@ -10,7 +10,7 @@ Chạy qua `./mvnw -B --no-transfer-progress verify`:
 
 | Nhóm kiểm thử | Lớp kiểm thử tiêu biểu | Nội dung bảo chứng | Kết quả |
 |---|---|---|---|
-| **Ràng buộc Clean Architecture** | `ArchitectureTest` (`4` quy tắc ArchUnit) | `domain` không phụ thuộc framework/infrastructure/API; `application` không phụ thuộc `infrastructure` hoặc `api`; không có chu trình phụ thuộc giữa các slice; DTO đối tác ngoài và entity JPA không rò rỉ vào `domain`. | `PASS` (`4/4`) |
+| **Ràng buộc Clean Architecture** | `ArchitectureTest` (`4` quy tắc ArchUnit) | `domain` không phụ thuộc framework/infrastructure/API; `application` không phụ thuộc `infrastructure` hoặc `api`; ArchUnit kiểm tra chiều phụ thuộc giữa các tầng; ranh giới giữa các module nghiệp vụ còn cần xác minh; DTO đối tác ngoài và entity JPA không rò rỉ vào `domain`. | `PASS` (`4/4`) |
 | **Bất biến Domain & Idempotency** | `ProductTest`, `OrderServiceTest`, `OrderCommandServiceTest`, `OrderRequestFingerprintTest` | Kiểm tra giá/tồn kho không âm, máy trạng thái đơn hàng (`PENDING` → `CONFIRMED` → `SHIPPING` → `COMPLETED` / `CANCELLED`), băm dấu vân tay `Idempotency-Key` phát hiện xung đột payload (`409`). | `PASS` |
 | **Pipeline CSV 5 Trạm (Pipes & Filters)** | `ProductImportPipelineTest` | Tách và kiểm chứng độc lập 5 filter: phân tích cú pháp CSV có dấu ngoặc kép/UTF-8, kiểm tra hợp lệ giá/số lượng, chuẩn hóa SKU, khử trùng lặp nội bộ tệp + DB theo lô và ghi bút toán `OPENING_BALANCE`. | `PASS` |
 | **Ký số S3 SigV4 & Valet Key** | `S3SigV4SignerTest`, `ValetKeyProductImageApiIT` | Tạo URL ký trước khóa chặt `HTTP method`, `objectKey`, `expiresInSeconds`; từ chối giả mạo đuôi tệp (magic-byte inspection), kiểm soát quyền sở hữu avatar và RBAC ảnh sản phẩm. | `PASS` |
