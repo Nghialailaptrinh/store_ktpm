@@ -91,9 +91,7 @@ public class JdbcOutboxEventStore implements DomainEventOutboxPort {
     }
 
     /**
-     * Short lease-claim transaction: reclaims expired PROCESSING leases, claims up to {@code batchSize}
-     * due PENDING events atomically via optimistic CAS (`WHERE event_id = ? AND status = 'PENDING'`),
-     * and commits immediately so NO database connection is held open during RabbitMQ network I/O.
+     * Locks only due or expired rows during claim. Broker I/O starts after commit.
      */
     @Transactional
     public List<OutboxEventRecord> claimBatchForPublishing(
@@ -102,25 +100,18 @@ public class JdbcOutboxEventStore implements DomainEventOutboxPort {
             Duration leaseDuration
     ) {
         return ReadWriteRoutingDataSource.withStrongConsistency(() -> {
+            String claimToken = publisherId.substring(0, Math.min(40, publisherId.length())) + ":" + UUID.randomUUID();
             Instant now = Instant.now();
             Timestamp nowTs = Timestamp.from(now);
             Timestamp leaseExpiresTs = Timestamp.from(now.plus(leaseDuration));
 
-            jdbc.update("""
-                    UPDATE outbox_events
-                    SET status = 'PENDING',
-                        claimed_by = NULL,
-                        claim_expires_at = NULL
-                    WHERE status = 'PROCESSING' AND claim_expires_at < ?
-                    """, nowTs);
-
             List<String> candidates = jdbc.queryForList("""
-                    SELECT event_id
-                    FROM outbox_events
-                    WHERE status = 'PENDING' AND next_attempt_at <= ?
-                    ORDER BY created_at ASC
-                    LIMIT ?
-                    """, String.class, nowTs, Math.max(1, batchSize));
+                    SELECT event_id FROM outbox_events
+                    WHERE (status = 'PENDING' AND next_attempt_at <= ?)
+                       OR (status = 'PROCESSING' AND claim_expires_at <= ?)
+                    ORDER BY created_at, event_id
+                    LIMIT ? FOR UPDATE SKIP LOCKED
+                    """, String.class, nowTs, nowTs, Math.max(1, batchSize));
 
             if (candidates.isEmpty()) {
                 return List.of();
@@ -133,8 +124,8 @@ public class JdbcOutboxEventStore implements DomainEventOutboxPort {
                         SET status = 'PROCESSING',
                             claimed_by = ?,
                             claim_expires_at = ?
-                        WHERE event_id = ? AND status = 'PENDING'
-                        """, publisherId, leaseExpiresTs, eventId);
+                        WHERE event_id = ?
+                        """, claimToken, leaseExpiresTs, eventId);
                 if (updated == 1) {
                     List<OutboxEventRecord> loaded = jdbc.query(
                             "SELECT * FROM outbox_events WHERE event_id = ?",
@@ -151,24 +142,21 @@ public class JdbcOutboxEventStore implements DomainEventOutboxPort {
     }
 
     @Transactional
-    public void markPublished(String eventId, Instant publishedAt) {
-        ReadWriteRoutingDataSource.withStrongConsistency(() -> {
-            jdbc.update("""
+    public boolean markPublished(OutboxEventRecord record, Instant publishedAt) {
+        return ReadWriteRoutingDataSource.withStrongConsistency(() -> jdbc.update("""
                     UPDATE outbox_events
                     SET status = 'PUBLISHED',
                         published_at = ?,
                         claimed_by = NULL,
                         claim_expires_at = NULL,
                         last_error = NULL
-                    WHERE event_id = ?
-                    """, Timestamp.from(publishedAt), eventId);
-            return null;
-        });
+                    WHERE event_id = ? AND status = 'PROCESSING' AND claimed_by = ?
+                    """, Timestamp.from(publishedAt), record.eventId(), record.claimedBy()) == 1);
     }
 
     @Transactional
     public void markPublishFailure(
-            String eventId,
+            OutboxEventRecord record,
             Instant nextAttemptAt,
             String errorMessage,
             boolean markTerminalFailed
@@ -186,12 +174,12 @@ public class JdbcOutboxEventStore implements DomainEventOutboxPort {
                         last_error = ?,
                         claimed_by = NULL,
                         claim_expires_at = NULL
-                    WHERE event_id = ?
+                    WHERE event_id = ? AND status = 'PROCESSING' AND claimed_by = ?
                     """,
                     targetStatus,
                     Timestamp.from(nextAttemptAt),
                     safeErr,
-                    eventId
+                    record.eventId(), record.claimedBy()
             );
             return null;
         });

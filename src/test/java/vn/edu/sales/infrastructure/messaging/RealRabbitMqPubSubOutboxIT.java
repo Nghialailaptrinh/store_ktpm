@@ -72,6 +72,7 @@ class RealRabbitMqPubSubOutboxIT {
     @Autowired JdbcOutboxEventStore outboxStore;
     @Autowired JdbcActivityAuditStore auditStore;
     @Autowired RabbitMessagingCoordinator coordinator;
+    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean DeliveryAcknowledgement acknowledgement;
     @Autowired AnalyticsEventSubscriber analyticsSubscriber;
     @Autowired ShippingEventSubscriber shippingSubscriber;
     @Autowired ObjectMapper objectMapper;
@@ -82,8 +83,6 @@ class RealRabbitMqPubSubOutboxIT {
 
     @BeforeEach
     void setUp() {
-        coordinator.setAfterCommitBeforeAckHook(null);
-        coordinator.setSimulatePublisherCrashAfterConfirm(false);
         for (String q : RabbitTopologyConstants.MAIN_QUEUES) {
             coordinator.startConsumer(q);
         }
@@ -202,8 +201,8 @@ class RealRabbitMqPubSubOutboxIT {
         // Scenario 6: Poison message -> bounded retry (3 attempts) -> routed to store.notification.dlq with metadata
         String poisonEventId = UUID.randomUUID().toString();
         DomainEventEnvelope poisonEnv = new DomainEventEnvelope(
-                poisonEventId, "POISON_EVENT", 1, "ORDER", "777", 1L,
-                Instant.now(), "corr-poison-01", Map.of("forcePoisonFailure", true)
+                poisonEventId, "OrderCreated", 1, "ORDER", "777", 1L,
+                Instant.now(), "corr-poison-01", Map.of("userId", Long.MAX_VALUE, "orderCode", "invalid-recipient")
         );
         publishRawBytes("order.poison", objectMapper.writeValueAsBytes(poisonEnv), poisonEventId, "corr-poison-01");
 
@@ -217,17 +216,20 @@ class RealRabbitMqPubSubOutboxIT {
                 poisonEventId.equals(e.eventId())
                         && e.attemptCount() == 3
                         && "corr-poison-01".equals(e.correlationId())
-                        && e.errorReason() != null && e.errorReason().contains("Poison")
+                        && e.errorReason() != null && !e.errorReason().isBlank()
                         && e.failedAt() != null && !e.failedAt().isBlank()
         );
 
         // Scenario 12: Consumer crash AFTER DB commit BEFORE basicAck -> redelivered once -> zero duplicate side effects!
         AtomicBoolean crashOnce = new AtomicBoolean(true);
-        coordinator.setAfterCommitBeforeAckHook(evtId -> {
+        org.mockito.Mockito.doAnswer(invocation -> {
             if (crashOnce.compareAndSet(true, false)) {
-                throw new RabbitMessagingCoordinator.SimulatedPreAckCrashException("Crash after DB commit before basicAck");
+                com.rabbitmq.client.Channel channel = invocation.getArgument(0);
+                channel.abort();
+                return null;
             }
-        });
+            return invocation.callRealMethod();
+        }).when(acknowledgement).acknowledge(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyLong());
 
         long customerNotifsBeforeCrash = notificationService.listMine(customer.email(), 0, 50).totalElements();
         Order crashOrder = orderService.create(
@@ -241,15 +243,12 @@ class RealRabbitMqPubSubOutboxIT {
                         && notificationService.listMine(customer.email(), 0, 50).totalElements() == customerNotifsBeforeCrash + 1
                         && auditStore.findByAggregate("ORDER", String.valueOf(crashOrder.id())).size() == 1
         );
-        coordinator.setAfterCommitBeforeAckHook(null);
     }
 
     @Test
     void scenarios7To10CheckoutSucceedsWhileBrokerContainerIsDownAndRecoversViaOutboxOnBrokerRestart() throws Exception {
         String containerName = System.getProperty("rabbit.it.container");
-        if (containerName == null || containerName.isBlank()) {
-            return;
-        }
+        assertThat(containerName).as("Dedicated RabbitMQ test container for restart").isNotBlank();
 
         // Scenario 7: Stop real RabbitMQ container
         runDocker("stop", containerName);

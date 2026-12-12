@@ -6,6 +6,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import vn.edu.sales.application.port.out.DomainEventOutboxPort;
 import vn.edu.sales.application.port.out.EmailGatewayPort;
 import vn.edu.sales.application.port.out.ProcessedEventStore;
 import vn.edu.sales.application.port.out.ProductReadCache;
@@ -17,6 +18,7 @@ import vn.edu.sales.application.service.ProductImageService;
 import vn.edu.sales.infrastructure.messaging.AnalyticsEventSubscriber;
 import vn.edu.sales.infrastructure.messaging.AuditEventSubscriber;
 import vn.edu.sales.infrastructure.messaging.NotificationEventSubscriber;
+import vn.edu.sales.infrastructure.messaging.DeliveryAcknowledgement;
 import vn.edu.sales.infrastructure.messaging.RabbitMessagingCoordinator;
 import vn.edu.sales.infrastructure.messaging.RabbitTopologyConstants;
 import vn.edu.sales.infrastructure.messaging.ShippingEventSubscriber;
@@ -38,13 +40,19 @@ public class RabbitMessagingConfig {
     }
 
     @Bean
+    DeliveryAcknowledgement deliveryAcknowledgement() {
+        return new DeliveryAcknowledgement();
+    }
+
+    @Bean
     NotificationEventSubscriber notificationEventSubscriber(
             NotificationService notifications,
-            @Autowired(required = false) UserRepository users,
-            @Autowired(required = false) EmailGatewayPort emailGateway,
+            UserRepository users,
+            EmailGatewayPort emailGateway,
+            DomainEventOutboxPort outbox,
             @Value("${app.integration.enabled:false}") boolean externalIntegrationEnabled
     ) {
-        return new NotificationEventSubscriber(notifications, users, emailGateway, externalIntegrationEnabled);
+        return new NotificationEventSubscriber(notifications, users, emailGateway, outbox, externalIntegrationEnabled);
     }
 
     @Bean
@@ -94,6 +102,7 @@ public class RabbitMessagingConfig {
             JdbcActivityAuditStore auditStore,
             TransactionRunner transactionRunner,
             ObjectMapper objectMapper,
+            DeliveryAcknowledgement acknowledgement,
             NotificationEventSubscriber notificationSubscriber,
             AnalyticsEventSubscriber analyticsSubscriber,
             ShippingEventSubscriber shippingSubscriber,
@@ -134,6 +143,7 @@ public class RabbitMessagingConfig {
                 auditStore,
                 transactionRunner,
                 objectMapper,
+                acknowledgement,
                 subscribers,
                 consumerOutOfOrderSkippedCounter
         );

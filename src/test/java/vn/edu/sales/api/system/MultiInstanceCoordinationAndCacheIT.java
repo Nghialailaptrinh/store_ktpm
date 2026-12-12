@@ -172,6 +172,21 @@ class MultiInstanceCoordinationAndCacheIT {
         }
     }
 
+    @Test
+    void expiredOwnerCannotOverwriteReclaimedEvent() {
+        jdbc.update("DELETE FROM outbox_events");
+        String id = outboxStore.enqueue("ProductUpdated", "product.updated", "PRODUCT", "1", 1, Map.of());
+        var first = outboxStore.claimBatchForPublishing("same-instance", 1, Duration.ofSeconds(30)).getFirst();
+        jdbc.update("UPDATE outbox_events SET claim_expires_at=? WHERE event_id=?",
+                java.sql.Timestamp.from(Instant.now().minusSeconds(30)), id);
+        var second = outboxStore.claimBatchForPublishing("same-instance", 1, Duration.ofSeconds(30)).getFirst();
+        assertThat(outboxStore.markPublished(first, Instant.now())).isFalse();
+        assertThat(outboxStore.markPublished(second, Instant.now())).isTrue();
+        outboxStore.markPublishFailure(first, Instant.now(), "late failure", true);
+        assertThat(jdbc.queryForObject("SELECT status FROM outbox_events WHERE event_id=?", String.class, id))
+                .isEqualTo("PUBLISHED");
+    }
+
     private List<String> claimAllAvailable(String publisherId) {
         List<String> ids = new ArrayList<>();
         while (true) {
