@@ -116,6 +116,17 @@ class RealRabbitMqJobsAndPipelineIT {
     }
 
     @Test
+    void ackFromBrokerCannotMaskAnUnroutableDeadLetter() {
+        var template = new org.springframework.amqp.rabbit.core.RabbitTemplate(workerFactoryA);
+        template.setMandatory(true);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> ConfirmedPublisher.send(
+                template, 5000, RabbitTopologyConstants.DLX_EXCHANGE, "absent-" + UUID.randomUUID(),
+                new byte[]{1}, new org.springframework.amqp.core.MessageProperties()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("unroutable");
+    }
+
+    @Test
     void verifiesClaimCheckPayloadSizeOnRealRabbitMqAndS3PipelineExecution() throws Exception {
         // Build a 120-row CSV (~10 KB) and submit import while workers are stopped so we can inspect raw AMQP message
         StringBuilder csv = new StringBuilder("sku,name,description,price,stockQuantity,status\n");

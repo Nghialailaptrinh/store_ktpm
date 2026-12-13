@@ -1,7 +1,6 @@
 package vn.edu.sales.infrastructure.messaging;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.rabbitmq.client.AMQP;
 import com.rabbitmq.client.Channel;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -11,7 +10,6 @@ import org.springframework.amqp.core.MessageDeliveryMode;
 import org.springframework.amqp.core.MessageProperties;
 import org.springframework.amqp.rabbit.connection.CachingConnectionFactory;
 import org.springframework.amqp.rabbit.connection.Connection;
-import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.amqp.rabbit.listener.SimpleMessageListenerContainer;
 import org.springframework.amqp.rabbit.listener.api.ChannelAwareMessageListener;
@@ -21,7 +19,6 @@ import vn.edu.sales.application.port.out.JobWorkQueuePort;
 import vn.edu.sales.application.service.BackgroundJobService;
 import vn.edu.sales.domain.model.JobPriority;
 
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Collections;
@@ -32,7 +29,6 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
@@ -217,12 +213,7 @@ public class RabbitJobWorkerCoordinator implements JobWorkQueuePort, Initializin
             props.setHeader("x-job-priority", claim.priority().name());
             props.setHeader("x-enqueued-at-ms", System.currentTimeMillis());
 
-            CorrelationData corr = new CorrelationData(claim.jobId());
-            rabbitTemplate.send(JOBS_EXCHANGE, targetQueue, new Message(payload, props), corr);
-            CorrelationData.Confirm confirm = corr.getFuture().get(confirmTimeoutMs, TimeUnit.MILLISECONDS);
-            if (confirm == null || !confirm.isAck()) {
-                throw new IllegalStateException("Broker did not confirm job enqueue for " + claim.jobId());
-            }
+            ConfirmedPublisher.send(rabbitTemplate, confirmTimeoutMs, JOBS_EXCHANGE, targetQueue, payload, props);
         } catch (Exception ex) {
             topologyDeclared.set(false);
             throw new IllegalStateException("Không thể đưa job vào hàng đợi RabbitMQ: " + ex.getMessage(), ex);
@@ -265,7 +256,7 @@ public class RabbitJobWorkerCoordinator implements JobWorkQueuePort, Initializin
             claim = objectMapper.readValue(rawBody, JobClaimCheckMessage.class);
         } catch (Exception badJson) {
             jobsFailedCount.incrementAndGet();
-            publishJobToDlq(channel, queueName, rawBody, "MALFORMED", 1, badJson.getMessage());
+            publishJobToDlq(queueName, rawBody, "MALFORMED", 1, badJson.getMessage());
             channel.basicAck(tag, false);
             return;
         }
@@ -291,18 +282,17 @@ public class RabbitJobWorkerCoordinator implements JobWorkQueuePort, Initializin
 
         jobsFailedCount.incrementAndGet();
         String reason = lastErr != null ? lastErr.getMessage() : "Job exceeded max attempts";
-        publishJobToDlq(channel, queueName, rawBody, claim.jobId(), maxJobAttempts, reason);
+        publishJobToDlq(queueName, rawBody, claim.jobId(), maxJobAttempts, reason);
         channel.basicAck(tag, false);
     }
 
     private void publishJobToDlq(
-            Channel channel,
             String sourceQueue,
             byte[] body,
             String jobId,
             int attempts,
             String reason
-    ) throws IOException {
+    ) throws Exception {
         String dlq = sourceQueue + ".dlq";
         Map<String, Object> hdrs = new LinkedHashMap<>();
         hdrs.put("x-original-queue", sourceQueue);
@@ -310,13 +300,12 @@ public class RabbitJobWorkerCoordinator implements JobWorkQueuePort, Initializin
         hdrs.put("x-attempt-count", attempts);
         hdrs.put("x-error-reason", reason != null ? reason : "Job failed");
         hdrs.put("x-failed-at", Instant.now().toString());
-        AMQP.BasicProperties props = new AMQP.BasicProperties.Builder()
-                .contentType("application/json")
-                .deliveryMode(2)
-                .messageId(jobId)
-                .headers(hdrs)
-                .build();
-        channel.basicPublish(RabbitTopologyConstants.DLX_EXCHANGE, dlq, props, body);
+        MessageProperties props = new MessageProperties();
+        props.setContentType(MessageProperties.CONTENT_TYPE_JSON);
+        props.setDeliveryMode(MessageDeliveryMode.PERSISTENT);
+        props.setMessageId(jobId);
+        hdrs.forEach(props::setHeader);
+        ConfirmedPublisher.send(rabbitTemplate, confirmTimeoutMs, RabbitTopologyConstants.DLX_EXCHANGE, dlq, body, props);
     }
 
     @Override

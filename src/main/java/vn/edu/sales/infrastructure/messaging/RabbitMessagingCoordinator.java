@@ -526,18 +526,10 @@ public class RabbitMessagingCoordinator implements MessagingOperationsPort, Init
         props.setDeliveryMode(MessageDeliveryMode.PERSISTENT);
         props.setMessageId(eventId);
         props.getHeaders().putAll(dlqHeaders);
-        sendConfirmed(RabbitTopologyConstants.DLX_EXCHANGE, dlqName, body, props);
+        ConfirmedPublisher.send(rabbitTemplate, confirmTimeoutMs, RabbitTopologyConstants.DLX_EXCHANGE, dlqName, body, props);
         dlqRoutedCount.incrementAndGet();
     }
 
-    private void sendConfirmed(String exchange, String queue, byte[] body, MessageProperties props) throws Exception {
-        CorrelationData correlation = new CorrelationData();
-        rabbitTemplate.send(exchange, queue, new Message(body, props), correlation);
-        var confirm = correlation.getFuture().get(confirmTimeoutMs, TimeUnit.MILLISECONDS);
-        if (!confirm.isAck() || correlation.getReturned() != null) {
-            throw new IOException("Broker did not accept delivery to " + queue);
-        }
-    }
 
     @Override
     public MessagingTelemetrySnapshot snapshot() {
@@ -692,7 +684,7 @@ public class RabbitMessagingCoordinator implements MessagingOperationsPort, Init
                 props.setDeliveryMode(MessageDeliveryMode.PERSISTENT);
                 props.setMessageId(resp.getProps().getMessageId());
                 props.getHeaders().putAll(newHeaders);
-                sendConfirmed("", targetQueue, resp.getBody(), props);
+                ConfirmedPublisher.send(rabbitTemplate, confirmTimeoutMs, "", targetQueue, resp.getBody(), props);
                 ch.basicAck(resp.getEnvelope().getDeliveryTag(), false);
                 moved++;
             }

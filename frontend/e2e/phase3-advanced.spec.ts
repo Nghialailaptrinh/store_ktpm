@@ -272,20 +272,10 @@ test.describe('Store KTPM Phase 3 Architecture End-to-End Flows', () => {
     const orderDetailUrl = page.url();
 
     // 4. Verify RabbitMQ Pub/Sub Notification Bell receives order notification
-    await expect
-      .poll(
-        async () => {
-          const bellBtn = page.getByTestId('notification-bell-button');
-          await bellBtn.click();
-          const count = await page.getByTestId('notification-item').count();
-          if (count === 0) {
-            await bellBtn.click();
-          }
-          return count;
-        },
-        { timeout: 20_000, intervals: [500, 1000, 1500] }
-      )
-      .toBeGreaterThan(0);
+    // Wait for the unread poll, then let the asynchronous list render before closing it.
+    await expect(page.getByTestId('notification-unread-badge')).toBeVisible({ timeout: 20_000 });
+    await page.getByTestId('notification-bell-button').click();
+    await expect(page.getByTestId('notification-item').first()).toContainText(/ORD-/);
     await expect(page.getByTestId('notification-dropdown')).toContainText(/ORD-/);
     // Close dropdown
     await page.getByTestId('notification-bell-button').click();

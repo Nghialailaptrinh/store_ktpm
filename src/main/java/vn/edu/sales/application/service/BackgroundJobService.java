@@ -25,6 +25,7 @@ import vn.edu.sales.domain.model.UserStatus;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Clock;
@@ -562,11 +563,11 @@ public class BackgroundJobService {
 
         // Verify SHA-256 checksum if provided before running pipeline
         String expectedSha = claim.checksum() != null ? claim.checksum() : job.inputChecksum();
+        byte[] allBytes;
+        try (InputStream checkStream = storage.openObjectStream(stagingBucket, key)) {
+            allBytes = readBoundedBytes(checkStream, maxCsvBytes);
+        }
         if (expectedSha != null && !expectedSha.isBlank()) {
-            byte[] allBytes;
-            try (InputStream checkStream = storage.openObjectStream(stagingBucket, key)) {
-                allBytes = readBoundedBytes(checkStream, maxCsvBytes);
-            }
             String actualSha = sha256Hex(allBytes);
             if (!expectedSha.equalsIgnoreCase(actualSha)) {
                 throw new IllegalArgumentException("Checksum SHA-256 tệp CSV không khớp trên Object Storage");
@@ -580,7 +581,7 @@ public class BackgroundJobService {
                 importBatchPort, jobStore, productCache, importBatchSize
         );
         ProductImportPipeline.PipelineExecutionResult res;
-        try (InputStream stream = storage.openObjectStream(stagingBucket, key)) {
+        try (InputStream stream = new ByteArrayInputStream(allBytes)) {
             res = pipeline.execute(job.jobId(), job.ownerUserId(), stream, rowByRowMode);
         }
 
