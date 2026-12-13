@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from pathlib import Path
+import os
 import re
+import tempfile
 import subprocess
 import unittest
 
@@ -12,6 +14,32 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 class ReleaseCiScriptContractTests(unittest.TestCase):
+    def test_bootstrap_retries_only_failed_downloads_and_checks_version(self):
+        bash = "bash"
+        if os.name == "nt":
+            git = subprocess.check_output(["where.exe", "git"], text=True).splitlines()[0]
+            bash = str(Path(git).parents[1] / "bin" / "bash.exe")
+        script = (REPO_ROOT / "scripts/bootstrap-maven.sh").read_text(encoding="utf-8")
+        error = "wget: Failed to fetch https://repo.maven.apache.org/maven2/maven.zip"
+        success = "echo 'Apache Maven 3.9.11 (test)'"
+        for wrapper, expected_calls, ok in [
+            (success, 1, True),
+            (f"if [ $(wc -l < calls) = 1 ]; then echo '{error}'; exit 1; fi; {success}", 2, True),
+            (f"echo '{error}'; exit 1", 4, False),
+            ("echo 'checksum mismatch'; exit 1", 1, False),
+            ("echo 'bad configuration'; exit 1", 1, False),
+            ("echo 'Apache Maven 3.9.110'", 1, False),
+        ]:
+            with self.subTest(wrapper=wrapper), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                (root / "mvnw").write_bytes(("echo x >> calls\n" + wrapper + "\n").encode())
+                # Git Bash on Windows may resolve timeout to the Windows executable.
+                prelude = 'sleep() { :; }\ntimeout() { shift 2; "$@"; }\n'
+                result = subprocess.run([bash, "-c", prelude + script], cwd=root,
+                                        capture_output=True, text=True, timeout=15)
+                self.assertEqual(result.returncode == 0, ok, result.stderr)
+                self.assertEqual(len((root / "calls").read_text().splitlines()), expected_calls)
+
     def test_mvnw_has_executable_git_mode_100755_and_lf_line_endings(self):
         stage = subprocess.check_output(
             ["git", "ls-files", "--stage", "mvnw"],

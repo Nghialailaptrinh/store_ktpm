@@ -21,6 +21,7 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
+      - uses: ./.github/actions/bootstrap-maven
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
