@@ -2,6 +2,7 @@ package vn.edu.sales.infrastructure.integration;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import vn.edu.sales.application.port.out.PaymentGatewayPort;
+import vn.edu.sales.domain.exception.BusinessConflictException;
 import vn.edu.sales.domain.model.PaymentStatus;
 
 import java.math.BigDecimal;
@@ -33,7 +34,7 @@ public class PaymentAclAdapter implements PaymentGatewayPort {
 
     @Override
     public ChargeOutcome charge(ChargeCommand command) {
-        long minorUnits = command.amountVnd().multiply(MINOR_PER_VND).setScale(0, RoundingMode.HALF_UP).longValueExact();
+        long minorUnits = command.amountVnd().multiply(MINOR_PER_VND).setScale(0, RoundingMode.UNNECESSARY).longValueExact();
         Map<String, Object> body = Map.of(
                 "merchant_order_ref", command.orderCode(),
                 "charge_amount_minor", minorUnits,
@@ -52,13 +53,21 @@ public class PaymentAclAdapter implements PaymentGatewayPort {
                             applyTimeout
                     )
             );
-            return translateChargeResponse(resp);
+            return translateChargeResponse(resp, command.orderCode());
         } catch (ProviderClientException clientEx) {
+            if (clientEx.httpStatus() == 409) {
+                throw new BusinessConflictException(
+                        "Xung đột Idempotency-Key tại cổng thanh toán: thông số giao dịch không khớp lần gửi ban đầu"
+                );
+            }
             if (clientEx.httpStatus() == 422) {
                 JsonNode err = clientEx.errorPayload();
-                String txId = err.path("provider_tx_id").asText(null);
-                String reason = err.path("decline_code").asText("PAYMENT_DECLINED");
-                return new ChargeOutcome(PaymentStatus.FAILED, txId, BigDecimal.ZERO, command.currency(), reason);
+                ChargeOutcome outcome = translateChargeResponse(err, command.orderCode());
+                if (outcome.status() != PaymentStatus.FAILED
+                        || !command.currency().equals(outcome.currency())) {
+                    throw new IllegalArgumentException("Invalid provider decline receipt");
+                }
+                return outcome;
             }
             throw new IllegalArgumentException("Cổng thanh toán từ chối yêu cầu không hợp lệ: " + clientEx.getMessage());
         }
@@ -86,14 +95,25 @@ public class PaymentAclAdapter implements PaymentGatewayPort {
     }
 
     public static ChargeOutcome translateChargeResponse(JsonNode resp) {
+        return translateChargeResponse(resp, null);
+    }
+
+    public static ChargeOutcome translateChargeResponse(JsonNode resp, String expectedOrderCode) {
+        if (resp == null || !resp.isObject()) {
+            throw new IllegalArgumentException("ACL từ chối biên lai thanh toán rỗng hoặc sai định dạng JSON");
+        }
         String txState = resp.path("tx_state").asText("").trim().toUpperCase(Locale.ROOT);
         String txId = resp.path("provider_tx_id").asText("").trim();
         String isoCurrency = resp.path("iso_currency").asText("").trim().toUpperCase(Locale.ROOT);
-        if (txId.isEmpty()) {
-            throw new IllegalArgumentException("ACL từ chối phản hồi thanh toán thiếu provider_tx_id");
+        String merchantRef = resp.path("merchant_order_ref").asText("").trim();
+        if (!resp.path("provider_tx_id").isTextual() || txId.isEmpty() || !"VND".equals(isoCurrency)) {
+            throw new IllegalArgumentException("ACL từ chối phản hồi thanh toán sai provider_tx_id hoặc iso_currency");
+        }
+        if (expectedOrderCode != null && !expectedOrderCode.isBlank() && !expectedOrderCode.equals(merchantRef)) {
+            throw new IllegalArgumentException("ACL từ chối biên lai thanh toán sai merchant_order_ref");
         }
         if ("SETTLED".equals(txState)) {
-            if (!resp.hasNonNull("approved_amount_minor") || !resp.get("approved_amount_minor").isNumber()) {
+            if (!resp.hasNonNull("approved_amount_minor") || !resp.get("approved_amount_minor").isIntegralNumber()) {
                 throw new IllegalArgumentException("ACL từ chối SETTLED thiếu approved_amount_minor");
             }
             BigDecimal approvedVnd = resp.get("approved_amount_minor").decimalValue()
@@ -105,7 +125,7 @@ public class PaymentAclAdapter implements PaymentGatewayPort {
                     PaymentStatus.FAILED,
                     txId,
                     BigDecimal.ZERO,
-                    isoCurrency.isEmpty() ? "VND" : isoCurrency,
+                    isoCurrency,
                     resp.path("decline_code").asText("DECLINED")
             );
         }

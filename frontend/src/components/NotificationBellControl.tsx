@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   getUnreadNotificationCount,
   listMyNotifications,
@@ -10,6 +10,8 @@ import {
 import type { NotificationItem } from '@/lib/types/models';
 
 export default function NotificationBellControl() {
+  const unreadSeqRef = useRef(0);
+  const pageSeqRef = useRef(0);
   const [unreadCount, setUnreadCount] = useState<number>(0);
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [page, setPage] = useState<number>(0);
@@ -18,18 +20,23 @@ export default function NotificationBellControl() {
   const [loading, setLoading] = useState<boolean>(false);
 
   const refreshUnread = useCallback(async () => {
+    const seq = ++unreadSeqRef.current;
     try {
       const count = await getUnreadNotificationCount();
-      setUnreadCount(count);
+      if (seq === unreadSeqRef.current) {
+        setUnreadCount(count);
+      }
     } catch {
       // Ignore polling error if session expired
     }
   }, []);
 
   const loadPage = useCallback(async (targetPage: number) => {
+    const seq = ++pageSeqRef.current;
     setLoading(true);
     try {
       const res = await listMyNotifications(targetPage, 8);
+      if (seq !== pageSeqRef.current) return;
       setItems(res.items);
       setPage(res.page);
       setTotalPages(res.totalPages);
@@ -37,7 +44,9 @@ export default function NotificationBellControl() {
     } catch {
       // Ignore transient error
     } finally {
-      setLoading(false);
+      if (seq === pageSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, []);
 

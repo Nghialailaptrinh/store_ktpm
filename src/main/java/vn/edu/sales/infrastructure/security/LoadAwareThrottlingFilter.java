@@ -24,7 +24,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * Signals monitored:
  *   1. Active in-flight HTTP requests (`inFlightRequests`)
  *   2. HikariCP Primary DB pool waiting threads (`RuntimeTelemetryPort`)
- *   3. Background Job queue backlog (cached every 500ms so throttling never adds DB load!)
+ *   3. Background Job queue backlog (sampled at most once per 500ms per instance)
  *
  * Hysteresis & Graceful Degradation:
  *   - Transitions `NORMAL -> SHEDDING` when ANY signal reaches its High threshold.
@@ -152,8 +152,8 @@ public class LoadAwareThrottlingFilter extends OncePerRequestFilter implements T
         } else {
             // Hysteresis recovery: ONLY return to NORMAL once ALL signals drop to or below Low thresholds!
             if (currentInFlight <= lowActiveRequests
-                    && dbWaiting <= lowDbWaiting
-                    && activeJobs <= lowJobBacklog) {
+                    && dbWaiting >= 0 && dbWaiting <= lowDbWaiting
+                    && activeJobs >= 0 && activeJobs <= lowJobBacklog) {
                 if (shedding.compareAndSet(true, false)) {
                     stateTransitionsCount.incrementAndGet();
                 }
@@ -167,8 +167,8 @@ public class LoadAwareThrottlingFilter extends OncePerRequestFilter implements T
         if (uri == null) {
             return false;
         }
-        if (uri.startsWith("/api/admin/report-jobs")
-                || uri.startsWith("/api/admin/import-jobs")
+        if (("POST".equalsIgnoreCase(method)
+                && (uri.equals("/api/admin/report-jobs") || uri.equals("/api/admin/import-jobs")))
                 || uri.startsWith("/api/admin/benchmark-sync/")
                 || uri.startsWith("/api/admin/integrations/legacy-orders/")
                 || uri.startsWith("/api/admin/messaging/")) {
@@ -193,12 +193,12 @@ public class LoadAwareThrottlingFilter extends OncePerRequestFilter implements T
         try {
             RuntimeTelemetryPort.PoolStats pool = runtimeTelemetry.snapshot().primaryPool();
             return pool != null ? pool.waiting() : 0;
-        } catch (RuntimeException ignored) {
-            return 0;
+        } catch (RuntimeException unavailable) {
+            return -1;
         }
     }
 
-    private long readCachedActiveJobs() {
+    private synchronized long readCachedActiveJobs() {
         if (jobStore == null) {
             return 0L;
         }
@@ -209,7 +209,8 @@ public class LoadAwareThrottlingFilter extends OncePerRequestFilter implements T
         lastJobProbeAtMs = now;
         try {
             cachedActiveJobs = jobStore.countActiveJobs();
-        } catch (RuntimeException ignored) {
+        } catch (RuntimeException unavailable) {
+            cachedActiveJobs = -1L;
         }
         return cachedActiveJobs;
     }

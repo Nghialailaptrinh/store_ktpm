@@ -32,6 +32,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 class SingleStoreApiTest {
+    @Autowired org.springframework.context.ApplicationContext context;
+
+    @Test
+    void defaultProfileDoesNotRegisterBenchmarkEndpoints() {
+        for (String name : java.util.List.of("benchmarkImageTransferEndpoint", "benchmarkSyncJobEndpoint",
+                "benchmarkSyncCheckoutEndpoint", "benchmarkResilienceControlEndpoint")) {
+            org.assertj.core.api.Assertions.assertThat(context.containsBean(name)).as(name).isFalse();
+        }
+    }
+
 
     @Autowired
     DataSource dataSource;

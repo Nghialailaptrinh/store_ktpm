@@ -161,11 +161,28 @@ class ProductImportPipelineTest {
         @Override public long countAll() { return 0; }
         @Override public long countActiveJobs() { return 0; }
         @Override public Optional<Instant> findOldestQueuedCreatedAt() { return Optional.empty(); }
-        @Override public boolean tryClaimForExecution(String jobId, String workerId, Instant startedAt) { return true; }
-        @Override public void updateProgress(String jobId, int total, int processed, int succeeded, int failed) {}
-        @Override public void markSucceeded(String jobId, int t, int p, int s, int f, String key, Instant at) {}
-        @Override public void markFailed(String jobId, String err, Instant at) {}
+        @Override public ClaimAttemptResult tryClaimForExecution(String jobId, String workerId, Instant now, java.time.Duration leaseDuration) {
+            return new ClaimAttemptResult(ClaimStatus.CLAIMED, "mem-token", null);
+        }
+        @Override public void verifyActiveClaimForUpdate(String jobId, String claimToken) {}
+        @Override public boolean renewLease(String jobId, String claimToken, Instant heartbeatAt, Instant newLeaseExpiresAt) { return true; }
+        @Override public boolean updateProgress(String jobId, String claimToken, int total, int processed, int succeeded, int failed, Instant hb, Instant exp) { return true; }
+        @Override public boolean markSucceeded(String jobId, String claimToken, int t, int p, int s, int f, String key, Instant at) { return true; }
+        @Override public boolean releaseForRetry(String jobId, String claimToken, String err, Instant nextAt) { return true; }
+        @Override public boolean markFailed(String jobId, String claimToken, String err, Instant at) { return true; }
         @Override public boolean tryCancelQueued(String jobId, Instant at) { return false; }
+        @Override public boolean failQueuedDispatchExhausted(String jobId, String err, Instant at) { return false; }
+        @Override public List<BackgroundJob> findExpiredRunningJobsForUpdate(Instant now, int limit) { return List.of(); }
+        @Override public List<BackgroundJob> claimDueRetries(Instant now, int limit) { return List.of(); }
+        @Override public boolean recoverExpiredRunningJobToQueued(String jobId, String token, String err, Instant now) { return false; }
+        @Override public boolean failExpiredRunningJobExhausted(String jobId, String token, String err, Instant at) { return false; }
+        @Override public void replaceRowErrorsInLineRange(String jobId, int minLine, int maxLine, List<ImportRowError> errors) {
+            recordedErrors.removeIf(e -> e.lineNumber() >= minLine && e.lineNumber() <= maxLine);
+            recordedErrors.addAll(errors);
+        }
+        @Override public void deleteRowErrorsAfterLine(String jobId, int maxLine) {
+            recordedErrors.removeIf(e -> e.lineNumber() > maxLine);
+        }
         @Override public void deleteRowErrorsByJobId(String jobId) { recordedErrors.clear(); }
         @Override public void insertRowErrorsBatch(List<ImportRowError> errors) { recordedErrors.addAll(errors); }
         @Override public List<ImportRowError> findRowErrors(String jobId, int page, int size) { return recordedErrors; }

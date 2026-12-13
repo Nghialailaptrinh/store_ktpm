@@ -34,11 +34,11 @@ public class ApplicationBeanConfig {
     @Bean
     OrderService orderService(OrderRepository orderRepository, ProductRepository productRepository,
                               UserRepository userRepository, TransactionRunner transactionRunner,
-                              InventoryStore inventoryStore, OrderSearchStore orderSearchStore,
+                              InventoryStore inventoryStore,
                               OrderQueryService orderQueryService, ProductReadCache productCache,
-                              DomainEventOutboxPort outbox) {
+                              DomainEventOutboxPort outbox, FulfillmentIntegrationStore fulfillment) {
         return new OrderService(orderRepository, productRepository, userRepository,
-                transactionRunner, inventoryStore, orderSearchStore, orderQueryService, productCache, outbox);
+                transactionRunner, inventoryStore, orderQueryService, productCache, outbox, fulfillment);
     }
 
     @Bean
@@ -62,8 +62,8 @@ public class ApplicationBeanConfig {
     @Bean
     InventoryService inventoryService(InventoryStore inventory, ProductRepository products,
                                       UserRepository users, TransactionRunner transactions,
-                                      ProductReadCache productCache, DomainEventOutboxPort outbox) {
-        return new InventoryService(inventory, products, users, transactions, productCache, outbox);
+                                      ProductReadCache productCache, DomainEventOutboxPort outbox, InventoryHistory history) {
+        return new InventoryService(inventory, products, users, transactions, productCache, outbox, history);
     }
 
     @Bean

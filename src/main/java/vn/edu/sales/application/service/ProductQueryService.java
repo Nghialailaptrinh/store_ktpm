@@ -15,22 +15,16 @@ public class ProductQueryService {
 
     public ProductQueryService(ProductRepository products, ProductReadCache cache) {
         this.products = products;
-        this.cache = cache;
+        this.cache = java.util.Objects.requireNonNull(cache);
     }
 
     public Product getById(Long id) {
-        if (cache == null) {
-            return loadActiveById(id);
-        }
         return cache.getOrLoad(id, key -> products.findById(key).filter(p -> p.status() == ProductStatus.ACTIVE))
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy sản phẩm: " + id));
     }
 
     public ProductPage search(String query, int page, int size) {
         String normalized = validateSearchParams(query, page, size);
-        if (cache == null) {
-            return products.searchActive(normalized, page, size);
-        }
         return cache.getOrLoadPage(normalized, page, size, () -> products.searchActive(normalized, page, size));
     }
 
@@ -58,11 +52,5 @@ public class ProductQueryService {
             throw new IllegalArgumentException("limit phải trong khoảng 1-100");
         }
         return products.findLowStockActive(threshold, limit);
-    }
-
-    private Product loadActiveById(Long id) {
-        return products.findById(id)
-                .filter(product -> product.status() == ProductStatus.ACTIVE)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy sản phẩm: " + id));
     }
 }

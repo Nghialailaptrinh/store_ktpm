@@ -6,13 +6,16 @@ import vn.edu.sales.domain.model.PaymentStatus;
 import vn.edu.sales.domain.model.Shipment;
 
 import java.time.Instant;
+import java.time.Duration;
 import java.util.Optional;
 
 public interface FulfillmentIntegrationStore {
 
     void insertPayment(PaymentRecord payment);
 
-    void updatePaymentOutcome(
+    boolean renewPendingSubmission(String paymentId, Instant now, Duration lease);
+
+    boolean updatePaymentOutcome(
             String paymentId,
             PaymentStatus status,
             String providerTransactionId,
@@ -22,7 +25,17 @@ public interface FulfillmentIntegrationStore {
 
     Optional<PaymentRecord> findLatestPaymentByOrderId(Long orderId);
 
+    Optional<PaymentRecord> findPayment(String paymentId);
+
     long countPaymentAttemptsByOrderId(Long orderId);
+
+    boolean blocksCancellation(Long orderId);
+
+    void reserveShipment(Long orderId);
+
+    boolean hasShipmentReservation(Long orderId);
+
+    void releaseShipmentReservationIfUnconfirmed(Long orderId);
 
     void upsertShipment(Shipment shipment);
 

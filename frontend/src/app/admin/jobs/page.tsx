@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import adminApi from "@/features/admin/api/adminApi";
 import { uploadDirectWithValetKey } from "@/lib/valetUpload";
 import {
@@ -25,7 +25,10 @@ const REPORT_LABELS: Record<ReportExportType, string> = {
 };
 
 export default function AdminJobsPage() {
+    const refreshSeqRef = useRef(0);
     const [jobs, setJobs] = useState<BackgroundJobItem[]>([]);
+    const [jobPage, setJobPage] = useState<number>(0);
+    const [jobTotalPages, setJobTotalPages] = useState<number>(0);
     const [telemetry, setTelemetry] = useState<JobQueueTelemetry | null>(null);
     const [loading, setLoading] = useState(true);
     const [bannerError, setBannerError] = useState<string | null>(null);
@@ -44,30 +47,37 @@ export default function AdminJobsPage() {
     const [rowErrors, setRowErrors] = useState<ImportRowErrorItem[]>([]);
     const [rowErrorsTotal, setRowErrorsTotal] = useState<number>(0);
 
-    const refreshData = useCallback(async () => {
+    const refreshData = useCallback(async (targetPage: number = jobPage) => {
+        const seq = ++refreshSeqRef.current;
         try {
-            const [jobPage, queueSnap] = await Promise.all([
-                adminApi.listJobs(0, 20),
+            const [pageRes, queueSnap] = await Promise.all([
+                adminApi.listJobs(targetPage, 20),
                 adminApi.getJobQueueTelemetry().catch(() => null),
             ]);
-            setJobs(jobPage.items);
+            if (seq !== refreshSeqRef.current) return;
+            setJobs(pageRes.items);
+            setJobPage(pageRes.page);
+            setJobTotalPages(pageRes.totalPages);
             if (queueSnap) {
                 setTelemetry(queueSnap);
             }
         } catch (err) {
+            if (seq !== refreshSeqRef.current) return;
             setBannerError(err instanceof ApiRequestError ? err.message : "Không thể tải danh sách tác vụ nền.");
         } finally {
-            setLoading(false);
+            if (seq === refreshSeqRef.current) {
+                setLoading(false);
+            }
         }
-    }, []);
+    }, [jobPage]);
 
     useEffect(() => {
-        void refreshData();
+        void refreshData(jobPage);
         const timer = setInterval(() => {
-            void refreshData();
+            void refreshData(jobPage);
         }, 3000);
         return () => clearInterval(timer);
-    }, [refreshData]);
+    }, [jobPage, refreshData]);
 
     async function handleImportSubmit(e: React.FormEvent) {
         e.preventDefault();
@@ -83,19 +93,12 @@ export default function AdminJobsPage() {
         try {
             if (selectedFile) {
                 // Claim Check + Valet Key direct S3 upload -> RabbitMQ message only carries objectKey
-                try {
-                    const intent = await adminApi.createCsvImportUploadIntent({
-                        fileName: selectedFile.name,
-                        sizeBytes: selectedFile.size,
-                    });
-                    await uploadDirectWithValetKey(intent.uploadUrl, intent.requiredHeaders, selectedFile);
-                    const accepted = await adminApi.submitImportJob({
-                        objectKey: intent.objectKey,
-                        priority: importPriority,
-                    });
-                    setBannerSuccess(`Đã xếp hàng tác vụ Import CSV (Claim Check) #${accepted.jobId.slice(0, 8)} (${accepted.status}).`);
-                } catch (directUploadErr) {
-                    // Fallback when local dev runs in-memory ObjectStorageAdapter without external S3 port
+                const intent = await adminApi.createCsvImportUploadIntent({
+                    fileName: selectedFile.name,
+                    sizeBytes: selectedFile.size,
+                });
+                if (intent.uploadUrl.includes("/in-memory-object-storage/")) {
+                    // Explicit local H2/in-memory storage dev profile only (never masks real S3 errors)
                     const text = await selectedFile.text();
                     const accepted = await adminApi.submitImportJob({
                         csvContent: text,
@@ -104,7 +107,13 @@ export default function AdminJobsPage() {
                     setBannerSuccess(
                         `Đã lưu Object Storage & xếp hàng tác vụ Import #${accepted.jobId.slice(0, 8)} (${accepted.status}).`
                     );
-                    void directUploadErr;
+                } else {
+                    await uploadDirectWithValetKey(intent.uploadUrl, intent.requiredHeaders, selectedFile);
+                    const accepted = await adminApi.submitImportJob({
+                        objectKey: intent.objectKey,
+                        priority: importPriority,
+                    });
+                    setBannerSuccess(`Đã xếp hàng tác vụ Import CSV (Claim Check) #${accepted.jobId.slice(0, 8)} (${accepted.status}).`);
                 }
                 setSelectedFile(null);
             } else {
@@ -403,6 +412,27 @@ export default function AdminJobsPage() {
                                 })}
                             </tbody>
                         </table>
+                        {jobTotalPages > 1 && (
+                            <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: "0.6rem", marginTop: "0.75rem", fontSize: "0.85rem" }}>
+                                <button
+                                    type="button"
+                                    className="btn secondary"
+                                    disabled={jobPage === 0}
+                                    onClick={() => setJobPage((p) => Math.max(0, p - 1))}
+                                >
+                                    Trước
+                                </button>
+                                <span>Trang {jobPage + 1} / {jobTotalPages}</span>
+                                <button
+                                    type="button"
+                                    className="btn secondary"
+                                    disabled={jobPage + 1 >= jobTotalPages}
+                                    onClick={() => setJobPage((p) => p + 1)}
+                                >
+                                    Sau
+                                </button>
+                            </div>
+                        )}
                     </div>
                 )}
             </div>

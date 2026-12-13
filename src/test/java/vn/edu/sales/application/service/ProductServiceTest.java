@@ -15,6 +15,8 @@ import vn.edu.sales.domain.model.Role;
 import vn.edu.sales.domain.model.UserStatus;
 
 import java.math.BigDecimal;
+import java.time.Duration;
+import vn.edu.sales.infrastructure.cache.InMemoryProductCache;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -29,9 +31,11 @@ class ProductServiceTest {
     }
 
     private ProductService service(InMemoryProductRepository repository, InventoryStore inventory) {
+        var cache = new InMemoryProductCache(false, 100, Duration.ofSeconds(60), 10, Duration.ofSeconds(30));
         return new ProductService(repository, inventory, new TransactionRunner() {
             @Override public <T> T execute(java.util.function.Supplier<T> work) { return work.get(); }
-        }, new InMemoryAdminRepository());
+        }, new InMemoryAdminRepository(), cache, new ProductQueryService(repository, cache),
+                (event, route, type, id, version, payload) -> "test-event");
     }
 
     @Test

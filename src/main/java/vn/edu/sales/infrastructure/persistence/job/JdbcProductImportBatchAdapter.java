@@ -76,27 +76,34 @@ public class JdbcProductImportBatchAdapter implements ProductImportBatchPort {
         }
         return ReadWriteRoutingDataSource.withStrongConsistency(() -> {
             Timestamp now = Timestamp.from(Instant.now());
-            try {
-                jdbc.batchUpdate("""
+            Boolean batchInsertedCleanly = jdbc.execute((java.sql.Connection conn) -> {
+                java.sql.Savepoint sp = conn.setSavepoint("import_batch_sp");
+                try (PreparedStatement ps = conn.prepareStatement("""
                         INSERT INTO products (
                             sku, name, description, price, stock_quantity, status, version, created_at, updated_at
                         ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)
-                        """,
-                        batch,
-                        batch.size(),
-                        (PreparedStatement ps, NormalizedImportProduct row) -> {
-                            ps.setString(1, row.sku());
-                            ps.setString(2, row.name());
-                            ps.setString(3, row.description());
-                            ps.setBigDecimal(4, row.price());
-                            ps.setInt(5, row.stockQuantity());
-                            ps.setString(6, row.status().name());
-                            ps.setTimestamp(7, now);
-                            ps.setTimestamp(8, now);
-                        }
-                );
-            } catch (DataIntegrityViolationException concurrentRace) {
-                // Rare concurrent SKU collision mid-batch: fall back to row-level safe insert for this chunk only
+                        """)) {
+                    for (NormalizedImportProduct row : batch) {
+                        ps.setString(1, row.sku());
+                        ps.setString(2, row.name());
+                        ps.setString(3, row.description());
+                        ps.setBigDecimal(4, row.price());
+                        ps.setInt(5, row.stockQuantity());
+                        ps.setString(6, row.status().name());
+                        ps.setTimestamp(7, now);
+                        ps.setTimestamp(8, now);
+                        ps.addBatch();
+                    }
+                    ps.executeBatch();
+                    conn.releaseSavepoint(sp);
+                    return Boolean.TRUE;
+                } catch (java.sql.SQLException concurrentRace) {
+                    conn.rollback(sp);
+                    return Boolean.FALSE;
+                }
+            });
+            if (!Boolean.TRUE.equals(batchInsertedCleanly)) {
+                // Rare concurrent SKU collision mid-batch: savepoint rolled back partial rows cleanly, fall back row-by-row
                 Set<String> inserted = new HashSet<>();
                 for (NormalizedImportProduct item : batch) {
                     if (insertSingleInternal(jobId, actorUserId, item, now)) {

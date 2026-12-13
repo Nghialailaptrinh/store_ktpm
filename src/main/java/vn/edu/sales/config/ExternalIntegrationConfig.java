@@ -4,7 +4,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import vn.edu.sales.application.port.out.CustomerCommandLock;
 import vn.edu.sales.application.port.out.DomainEventOutboxPort;
 import vn.edu.sales.application.port.out.EmailGatewayPort;
 import vn.edu.sales.application.port.out.FulfillmentIntegrationStore;
@@ -63,6 +62,7 @@ public class ExternalIntegrationConfig {
             @Value("${app.integration.bulkhead.email-max-concurrent:8}") int emailBulkheadMax,
             @Value("${app.integration.bulkhead.max-wait-ms:40}") long bulkheadMaxWaitMs,
             @Value("${app.integration.email-rate-limit-rps:18}") int emailRateLimitRps,
+            @Value("${app.integration.email-consumer-instances:1}") int emailConsumerInstances,
             @Value("${app.integration.email-rate-limit-wait-ms:2500}") long emailRateLimitWaitMs
     ) {
         ProviderResilienceCoordinator coordinator = new ProviderResilienceCoordinator(
@@ -81,6 +81,7 @@ public class ExternalIntegrationConfig {
                 emailBulkheadMax,
                 bulkheadMaxWaitMs,
                 emailRateLimitRps,
+                emailConsumerInstances,
                 emailRateLimitWaitMs
         );
         coordinator.attachTransport(transport);
@@ -127,7 +128,6 @@ public class ExternalIntegrationConfig {
             FulfillmentIntegrationStore fulfillmentStore,
             OrderRepository orders,
             UserRepository users,
-            CustomerCommandLock customerLocks,
             TransactionRunner transactions,
             ResilienceTelemetryPort resilienceTelemetry,
             DomainEventOutboxPort outbox
@@ -139,7 +139,6 @@ public class ExternalIntegrationConfig {
                 fulfillmentStore,
                 orders,
                 users,
-                customerLocks,
                 transactions,
                 resilienceTelemetry,
                 outbox

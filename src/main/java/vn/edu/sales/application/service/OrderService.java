@@ -20,46 +20,23 @@ public class OrderService {
     private final UserRepository userRepository;
     private final TransactionRunner transactionRunner;
     private final InventoryStore inventory;
-    private final OrderSearchStore orderSearchStore;
     private final OrderQueryService orderQueryService;
     private final ProductReadCache productCache;
     private final DomainEventOutboxPort outbox;
 
-    public OrderService(OrderRepository orderRepository, ProductRepository productRepository,
-                        UserRepository userRepository, TransactionRunner transactionRunner,
-                        InventoryStore inventory, OrderSearchStore orderSearchStore) {
-        this(orderRepository, productRepository, userRepository, transactionRunner,
-                inventory, orderSearchStore, (OrderQueryService) null, null, null);
-    }
+    private final FulfillmentIntegrationStore fulfillment;
 
     public OrderService(OrderRepository orderRepository, ProductRepository productRepository,
                         UserRepository userRepository, TransactionRunner transactionRunner,
-                        InventoryStore inventory, OrderSearchStore orderSearchStore,
-                        OrderReadStore orderReadStore) {
-        this(orderRepository, productRepository, userRepository, transactionRunner,
-                inventory, orderSearchStore,
-                orderReadStore != null ? new OrderQueryService(orderReadStore) : null, null, null);
-    }
-
-    public OrderService(OrderRepository orderRepository, ProductRepository productRepository,
-                        UserRepository userRepository, TransactionRunner transactionRunner,
-                        InventoryStore inventory, OrderSearchStore orderSearchStore,
-                        OrderQueryService orderQueryService, ProductReadCache productCache) {
-        this(orderRepository, productRepository, userRepository, transactionRunner,
-                inventory, orderSearchStore, orderQueryService, productCache, null);
-    }
-
-    public OrderService(OrderRepository orderRepository, ProductRepository productRepository,
-                        UserRepository userRepository, TransactionRunner transactionRunner,
-                        InventoryStore inventory, OrderSearchStore orderSearchStore,
+                        InventoryStore inventory,
                         OrderQueryService orderQueryService, ProductReadCache productCache,
-                        DomainEventOutboxPort outbox) {
+                        DomainEventOutboxPort outbox, FulfillmentIntegrationStore fulfillment) {
+        this.fulfillment = fulfillment;
         this.orderRepository = orderRepository;
         this.productRepository = productRepository;
         this.userRepository = userRepository;
         this.transactionRunner = transactionRunner;
         this.inventory = inventory;
-        this.orderSearchStore = orderSearchStore;
         this.orderQueryService = orderQueryService;
         this.productCache = productCache;
         this.outbox = outbox;
@@ -107,7 +84,7 @@ public class OrderService {
                 inventory.record(product.id(), saved.id(), "SALE", -line.quantity(), product.stockQuantity(),
                         stockAfter, saved.orderCode() + "-SALE-" + product.id(),
                         "Đặt hàng", user.id());
-                if (outbox != null && stockAfter <= LOW_STOCK_THRESHOLD) {
+                if (stockAfter <= LOW_STOCK_THRESHOLD) {
                     long pVer = (product.version() == null ? 0L : product.version()) + 1L;
                     outbox.enqueue(
                             "StockBelowThreshold",
@@ -126,19 +103,15 @@ public class OrderService {
                     );
                 }
             }
-            if (outbox != null) {
-                outbox.enqueue(
-                        "OrderCreated",
-                        "order.created",
-                        "ORDER",
-                        String.valueOf(saved.id()),
-                        statusVersion(saved.status()),
-                        orderEventPayload(saved, null)
-                );
-            }
-            if (productCache != null) {
-                productCache.evictAll(ids);
-            }
+            outbox.enqueue(
+                    "OrderCreated",
+                    "order.created",
+                    "ORDER",
+                    String.valueOf(saved.id()),
+                    statusVersion(saved.status()),
+                    orderEventPayload(saved, null)
+            );
+            productCache.evictAll(ids);
             return saved;
         });
     }
@@ -168,15 +141,9 @@ public class OrderService {
             throw new IllegalArgumentException("page phải >= 0 và size trong khoảng 1-100");
         String normalizedCode = code == null ? "" : code.trim().toUpperCase(Locale.ROOT);
         if (normalizedCode.length() > 32) throw new IllegalArgumentException("Mã đơn hàng quá dài");
-        if (orderQueryService != null) {
-            return userId != null
-                    ? orderQueryService.findMine(userId, status, normalizedCode, page, size)
-                    : orderQueryService.findAll(status, normalizedCode, page, size);
-        }
-        OrderSearchStore.Result result = orderSearchStore.search(userId, status, normalizedCode, page, size);
-        List<Order> items = result.orderIds().stream().map(id -> orderRepository.findById(id).orElseThrow()).toList();
-        int totalPages = result.totalElements() == 0 ? 0 : (int) ((result.totalElements() + size - 1) / size);
-        return new OrderPage(items, page, size, result.totalElements(), totalPages);
+        return userId != null
+                ? orderQueryService.findMine(userId, status, normalizedCode, page, size)
+                : orderQueryService.findAll(status, normalizedCode, page, size);
     }
 
     public Order getMineById(String customerEmail, Long id) {
@@ -222,19 +189,20 @@ public class OrderService {
         OrderStatus previous = order.status();
         validateTransition(previous, nextStatus);
         if (nextStatus == OrderStatus.CANCELLED) {
+            if (fulfillment.blocksCancellation(order.id())) {
+                throw new BusinessConflictException("Không thể hủy đơn khi thanh toán hoặc giao vận đang có hiệu lực");
+            }
             restoreStock(order, actorUserId);
         }
         Order updated = orderRepository.save(order.withStatus(nextStatus));
-        if (outbox != null) {
-            long version = statusVersion(nextStatus);
-            Map<String, Object> payload = orderEventPayload(updated, previous);
-            if (nextStatus == OrderStatus.CANCELLED) {
-                outbox.enqueue("OrderCancelled", "order.cancelled", "ORDER", String.valueOf(updated.id()), version, payload);
-            } else if (nextStatus == OrderStatus.COMPLETED) {
-                outbox.enqueue("OrderCompleted", "order.completed", "ORDER", String.valueOf(updated.id()), version, payload);
-            } else if (nextStatus == OrderStatus.SHIPPING || nextStatus == OrderStatus.CONFIRMED) {
-                outbox.enqueue("ShipmentStatusChanged", "shipping.status-changed", "ORDER", String.valueOf(updated.id()), version, payload);
-            }
+        long version = statusVersion(nextStatus);
+        Map<String, Object> payload = orderEventPayload(updated, previous);
+        if (nextStatus == OrderStatus.CANCELLED) {
+            outbox.enqueue("OrderCancelled", "order.cancelled", "ORDER", String.valueOf(updated.id()), version, payload);
+        } else if (nextStatus == OrderStatus.COMPLETED) {
+            outbox.enqueue("OrderCompleted", "order.completed", "ORDER", String.valueOf(updated.id()), version, payload);
+        } else if (nextStatus == OrderStatus.SHIPPING || nextStatus == OrderStatus.CONFIRMED) {
+            outbox.enqueue("ShipmentStatusChanged", "shipping.status-changed", "ORDER", String.valueOf(updated.id()), version, payload);
         }
         return updated;
     }
@@ -304,9 +272,7 @@ public class OrderService {
                     before.stockQuantity() + item.quantity(), order.orderCode() + "-REVERSAL-" + before.id(),
                     "Hủy đơn hàng", actorUserId);
         }
-        if (productCache != null) {
-            productCache.evictAll(ids);
-        }
+        productCache.evictAll(ids);
     }
 
 

@@ -17,6 +17,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.Duration;
 import java.util.Optional;
 
 @Repository
@@ -54,7 +55,14 @@ public class JdbcFulfillmentIntegrationStore implements FulfillmentIntegrationSt
     }
 
     @Override
-    public void updatePaymentOutcome(
+    public boolean renewPendingSubmission(String paymentId, Instant now, Duration lease) {
+        return jdbc.update("""
+                UPDATE payments SET updated_at=? WHERE payment_id=? AND status='PENDING' AND updated_at <= ?
+                """, Timestamp.from(now), paymentId, Timestamp.from(now.minus(lease))) == 1;
+    }
+
+    @Override
+    public boolean updatePaymentOutcome(
             String paymentId,
             PaymentStatus status,
             String providerTransactionId,
@@ -64,20 +72,20 @@ public class JdbcFulfillmentIntegrationStore implements FulfillmentIntegrationSt
         String safeReason = failureReason != null && failureReason.length() > 290
                 ? failureReason.substring(0, 290)
                 : failureReason;
-        jdbc.update("""
+        return jdbc.update("""
                 UPDATE payments
                 SET status = ?,
                     provider_tx_id = COALESCE(?, provider_tx_id),
                     failure_reason = ?,
                     updated_at = ?
-                WHERE payment_id = ?
+                WHERE payment_id = ? AND status IN ('PENDING', 'UNKNOWN') AND status <> ?
                 """,
                 status.name(),
                 providerTransactionId,
                 safeReason,
                 Timestamp.from(updatedAt),
-                paymentId
-        );
+                paymentId, status.name()
+        ) == 1;
     }
 
     @Override
@@ -93,10 +101,58 @@ public class JdbcFulfillmentIntegrationStore implements FulfillmentIntegrationSt
     }
 
     @Override
+    public Optional<PaymentRecord> findPayment(String paymentId) {
+        return ReadWriteRoutingDataSource.withStrongConsistency(() ->
+                jdbc.query("SELECT * FROM payments WHERE payment_id = ?", PAYMENT_MAPPER, paymentId)
+                        .stream().findFirst());
+    }
+
+    @Override
     public long countPaymentAttemptsByOrderId(Long orderId) {
         return ReadWriteRoutingDataSource.withStrongConsistency(() -> {
             Long cnt = jdbc.queryForObject("SELECT COUNT(*) FROM payments WHERE order_id = ?", Long.class, orderId);
             return cnt == null ? 0L : cnt;
+        });
+    }
+
+    @Override
+    public boolean blocksCancellation(Long orderId) {
+        // Current reads also see the winner of a concurrent order lock under REPEATABLE READ.
+        return !jdbc.queryForList("""
+                SELECT payment_id FROM payments WHERE order_id = ?
+                AND status IN ('PENDING', 'UNKNOWN', 'CONFIRMED') FOR UPDATE
+                """, String.class, orderId).isEmpty()
+                || !jdbc.queryForList("SELECT order_id FROM shipment_requests WHERE order_id = ? FOR UPDATE",
+                        Long.class, orderId).isEmpty()
+                || !jdbc.queryForList("SELECT order_id FROM shipments WHERE order_id = ? FOR UPDATE",
+                        Long.class, orderId).isEmpty();
+    }
+
+    @Override
+    public void reserveShipment(Long orderId) {
+        if (jdbc.queryForList("SELECT order_id FROM shipment_requests WHERE order_id = ? FOR UPDATE",
+                Long.class, orderId).isEmpty()) {
+            jdbc.update("INSERT INTO shipment_requests(order_id) VALUES (?)", orderId);
+        }
+    }
+
+    @Override
+    public boolean hasShipmentReservation(Long orderId) {
+        return ReadWriteRoutingDataSource.withStrongConsistency(() ->
+                !jdbc.queryForList("SELECT order_id FROM shipment_requests WHERE order_id = ?",
+                        Long.class, orderId).isEmpty()
+        );
+    }
+
+    @Override
+    public void releaseShipmentReservationIfUnconfirmed(Long orderId) {
+        ReadWriteRoutingDataSource.withStrongConsistency(() -> {
+            jdbc.update("""
+                    DELETE FROM shipment_requests
+                    WHERE order_id = ?
+                      AND NOT EXISTS (SELECT 1 FROM shipments WHERE order_id = ?)
+                    """, orderId, orderId);
+            return null;
         });
     }
 

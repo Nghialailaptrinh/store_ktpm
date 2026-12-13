@@ -3,3 +3,4 @@
 mvnw text eol=lf
 *.cmd text eol=crlf
 performance/results/** -text linguist-generated=true
+frontend/package-lock.json linguist-generated=true

@@ -1,0 +1,15 @@
+services:
+  api:
+    image: single-store-team-api:latest
+    volumes:
+      - ./target/single-store-service-0.0.1-SNAPSHOT.jar:/app/app.jar:ro
+  job-worker:
+    image: single-store-team-api:latest
+    volumes:
+      - ./target/single-store-service-0.0.1-SNAPSHOT.jar:/app/app.jar:ro
+  frontend:
+    image: store-audit-inventory-ui:local
+  provider-simulator:
+    image: store-p3-e2e-accept-provider-simulator:latest
+    volumes:
+      - ./deploy/simulator/provider_simulator.py:/app/provider_simulator.py:ro

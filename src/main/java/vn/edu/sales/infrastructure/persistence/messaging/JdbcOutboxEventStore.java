@@ -8,6 +8,7 @@ import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 import vn.edu.sales.application.port.out.DomainEventOutboxPort;
+import vn.edu.sales.application.port.out.JobWorkQueuePort;
 import vn.edu.sales.domain.model.DomainEventEnvelope;
 import vn.edu.sales.domain.model.OutboxEventRecord;
 import vn.edu.sales.domain.model.OutboxStatus;
@@ -19,6 +20,7 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -46,11 +48,11 @@ public class JdbcOutboxEventStore implements DomainEventOutboxPort {
             Map<String, Object> payload
     ) {
         String eventId = UUID.randomUUID().toString();
-        Instant now = Instant.now();
-        String correlationId = MDC.get(RequestCorrelationFilter.MDC_KEY);
-        if (correlationId == null || correlationId.isBlank()) {
-            correlationId = UUID.randomUUID().toString();
-        }
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        String rawCorr = MDC.get(RequestCorrelationFilter.MDC_KEY);
+        final String correlationId = (rawCorr == null || rawCorr.isBlank())
+                ? UUID.randomUUID().toString()
+                : rawCorr;
         DomainEventEnvelope envelope = new DomainEventEnvelope(
                 eventId,
                 eventType,
@@ -90,10 +92,55 @@ public class JdbcOutboxEventStore implements DomainEventOutboxPort {
         return eventId;
     }
 
+    @Override
+    public String enqueueJobDispatch(
+            JobWorkQueuePort.JobClaimCheckMessage claim,
+            String targetRoutingQueue
+    ) {
+        if (claim == null || claim.jobId() == null || claim.jobId().isBlank()) {
+            throw new IllegalArgumentException("JobClaimCheckMessage không hợp lệ");
+        }
+        if (targetRoutingQueue == null || targetRoutingQueue.isBlank()) {
+            throw new IllegalArgumentException("targetRoutingQueue không được để trống");
+        }
+        String eventId = UUID.randomUUID().toString();
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        String rawCorr = MDC.get(RequestCorrelationFilter.MDC_KEY);
+        final String correlationId = (rawCorr == null || rawCorr.isBlank())
+                ? UUID.randomUUID().toString()
+                : rawCorr;
+        String json;
+        try {
+            json = objectMapper.writeValueAsString(claim);
+        } catch (JsonProcessingException ex) {
+            throw new IllegalStateException("Failed to serialize JobClaimCheckMessage for job " + claim.jobId(), ex);
+        }
+
+        ReadWriteRoutingDataSource.withStrongConsistency(() -> {
+            jdbc.update("""
+                    INSERT INTO outbox_events (
+                        event_id, event_type, routing_key, schema_version,
+                        aggregate_type, aggregate_id, aggregate_version, correlation_id,
+                        payload, status, attempt_count, next_attempt_at, created_at
+                    ) VALUES (?, ?, ?, 1, ?, ?, 1, ?, ?, 'PENDING', 0, ?, ?)
+                    """,
+                    eventId,
+                    DomainEventOutboxPort.JOB_DISPATCH_EVENT_TYPE,
+                    targetRoutingQueue.trim(),
+                    DomainEventOutboxPort.AVG_BACKGROUND_JOB_AGGREGATE_TYPE,
+                    claim.jobId(),
+                    correlationId,
+                    json,
+                    Timestamp.from(now),
+                    Timestamp.from(now)
+            );
+            return null;
+        });
+        return eventId;
+    }
+
     /**
-     * Short lease-claim transaction: reclaims expired PROCESSING leases, claims up to {@code batchSize}
-     * due PENDING events atomically via optimistic CAS (`WHERE event_id = ? AND status = 'PENDING'`),
-     * and commits immediately so NO database connection is held open during RabbitMQ network I/O.
+     * Locks only due or expired rows during claim. Broker I/O starts after commit.
      */
     @Transactional
     public List<OutboxEventRecord> claimBatchForPublishing(
@@ -102,25 +149,18 @@ public class JdbcOutboxEventStore implements DomainEventOutboxPort {
             Duration leaseDuration
     ) {
         return ReadWriteRoutingDataSource.withStrongConsistency(() -> {
+            String claimToken = publisherId.substring(0, Math.min(40, publisherId.length())) + ":" + UUID.randomUUID();
             Instant now = Instant.now();
             Timestamp nowTs = Timestamp.from(now);
             Timestamp leaseExpiresTs = Timestamp.from(now.plus(leaseDuration));
 
-            jdbc.update("""
-                    UPDATE outbox_events
-                    SET status = 'PENDING',
-                        claimed_by = NULL,
-                        claim_expires_at = NULL
-                    WHERE status = 'PROCESSING' AND claim_expires_at < ?
-                    """, nowTs);
-
             List<String> candidates = jdbc.queryForList("""
-                    SELECT event_id
-                    FROM outbox_events
-                    WHERE status = 'PENDING' AND next_attempt_at <= ?
-                    ORDER BY created_at ASC
-                    LIMIT ?
-                    """, String.class, nowTs, Math.max(1, batchSize));
+                    SELECT event_id FROM outbox_events
+                    WHERE (status = 'PENDING' AND next_attempt_at <= ?)
+                       OR (status = 'PROCESSING' AND claim_expires_at <= ?)
+                    ORDER BY created_at, event_id
+                    LIMIT ? FOR UPDATE SKIP LOCKED
+                    """, String.class, nowTs, nowTs, Math.max(1, batchSize));
 
             if (candidates.isEmpty()) {
                 return List.of();
@@ -133,8 +173,8 @@ public class JdbcOutboxEventStore implements DomainEventOutboxPort {
                         SET status = 'PROCESSING',
                             claimed_by = ?,
                             claim_expires_at = ?
-                        WHERE event_id = ? AND status = 'PENDING'
-                        """, publisherId, leaseExpiresTs, eventId);
+                        WHERE event_id = ?
+                        """, claimToken, leaseExpiresTs, eventId);
                 if (updated == 1) {
                     List<OutboxEventRecord> loaded = jdbc.query(
                             "SELECT * FROM outbox_events WHERE event_id = ?",
@@ -151,24 +191,21 @@ public class JdbcOutboxEventStore implements DomainEventOutboxPort {
     }
 
     @Transactional
-    public void markPublished(String eventId, Instant publishedAt) {
-        ReadWriteRoutingDataSource.withStrongConsistency(() -> {
-            jdbc.update("""
+    public boolean markPublished(OutboxEventRecord record, Instant publishedAt) {
+        return ReadWriteRoutingDataSource.withStrongConsistency(() -> jdbc.update("""
                     UPDATE outbox_events
                     SET status = 'PUBLISHED',
                         published_at = ?,
                         claimed_by = NULL,
                         claim_expires_at = NULL,
                         last_error = NULL
-                    WHERE event_id = ?
-                    """, Timestamp.from(publishedAt), eventId);
-            return null;
-        });
+                    WHERE event_id = ? AND status = 'PROCESSING' AND claimed_by = ?
+                    """, Timestamp.from(publishedAt), record.eventId(), record.claimedBy()) == 1);
     }
 
     @Transactional
     public void markPublishFailure(
-            String eventId,
+            OutboxEventRecord record,
             Instant nextAttemptAt,
             String errorMessage,
             boolean markTerminalFailed
@@ -186,12 +223,12 @@ public class JdbcOutboxEventStore implements DomainEventOutboxPort {
                         last_error = ?,
                         claimed_by = NULL,
                         claim_expires_at = NULL
-                    WHERE event_id = ?
+                    WHERE event_id = ? AND status = 'PROCESSING' AND claimed_by = ?
                     """,
                     targetStatus,
                     Timestamp.from(nextAttemptAt),
                     safeErr,
-                    eventId
+                    record.eventId(), record.claimedBy()
             );
             return null;
         });
@@ -208,6 +245,7 @@ public class JdbcOutboxEventStore implements DomainEventOutboxPort {
         });
     }
 
+    @Override
     public long countPendingOrProcessing() {
         return ReadWriteRoutingDataSource.withStrongConsistency(() -> {
             Long count = jdbc.queryForObject(

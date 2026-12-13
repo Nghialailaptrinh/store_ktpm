@@ -138,6 +138,7 @@ app:
     connect-timeout-ms: ${APP_INTEGRATION_CONNECT_TIMEOUT_MS:500}
     read-timeout-ms: ${APP_INTEGRATION_READ_TIMEOUT_MS:900}
     email-rate-limit-rps: ${APP_INTEGRATION_EMAIL_RATE_LIMIT_RPS:18}
+    email-consumer-instances: ${APP_INTEGRATION_EMAIL_CONSUMER_INSTANCES:1}
     email-rate-limit-wait-ms: ${APP_INTEGRATION_EMAIL_RATE_LIMIT_WAIT_MS:2500}
     retry:
       max-attempts: ${APP_INTEGRATION_RETRY_MAX_ATTEMPTS:3}

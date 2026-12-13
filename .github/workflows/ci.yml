@@ -28,6 +28,7 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
+      - uses: ./.github/actions/bootstrap-maven
       - name: Setup Python 3.12
         uses: actions/setup-python@v5
         with:
@@ -37,7 +38,7 @@ jobs:
       - name: Install benchmark Python dependencies
         run: python -m pip install -r performance/requirements.txt
       - name: Verify unit, architecture and integration tests & package executable JAR
-        run: bash mvnw -B --no-transfer-progress $MAVEN_RETRY_OPTS verify
+        run: bash mvnw -B --no-transfer-progress $MAVEN_RETRY_OPTS clean verify
       - name: Verify OpenAPI, MySQL init scripts, telemetry sidecar, and verifier unit tests
         run: python -m unittest discover -s scripts -p 'test_*.py'
       - name: Verify benchmark & load report unit tests
@@ -108,6 +109,7 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
+      - uses: ./.github/actions/bootstrap-maven
       - name: Download commit-pinned Spring Boot JAR
         uses: actions/download-artifact@v4
         with:

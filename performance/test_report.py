@@ -7,9 +7,25 @@ import unittest
 from pathlib import Path
 
 from performance.report import build_report
+from performance.run_release_postfix_verification import database_sample, summarize_reps
 
 
 class ReportTest(unittest.TestCase):
+    def test_missing_primary_telemetry_is_not_a_zero_wait_sample(self):
+        self.assertEqual(database_sample(None), (None, None))
+        self.assertEqual(database_sample({"database": None}), (None, None))
+        samples = []
+        for value in (None, 0, 4):
+            queries, waiting = database_sample({
+                "database": {"totalSqlExecutions": 52, "primary": {"waitingThreads": value}}
+            })
+            self.assertEqual(queries, 52)
+            self.assertEqual(waiting, value)
+            samples.append({"waiting": waiting})
+        self.assertNotIn("waiting", summarize_reps(samples[:1], ("waiting",)))
+        self.assertEqual(summarize_reps(samples, ("waiting",))["waiting"],
+                         {"min": 0, "median": 2, "max": 4})
+
     def test_reads_aggregate_and_writes_summary(self):
         with tempfile.TemporaryDirectory() as directory:
             run_dir = Path(directory)

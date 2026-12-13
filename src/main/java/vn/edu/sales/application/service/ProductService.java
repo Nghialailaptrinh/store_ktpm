@@ -26,33 +26,16 @@ public class ProductService {
     private final DomainEventOutboxPort outbox;
 
     public ProductService(ProductRepository productRepository, InventoryStore inventory,
-                          TransactionRunner transactions, UserRepository users) {
-        this(productRepository, inventory, transactions, users, null, new ProductQueryService(productRepository, null), null);
-    }
-
-    public ProductService(ProductRepository productRepository, InventoryStore inventory,
-                          TransactionRunner transactions, UserRepository users,
-                          ProductReadCache cache) {
-        this(productRepository, inventory, transactions, users, cache, new ProductQueryService(productRepository, cache), null);
-    }
-
-    public ProductService(ProductRepository productRepository, InventoryStore inventory,
-                          TransactionRunner transactions, UserRepository users,
-                          ProductReadCache cache, ProductQueryService queryService) {
-        this(productRepository, inventory, transactions, users, cache, queryService, null);
-    }
-
-    public ProductService(ProductRepository productRepository, InventoryStore inventory,
                           TransactionRunner transactions, UserRepository users,
                           ProductReadCache cache, ProductQueryService queryService,
                           DomainEventOutboxPort outbox) {
-        this.productRepository = productRepository;
-        this.inventory = inventory;
-        this.transactions = transactions;
-        this.users = users;
-        this.cache = cache;
-        this.queryService = queryService;
-        this.outbox = outbox;
+        this.productRepository = java.util.Objects.requireNonNull(productRepository);
+        this.inventory = java.util.Objects.requireNonNull(inventory);
+        this.transactions = java.util.Objects.requireNonNull(transactions);
+        this.users = java.util.Objects.requireNonNull(users);
+        this.cache = java.util.Objects.requireNonNull(cache);
+        this.queryService = java.util.Objects.requireNonNull(queryService);
+        this.outbox = java.util.Objects.requireNonNull(outbox);
     }
 
     public List<Product> getAllActive() {
@@ -80,9 +63,7 @@ public class ProductService {
             if (stockQuantity > 0) inventory.record(saved.id(), null, "OPENING_BALANCE", stockQuantity,
                     0, stockQuantity, newReference("OPEN"), "Tồn kho ban đầu", actorId);
             emitProductEvent("ProductCreated", "product.created", saved, null);
-            if (cache != null) {
-                cache.evict(saved.id());
-            }
+            cache.evict(saved.id());
             return saved;
         });
     }
@@ -95,9 +76,7 @@ public class ProductService {
                     normalizeDescription(description), price, stockQuantity, existing.status(), existing.version()));
             recordAdjustment(existing, stockQuantity, actorId);
             emitProductEvent("ProductUpdated", "product.updated", saved, existing);
-            if (cache != null) {
-                cache.evict(id);
-            }
+            cache.evict(id);
             return saved;
         });
     }
@@ -109,9 +88,7 @@ public class ProductService {
             Product saved = productRepository.save(existing.withStock(stockQuantity));
             recordAdjustment(existing, stockQuantity, actorId);
             emitProductEvent("ProductUpdated", "product.updated", saved, existing);
-            if (cache != null) {
-                cache.evict(id);
-            }
+            cache.evict(id);
             return saved;
         });
     }
@@ -121,15 +98,13 @@ public class ProductService {
             Product existing = locked(id);
             Product saved = productRepository.save(existing.inactive());
             emitProductEvent("ProductUpdated", "product.updated", saved, existing);
-            if (cache != null) {
-                cache.evict(id);
-            }
+            cache.evict(id);
             return null;
         });
     }
 
     private void emitProductEvent(String eventType, String routingKey, Product saved, Product previous) {
-        if (outbox == null || saved == null || saved.id() == null) {
+        if (saved == null || saved.id() == null) {
             return;
         }
         long ver = saved.version() == null ? 1L : saved.version() + 1L;

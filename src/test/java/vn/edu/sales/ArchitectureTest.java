@@ -14,6 +14,20 @@ class ArchitectureTest {
             .importPackages("vn.edu.sales");
 
     @Test
+    void persistenceFeaturePackagesAreAcyclic() {
+        com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.slices()
+                .matching("vn.edu.sales.infrastructure.persistence.(*)..")
+                .should().beFreeOfCycles().check(PRODUCTION);
+    }
+
+    @Test
+    void repositoryPortsAreIndependentOfApplicationServices() {
+        noClasses().that().resideInAPackage("vn.edu.sales.application.port..")
+                .should().dependOnClassesThat().resideInAPackage("vn.edu.sales.application.service..")
+                .check(PRODUCTION);
+    }
+
+    @Test
     void applicationOnlyDependsOnDomainAndJava() {
         classes().that().resideInAPackage("vn.edu.sales.application..")
                 .should().onlyDependOnClassesThat().resideInAnyPackage(

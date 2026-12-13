@@ -102,39 +102,17 @@ class AdminApi {
         return  http.patch<Order>("/api/admin/orders/" + id + "/status", {status});
     }
 
-    async getInventoryMovements(productId: number, page?: number, size?: number): Promise<Paged<InventoryMovement>> {
-        const movements = await http.get<InventoryMovement[]>(
-            "/api/admin/products/"+productId+"/inventory");
-
-        if (page === undefined && size === undefined) {
-            return {
-                items: movements,
-                page: 0,
-                size: movements.length,
-                totalElements: movements.length,
-                totalPages: 1,
-            };
+    getInventoryMovements(productId: number, page = 0, size = 20, type?: string): Promise<Paged<InventoryMovement>> {
+        const params = new URLSearchParams({
+            page: String(page),
+            size: String(size),
+        });
+        if (type && type.trim()) {
+            params.set("type", type.trim());
         }
-
-        if (page === undefined) {
-            page = 0;
-        }
-
-        if (size === undefined) {
-            size = 10;
-        }
-
-        const start = (page) * (size);
-        const end = start + (size);
-
-        const items = movements.slice(start, end);
-        return {
-            items: items,
-            page: page,
-            size: size,
-            totalElements: movements.length,
-            totalPages: Math.ceil(movements.length / size),
-        };
+        return http.get<Paged<InventoryMovement>>(
+            `/api/admin/products/${productId}/inventory?${params.toString()}`
+        );
     }
 
     getProductImagesOverview(productId: number): Promise<AdminProductImagesOverview> {

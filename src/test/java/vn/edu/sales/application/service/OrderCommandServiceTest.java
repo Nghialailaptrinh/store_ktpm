@@ -2,9 +2,7 @@ package vn.edu.sales.application.service;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import vn.edu.sales.application.port.out.CustomerCommandLock;
-import vn.edu.sales.application.port.out.IdempotencyStore;
-import vn.edu.sales.application.port.out.TransactionRunner;
+import vn.edu.sales.application.port.out.*;
 import vn.edu.sales.domain.exception.IdempotencyConflictException;
 import vn.edu.sales.domain.model.IdempotencyOperation;
 import vn.edu.sales.domain.model.IdempotencyRecord;
@@ -19,6 +17,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
+import static org.mockito.Mockito.mock;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -173,7 +172,9 @@ class OrderCommandServiceTest {
         final Order dummyOrder;
 
         FakeOrderService(Order dummyOrder) {
-            super(null, null, null, null, null, null);
+            super(mock(OrderRepository.class), mock(ProductRepository.class), mock(UserRepository.class),
+                    mock(TransactionRunner.class), mock(InventoryStore.class), mock(OrderQueryService.class),
+                    mock(ProductReadCache.class), mock(DomainEventOutboxPort.class), mock(FulfillmentIntegrationStore.class));
             this.dummyOrder = dummyOrder;
         }
 

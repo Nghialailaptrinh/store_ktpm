@@ -1,5 +1,7 @@
 # Kiến Trúc Hệ Thống Pha 3 — Store KTPM (`Advanced Software Architecture`)
 
+> **Bộ sơ đồ kiến trúc & sequence chuẩn hóa (`D01`–`D15`)**: Xem đầy đủ 15 sơ đồ Mermaid đối chiếu trực tiếp mã nguồn và Docker Compose tại [`docs/diagrams/README.md`](../diagrams/README.md) cùng cẩm nang giải thích 30 mẫu kiến trúc tại [`docs/handover/09_KIEN_TRUC_VA_DESIGN_PATTERNS.md`](../handover/09_KIEN_TRUC_VA_DESIGN_PATTERNS.md).
+
 ## 1. Tổng quan tiến hóa kiến trúc (Trước và Sau Pha 3)
 
 ### 1.1. Kiến trúc Baseline cuối Pha 2 (`f0ee1065c2d6cd38f9ec8d7c26cc423ae092c8a4`)
@@ -67,42 +69,47 @@ Toàn bộ mã nguồn giữ nguyên kiến trúc **Modular Monolith tuân thủ
 | **Domain** | `vn.edu.sales.domain.*` | Thực thể nghiệp vụ (`Product`, `Order`, `OrderItem`, `User`, `PaymentRecord`, `Shipment`, `BackgroundJob`, `ProductImage`, `DomainEventEnvelope`), bất biến tiền tệ/tồn kho, máy trạng thái đơn hàng. | **Không** phụ thuộc Spring, JPA/JDBC, RabbitMQ, S3/MinIO, Resilience4j hay DTO đối tác ngoài. |
 | **Application** | `vn.edu.sales.application.*` | Use-case services (`OrderCommandService`, `OrderService`, `CartService`, `ProductService`, `ProductImageService`, `NotificationService`, `BackgroundJobService`, `ProductImportPipeline`, `OrderIntegrationService`, `AdminDashboardQueryService`) và các Inbound/Outbound Ports (`port.out.*`). | Chỉ phụ thuộc `domain`; giao tiếp hạ tầng thông qua interface Port rõ trách nhiệm. |
 | **Infrastructure** | `vn.edu.sales.infrastructure.*` | Triển khai kỹ thuật cho các Port: `persistence.*` (JPA/JDBC, Routing DataSource, Outbox, CQRS Projection), `storage.*` (`MinioObjectStorageAdapter`, `S3SigV4Signer`), `messaging.*` (`RabbitMessagingCoordinator`, `RabbitJobWorkerCoordinator`, Subscribers), `integration.*` (ACL Adapters, `ProviderResilienceCoordinator`), `security.*` (JWT, Rate Limiter, `LoadAwareThrottlingFilter`). | Thực thi interface của `application.port.out`; không rò rỉ kiểu dữ liệu hạ tầng ngược lên Domain/Application. |
-| **Presentation / API** | `vn.edu.sales.api.*` | REST Controllers (`75` operations chuẩn hóa theo `docs/openapi.json`), kiểm tra đầu vào Bean Validation và ánh xạ lỗi thống nhất `ApiError` (`ApiExceptionHandler`). | Gọi Application Services; không chứa logic giao dịch hay SQL trực tiếp. |
+| **Presentation / API** | `vn.edu.sales.api.*` | REST Controllers (`77` operations chuẩn hóa theo `docs/openapi.json`), kiểm tra đầu vào Bean Validation và ánh xạ lỗi thống nhất `ApiError` (`ApiExceptionHandler`). | Gọi Application Services; không chứa logic giao dịch hay SQL trực tiếp. |
 | **Configuration** | `vn.edu.sales.config.*` | Khởi tạo và nối dây Dependency Injection (`ApplicationBeanConfig`, `SecurityConfig`, `DataSourceClusterConfig`, `ObjectStorageConfig`, `RabbitMessagingConfig`, `BackgroundJobConfig`, `ExternalIntegrationConfig`). | Nơi duy nhất lắp ghép Adapter cụ thể vào Application Service theo cấu hình môi trường. |
+
+> **Công bố trung thực về ranh giới Modular Monolith**: `ArchitectureTest` (`6` quy tắc ArchUnit) cưỡng chế chặt chẽ chiều phụ thuộc giữa các tầng (`domain`, `application`, `infrastructure`, `api`, `config`), sự độc lập giữa `application.port` và `application.service`, và tính phi chu trình giữa các gói `infrastructure.persistence.*`. Trong cùng artifact Modular Monolith, các use-case service chia sẻ chung gói `application.port.out` và `domain.model` thay vì tách thành nhiều Maven artifact riêng biệt.
 
 ---
 
-## 3. Mô hình dữ liệu và chuỗi Migration Flyway (`V1` → `V9`)
+## 3. Mô hình dữ liệu và chuỗi Migration Flyway (`V1` → `V11`)
 
-Nguyên tắc bất biến: toàn bộ migration lịch sử `V1`..`V4` của Pha 1–2 được giữ nguyên tuyệt đối; mỗi năng lực Pha 3 bổ sung đúng một migration độc lập, tương thích cả **MySQL 8.4** và **H2 MySQL-mode**:
+Nguyên tắc bất biến: toàn bộ migration lịch sử `V1`..`V10` được giữ nguyên tuyệt đối; mỗi đợt bổ sung schema tạo đúng một migration mới, tương thích cả **MySQL 8.4** và **H2 MySQL-mode**:
 
 | Migration | Bảng dữ liệu | Ràng buộc toàn vẹn & Index trọng yếu | Chính sách vòng đời / đối soát |
 |---|---|---|---|
 | `V1`..`V4` | `users`, `products`, `orders`, `order_items`, `cart_items`, `inventory_movements`, `order_idempotency` | Khóa ngoại đầy đủ, `uk_order_idempotency_scope (user_id, operation, idempotency_key)`, composite index tìm kiếm & phân trang. | Nguồn sự thật giao dịch chính thức (Write Model). |
 | `V5__product_images_and_upload_sessions.sql` | `upload_sessions`, `product_images`, `user_avatars` | `idx_upload_sessions_status_expires (status, expires_at)`, `idx_product_images_product_order (product_id, display_order)`. | Lưu `object_key` bền vững (không lưu presigned URL có hạn); worker quét thu hồi phiên `PENDING` quá hạn bằng claim nguyên tử `WHERE status='PENDING'`. |
-| `V6__outbox_events_and_notifications.sql` | `outbox_events`, `processed_events`, `consumer_aggregate_versions`, `notifications`, `activity_audit_logs` | `PRIMARY KEY (consumer_name, event_id)` trên `processed_events`; `PRIMARY KEY (consumer_name, aggregate_type, aggregate_id)` trên `consumer_aggregate_versions`; `idx_outbox_dispatch (status, next_attempt_at, created_at)`. | Chống mất sự kiện giữa DB & RabbitMQ; khử trùng lặp at-least-once và chặn sự kiện cũ ghi đè trạng thái mới. |
+| `V6__outbox_events_and_notifications.sql` | `outbox_events`, `processed_events`, `consumer_aggregate_versions`, `notifications`, `activity_audit_logs` | `PRIMARY KEY (consumer_name, event_id)` trên `processed_events`; `PRIMARY KEY (consumer_name, aggregate_type, aggregate_id)` trên `consumer_aggregate_versions`; `idx_outbox_dispatch (status, next_attempt_at, created_at)`. | Chống mất sự kiện giữa DB & RabbitMQ (gồm cả `JobDispatchRequested` và `EmailDeliveryRequested`); khử trùng lặp at-least-once và chặn sự kiện cũ ghi đè trạng thái mới. |
 | `V7__background_jobs_and_import_results.sql` | `background_jobs`, `import_job_row_errors` | `uk_bg_jobs_idempotency (requested_by_user_id, job_type, idempotency_key)`, `idx_bg_jobs_status_prio (status, priority, created_at)`. | Tách payload CSV lớn sang Object Storage (`input_object_key`, `result_object_key` — Claim Check); lưu lỗi chi tiết từng dòng CSV. |
-| `V8__payments_and_shipments.sql` | `payments`, `shipments` | `uk_payments_idempotency (idempotency_key)`, `uk_shipments_order (order_id)`, `uk_shipments_waybill (waybill_code)`. | Bảo vệ không trừ tiền hai lần khi mạng timeout (`UNKNOWN` → đối soát qua `idempotency_key`) và không tạo vận đơn trùng. |
+| `V8__payments_and_shipments.sql` | `payments`, `shipments` | `uk_payments_idempotency (idempotency_key)`, `uk_shipments_order (order_id)`, `uk_shipments_waybill (waybill_code)`. | Bảo vệ không trừ tiền hai lần khi mạng timeout (`UNKNOWN` → đối soát qua `idempotency_key` gốc) và không tạo vận đơn trùng. |
 | `V9__sales_projections.sql` | `daily_sales_summary`, `product_sales_summary`, `order_status_summary`, `projected_order_states`, `projection_checkpoints` | `projected_order_states (order_id PK)` lưu phiên bản và cờ `revenue_counted`, `cancelled_counted`; `idx_proj_prod_revenue`. | Read Model chuyên biệt cho Dashboard; hỗ trợ tái lập nguyên tử (`POST /api/admin/dashboard/projections/rebuild`) từ bảng giao dịch gốc. |
+| `V10__shipment_requests.sql` | `shipment_requests` | `PRIMARY KEY (order_id)`, `uk_shipment_requests_key (idempotency_key)`. | Ghi nhận ý định tạo vận đơn trước khi gọi carrier để khóa hủy đơn không an toàn; chỉ giải phóng khi carrier xác nhận `404` qua API đối soát vận đơn. |
+| `V11__background_job_leases_and_recovery.sql` | Mở rộng `background_jobs` (`claim_token`, `lease_expires_at`, `last_heartbeat_at`, `max_attempts`, `next_attempt_at`) | `idx_bg_jobs_lease_recovery (status, lease_expires_at, next_attempt_at)`. | Cưỡng chế một chủ thực thi hợp lệ duy nhất tại mỗi thời điểm, rào chắn (`fencing`) mọi cập nhật từ worker cũ và phục hồi tự động job bị bỏ dở khi worker crash. |
 
 ---
 
-## 4. Hợp đồng API, BFF và Sự kiện bất đồng bộ
+## 4. Hợp đồng API, BFF, Sự kiện và Giao thức Background Job
 
-### 4.1. Hợp đồng REST API (`75` Operations trong `docs/openapi.json`)
+### 4.1. Hợp đồng REST API (`77` Operations trong `docs/openapi.json`)
 - **Valet Key & Media**:
   - `POST /api/admin/products/{productId}/images/upload-intents` → cấp Presigned `PUT` URL (TTL 300 giây, khóa đúng `objectKey` trong staging bucket).
   - `POST /api/admin/products/{productId}/images/{imageId}/complete` → kiểm tra kích thước thật & chữ ký magic bytes (`PNG`/`JPEG`/`WEBP`), sao chép sang verified bucket và gắn vào sản phẩm.
   - `PATCH / DELETE /api/admin/products/{productId}/images/{imageId}`, `GET /api/products/{productId}/images`, `POST /api/users/me/avatar/upload-intents`, `POST /api/users/me/avatar/{imageId}/complete`.
 - **Thông báo & Quản trị Event/DLQ**:
-  - `GET /api/notifications/me`, `GET /api/notifications/me/unread-count`, `PATCH /api/notifications/me/{id}/read`, `POST /api/notifications/me/read-all`.
-  - `GET /api/admin/messaging/telemetry`, `GET /api/admin/messaging/dlq/{dlqName}/messages`, `POST /api/admin/messaging/dlq/{dlqName}/redrive`.
+  - `GET /api/users/me/notifications`, `GET /api/users/me/notifications/unread-count`, `PATCH /api/users/me/notifications/{id}/read`, `POST /api/users/me/notifications/read-all`.
+  - `GET /api/admin/messaging/status`, `GET /api/admin/messaging/dlq/{dlqName}`, `POST /api/admin/messaging/dlq/{dlqName}/redrive`.
 - **Background Jobs, CSV Pipeline & Report Export**:
-  - `POST /api/admin/jobs/imports/upload-intents`, `POST /api/admin/jobs/imports` (`202 Accepted`), `POST /api/admin/jobs/reports` (`202 Accepted`).
-  - `GET /api/admin/jobs`, `GET /api/admin/jobs/{jobId}`, `GET /api/admin/jobs/{jobId}/errors`, `POST /api/admin/jobs/{jobId}/cancel`, `GET /api/admin/jobs/telemetry`.
+  - `POST /api/admin/import-jobs/upload-intents`, `POST /api/admin/import-jobs` (`202 Accepted`), `GET /api/admin/import-jobs/{jobId}`, `GET /api/admin/import-jobs/{jobId}/errors`.
+  - `POST /api/admin/report-jobs` (`202 Accepted`), `POST /api/admin/priority-jobs` (`202 Accepted`).
+  - `GET /api/admin/jobs`, `GET /api/admin/jobs/{jobId}`, `POST /api/admin/jobs/{jobId}/cancel`, `GET /api/admin/jobs/queue-telemetry`.
 - **Tích hợp đối tác ngoài & ACL**:
-  - `POST /api/orders/shipping-quotes`, `GET /api/orders/{id}/fulfillment`, `POST /api/orders/{id}/payments`, `POST /api/orders/{id}/payments/reconcile`, `POST /api/orders/{id}/shipment`.
-  - `POST /api/admin/integrations/legacy-orders/{legacyCode}/import`, `GET /api/admin/integrations/resilience`.
+  - `POST /api/orders/shipping-quotes`, `GET /api/orders/{id}/fulfillment`, `POST /api/orders/{id}/payments`, `POST /api/orders/{id}/payments/reconcile`, `POST /api/orders/{id}/shipment`, `POST /api/orders/{id}/shipment/reconcile`.
+  - `POST /api/admin/integrations/orders/{id}/shipment/reconcile`, `POST /api/admin/integrations/legacy-orders/{legacyCode}/import`, `GET /api/admin/integrations/resilience`.
 - **Giám sát sức khỏe & CQRS Dashboard**:
   - `GET /api/health` (công khai tối giản), `GET /api/internal/health/live` (chỉ kiểm tra tiến trình JVM), `GET /api/internal/health/ready` (kiểm tra phụ thuộc theo vai trò process, trả `503` khi mất phụ thuộc bắt buộc), `GET /api/internal/telemetry` (chặn ở Nginx Gatekeeper đối với truy cập ngoài).
   - `GET /api/admin/dashboard/summary`, `GET /api/admin/dashboard/projection-summary`, `GET /api/admin/dashboard/analytics-live`, `POST /api/admin/dashboard/projections/rebuild`.
@@ -131,7 +138,36 @@ Mọi sự kiện xuất bản qua `outbox_events` tuân thủ cấu trúc chu�
 - **Topic Exchange**: `store.events` (durable) + **Dead-Letter Exchange**: `store.events.dlx` (direct, durable).
 - **Hàng đợi nghiệp vụ bền vững**: `store.notification` (`+.dlq`), `store.analytics` (`+.dlq`), `store.shipping` (`+.dlq`), `store.audit` (`+.dlq`).
 - **Hàng đợi xóa cache liên instance**: `store.cache.invalidate.<instanceId>.<token>` (`durable=true, x-expires=180000`, bind `product.#`) để mọi API replica đều nhận sự kiện xóa cache cục bộ thay vì bị chia lẻ kiểu competing consumer.
-- **Hàng đợi tác vụ nền phân mức ưu tiên**: `store.jobs.high`, `store.jobs.normal`, `store.jobs.low` (`prefetch=1` cho mỗi kênh worker).
+- **Hàng đợi tác vụ nền phân mức ưu tiên**: `store.jobs.high`, `store.jobs.normal`, `store.jobs.low` (`prefetch=1` cho mỗi kênh worker, gắn Dead-Letter Exchange sang `store.jobs.dlq`).
+
+### 4.4. Máy Trạng thái, Lease, Fencing Token và Phục hồi của Background Job (F01 & F02)
+
+```text
+  Submit (cùng TX ghi background_jobs + outbox_events[JobDispatchRequested])
+                                   |
+                                   v
+         +--------------------> QUEUED ---------------------+
+         |                         |                        |
+         | (Retry còn lượt /       | tryClaimForExecution   | cancelJob
+         |  Sweeper thu hồi lease  | (sinh claim_token +    v
+         |  quá hạn + Outbox)      |  lease_expires_at)  CANCELLED
+         |                         v
+         +--------------------- RUNNING
+                                 /   \
+             markSucceeded      /     \  markFailed (hết max_attempts
+          (khớp claim_token)   v       v  hoặc lỗi dữ liệu vĩnh viễn)
+                         SUCCEEDED   FAILED (+ chuyển DLQ nếu cần)
+```
+
+1. **Durable Submission & Dispatch (F02)**: `BackgroundJobService` ghi bản ghi `background_jobs (QUEUED)` và dòng `outbox_events (aggregate_type='BACKGROUND_JOB', event_type='JobDispatchRequested')` trong **cùng một giao dịch MySQL**, sau đó gọi kích hoạt phát sớm hậu commit. Nếu API sập trước khi gọi broker hoặc RabbitMQ đang ngừng hoạt động, `RabbitMessagingCoordinator` tự quét `outbox_events` và phát bù lên `store.jobs.exchange` bằng `ConfirmedPublisher` (mandatory routing + publisher confirms). Nếu backlog `outbox_events` vượt trần an toàn, hệ thống trả `429 Too Many Requests` + `Retry-After` để điều áp đầu vào.
+2. **Single Execution Owner, Heartbeat & Stale-Owner Fencing (F01)**:
+   - `tryClaimForExecution` khóa dòng job trong giao dịch ngắn: từ chối tuyệt đối nếu job đang `RUNNING` và `lease_expires_at > now` (`ALREADY_RUNNING_ACTIVE_LEASE`), đã `SUCCEEDED`/`CANCELLED` (`TERMINAL_OR_NOT_FOUND`), đang chờ backoff (`RETRY_BACKOFF_ACTIVE`) hoặc đã chạm `max_attempts` (`ATTEMPTS_EXHAUSTED`).
+   - Khi claim hợp lệ, DB cấp `claim_token` UUID mới và đặt `lease_expires_at = now + leaseDuration`. Trong suốt thời gian xử lý I/O ngoài giao dịch, luồng nền định kỳ gọi `renewLease(jobId, claimToken, ...)` để gia hạn.
+   - Mọi thao tác cập nhật (`renewLease`, `updateProgress`, `verifyActiveClaimForUpdate`, `markSucceeded`, `releaseForRetry`, `markFailed`) đều ràng buộc `WHERE job_id = ? AND status = 'RUNNING' AND claim_token = ?`. Nếu số dòng cập nhật bằng `0`, worker cũ ném `LostJobOwnershipException` và dừng ngay lập tức, không bao giờ ghi đè tiến độ hoặc kết quả của worker mới.
+3. **Chính sách Phục hồi Import CSV & Xuất Báo cáo**:
+   - *Import CSV (`BATCH_PARTIAL_SUCCESS`)*: Dữ liệu được chia thành các lô (`importBatchSize = 100`). Mỗi lô mở một giao dịch ngắn, gọi `verifyActiveClaimForUpdate(jobId, claimToken)`, dùng JDBC `Savepoint` quanh lệnh chèn lô `products` để rollback sạch sang lọc từng dòng khi gặp xung đột SKU đồng thời, và thay thế lỗi dòng theo dải dòng (`replaceRowErrorsInLineRange`). Khi worker mới chạy lại job sau sự cố crash giữa chừng, các SKU đã commit ở các lô trước được nhận diện qua `findExistingSkus` nên không bao giờ chèn trùng sản phẩm hoặc nhân đôi bút toán `OPENING_BALANCE`.
+   - *Xuất báo cáo CSV*: Mỗi lượt thực thi ghi tệp kết quả lên một khóa S3 ứng viên riêng theo `claimToken` (`reports/{type}/{jobId}-{tokenPrefix}.csv`) và chỉ công bố `result_object_key` thông qua `markSucceeded` có rào chắn `claim_token`; nếu mất quyền sở hữu, khóa S3 ứng viên mồ côi được xóa an toàn mà không chạm tới tệp kết quả chính thức của worker thắng cuộc.
+4. **Hàng đợi ACK/DLQ**: Duplicate delivery của job đang có lease hiệu lực được worker nhận diện và `basicAck` an toàn mà không thực thi trùng. Khi job chạm trần `max_attempts`, bản ghi chuyển `FAILED` và message được chuyển sang `store.jobs.dlq` qua `ConfirmedPublisher` trước khi `basicAck` message gốc.
 
 ---
 

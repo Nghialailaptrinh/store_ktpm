@@ -17,3 +17,12 @@ frontend/test-results/
 .DS_Store
 __pycache__/
 *.py[cod]
+
+# Generated benchmark runs. Keep tracked historical fixtures, written reports, and official release/Kaggle evidence.
+/performance/results/**
+!/performance/results/**/
+!/performance/results/**/*.md
+!/performance/results/release/**
+!/performance/results/kaggle_phase2/**
+/frontend/coverage/
+/frontend/blob-report/

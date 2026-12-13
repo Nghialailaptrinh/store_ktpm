@@ -1,7 +1,6 @@
 package vn.edu.sales.infrastructure.messaging;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import vn.edu.sales.application.port.out.DomainEventOutboxPort;
 import vn.edu.sales.application.port.out.EmailGatewayPort;
 import vn.edu.sales.application.port.out.UserRepository;
 import vn.edu.sales.application.service.NotificationService;
@@ -10,25 +9,23 @@ import vn.edu.sales.domain.model.DomainEventEnvelope;
 import java.util.Map;
 
 public class NotificationEventSubscriber implements TransactionalEventSubscriber {
-    private static final Logger log = LoggerFactory.getLogger(NotificationEventSubscriber.class);
+    private final DomainEventOutboxPort outbox;
 
     private final NotificationService notifications;
     private final UserRepository users;
     private final EmailGatewayPort emailGateway;
     private final boolean externalEmailEnabled;
 
-    public NotificationEventSubscriber(NotificationService notifications) {
-        this(notifications, null, null, false);
-    }
-
     public NotificationEventSubscriber(
             NotificationService notifications,
             UserRepository users,
             EmailGatewayPort emailGateway,
+            DomainEventOutboxPort outbox,
             boolean externalEmailEnabled
     ) {
         this.notifications = notifications;
         this.users = users;
+        this.outbox = outbox;
         this.emailGateway = emailGateway;
         this.externalEmailEnabled = externalEmailEnabled;
     }
@@ -146,11 +143,11 @@ public class NotificationEventSubscriber implements TransactionalEventSubscriber
                 // Ignore unrelated event types
             }
         }
+        enqueueEmail(env);
     }
 
-    @Override
-    public void afterCommitOutsideTransaction(DomainEventEnvelope env) {
-        if (!externalEmailEnabled || emailGateway == null || users == null) {
+    private void enqueueEmail(DomainEventEnvelope env) {
+        if (!externalEmailEnabled) {
             return;
         }
         Map<String, Object> p = env.payload();
@@ -170,17 +167,23 @@ public class NotificationEventSubscriber implements TransactionalEventSubscriber
         if (subject == null) {
             return;
         }
-        try {
-            users.findById(userId).ifPresent(user -> emailGateway.sendTransactionalEmail(
-                    user.email(),
-                    subject,
-                    subject + " (mã sự kiện " + env.eventId() + ")",
-                    "NOTIF-EMAIL-" + env.eventId()
-            ));
-        } catch (RuntimeException ex) {
-            log.warn("Degraded external email delivery for eventId={} type={}: {}",
-                    env.eventId(), env.eventType(), ex.getMessage());
-        }
+        var recipient = users.findById(userId).orElseThrow();
+        outbox.enqueue("EmailDeliveryRequested", "email.requested", "EMAIL", env.eventId(), 1,
+                Map.of("recipient", recipient.email(), "subject", subject, "sourceEventId", env.eventId()));
+    }
+
+    @Override
+    public boolean requiresExternalCompletionBeforeProcessedMark(DomainEventEnvelope env) {
+        return "EmailDeliveryRequested".equals(env.eventType());
+    }
+
+    @Override
+    public void afterCommitOutsideTransaction(DomainEventEnvelope env) {
+        if (!"EmailDeliveryRequested".equals(env.eventType())) return;
+        String subject = (String) env.payload().get("subject");
+        String source = (String) env.payload().get("sourceEventId");
+        emailGateway.sendTransactionalEmail((String) env.payload().get("recipient"), subject,
+                subject + " (mã sự kiện " + source + ")", "NOTIF-EMAIL-" + source);
     }
 
     private static Long asLong(Object val) {

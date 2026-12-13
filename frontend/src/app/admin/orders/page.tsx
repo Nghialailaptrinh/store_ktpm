@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {ORDER_STATUS_LABEL, } from "@/lib/order"
 import { LegacyOrderSnapshotItem, Order, OrderFulfillmentView, OrderStatus } from "@/lib/types/models";
 import adminApi from "@/features/admin/api/adminApi";
@@ -10,6 +10,7 @@ import { ApiRequestError } from "@/lib/http/client";
 const PAGE_SIZE = 5;
 
 export default function AdminOrdersPage() {
+    const orderRequestSeq = useRef(0);
     const [orders, setOrders] = useState<Order[]>([]);
 
     // Filter
@@ -81,6 +82,7 @@ export default function AdminOrdersPage() {
         code: string = searchCode,
         page: number = 0,
     ) => {
+        const reqSeq = ++orderRequestSeq.current;
         setIsLoadingOrders(true);
         setOrderError(null);
 
@@ -92,14 +94,14 @@ export default function AdminOrdersPage() {
                 size: PAGE_SIZE
             });
 
+            if (reqSeq !== orderRequestSeq.current) return;
             setOrders(result.items);
             setCurrentPage(result.page);
             setTotalPages(result.totalPages);
             setPageInput(String(result.page + 1));
 
-
-
         } catch (error) {
+            if (reqSeq !== orderRequestSeq.current) return;
             console.error("Lỗi tải danh sách đơn hàng:", error);
 
             if (error instanceof ApiRequestError) {
@@ -113,7 +115,7 @@ export default function AdminOrdersPage() {
             setCurrentPage(0);
 
         } finally {
-            setIsLoadingOrders(false);
+            if (reqSeq === orderRequestSeq.current) setIsLoadingOrders(false);
         }
     };
 

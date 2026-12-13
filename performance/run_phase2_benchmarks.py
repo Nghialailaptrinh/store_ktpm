@@ -9,6 +9,7 @@ psutil, SQL/Pool/Cache telemetry headers, and verifies post-run stock/order inva
 
 from __future__ import annotations
 
+import argparse
 import base64
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -43,11 +44,17 @@ def resolve_short_sha(ref: str) -> str:
     ).strip()
 
 
-VERSIONS = [
-    ("baseline_a", "c9cc47a", "Baseline A – main trước tích hợp Pha 2", False),
-    ("baseline_b", "01c069b", "Baseline B – sau tích hợp 3 thành viên Tuần 1, trước tối ưu", True),
-    ("optimized_c", resolve_short_sha("HEAD"), "Optimized C – bản tổng hợp hoàn chỉnh Pha 2 (DB, Index, Cache, Pool & Security)", True),
-]
+DEFAULT_BASELINE_A_SHA = "c9cc47a4ff007b099134cfe83c9bdab0b96f4ae8"
+DEFAULT_BASELINE_B_SHA = "01c069b13fcbe9352041571d82d69dc78b6e47a6"
+DEFAULT_CANDIDATE_C_SHA = "f0ee1065c2d6cd38f9ec8d7c26cc423ae092c8a4"
+
+
+def build_versions(baseline_a: str, baseline_b: str, candidate_c: str) -> list[tuple[str, str, str, bool]]:
+    return [
+        ("baseline_a", resolve_short_sha(baseline_a), "Baseline A – main trước tích hợp Pha 2", False),
+        ("baseline_b", resolve_short_sha(baseline_b), "Baseline B – sau tích hợp 3 thành viên Tuần 1, trước tối ưu", True),
+        ("optimized_c", resolve_short_sha(candidate_c), "Candidate C – bản tổng hợp hoàn chỉnh Pha 2 (DB, Index, Cache, Pool & Security)", True),
+    ]
 
 SCENARIO_META = [
     {"id": "BM01", "name": "Đọc danh sách sản phẩm"},
@@ -656,13 +663,31 @@ def benchmark_version(key: str, commit: str, label: str, has_idempotency: bool, 
         Path(log_file.name).unlink(missing_ok=True)
 
 
-def main():
+def build_arg_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description="Run local H2 Phase 2 A/B/C exploratory benchmark suite (use kaggle_run.py --compare-ab for official MySQL 8 Kaggle evaluation)."
+    )
+    parser.add_argument("--baseline-a", default=DEFAULT_BASELINE_A_SHA, help="Commit SHA for historical Baseline A")
+    parser.add_argument("--baseline-b", default=DEFAULT_BASELINE_B_SHA, help="Commit SHA for Before Phase 2 Baseline B")
+    parser.add_argument("--candidate-c", default=DEFAULT_CANDIDATE_C_SHA, help="Commit SHA for After Phase 2 Candidate C")
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=REPO / "target" / "phase2_ab_c_rerun",
+        help="Output directory for rerun JSON/CSV/Markdown (defaults to target/phase2_ab_c_rerun to preserve historical evidence)",
+    )
+    return parser
+
+
+def main(argv: list[str] | None = None):
+    args = build_arg_parser().parse_args(argv)
+    versions = build_versions(args.baseline_a, args.baseline_b, args.candidate_c)
     jar_cache_dir = Path(tempfile.gettempdir()) / "store_ktpm_phase2_jars"
-    results_dir = REPO / "performance" / "results" / "phase2_ab_c"
+    results_dir = args.output_dir.resolve()
     results_dir.mkdir(parents=True, exist_ok=True)
 
     built_jars = {}
-    for key, commit, _, _ in VERSIONS:
+    for key, commit, _, _ in versions:
         jar_file = jar_cache_dir / f"{key}-{commit}.jar"
         build_jar_for_commit(commit, jar_file)
         built_jars[key] = jar_file
@@ -683,7 +708,7 @@ def main():
         "versions": {},
     }
 
-    for key, commit, label, has_idemp in VERSIONS:
+    for key, commit, label, has_idemp in versions:
         payload["versions"][key] = benchmark_version(key, commit, label, has_idemp, built_jars[key])
 
     (results_dir / "raw_benchmarks.json").write_text(

@@ -2,6 +2,7 @@ package vn.edu.sales.application.service;
 
 import vn.edu.sales.application.port.out.DomainEventOutboxPort;
 import vn.edu.sales.application.port.out.InventoryStore;
+import vn.edu.sales.application.port.out.InventoryHistory;
 import vn.edu.sales.application.port.out.ProductReadCache;
 import vn.edu.sales.application.port.out.ProductRepository;
 import vn.edu.sales.application.port.out.TransactionRunner;
@@ -25,19 +26,12 @@ public class InventoryService {
     private final ProductReadCache productCache;
     private final DomainEventOutboxPort outbox;
 
-    public InventoryService(InventoryStore movements, ProductRepository products, UserRepository users,
-                            TransactionRunner transactions) {
-        this(movements, products, users, transactions, null, null);
-    }
-
-    public InventoryService(InventoryStore movements, ProductRepository products, UserRepository users,
-                            TransactionRunner transactions, ProductReadCache productCache) {
-        this(movements, products, users, transactions, productCache, null);
-    }
+    private final InventoryHistory history;
 
     public InventoryService(InventoryStore movements, ProductRepository products, UserRepository users,
                             TransactionRunner transactions, ProductReadCache productCache,
-                            DomainEventOutboxPort outbox) {
+                            DomainEventOutboxPort outbox, InventoryHistory history) {
+        this.history = history;
         this.movements = movements;
         this.products = products;
         this.users = users;
@@ -46,9 +40,10 @@ public class InventoryService {
         this.outbox = outbox;
     }
 
-    public List<InventoryStore.Movement> byProduct(Long productId) {
+    public InventoryHistory.Page history(Long productId, int page, int size, String type) {
+        if (page < 0 || size < 1 || size > 100) throw new IllegalArgumentException("page >= 0, size 1–100");
         product(productId);
-        return movements.byProduct(productId);
+        return history.page(productId, page, size, type == null || type.isBlank() ? null : type.trim());
     }
 
     public InventoryStore.Movement adjust(String actorEmail, Long productId, int change, String note) {
@@ -103,8 +98,7 @@ public class InventoryService {
             if (productCache != null) {
                 productCache.evict(productId);
             }
-            return movements.byProduct(productId).stream()
-                    .filter(movement -> reference.equals(movement.referenceCode())).findFirst().orElseThrow();
+            return history.byReference(productId, reference);
         });
     }
 

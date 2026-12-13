@@ -1,9 +1,9 @@
 package vn.edu.sales.infrastructure.messaging;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.rabbitmq.client.AMQP;
 import com.rabbitmq.client.Channel;
 import com.rabbitmq.client.GetResponse;
+import com.rabbitmq.client.ShutdownSignalException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.amqp.core.AcknowledgeMode;
@@ -12,6 +12,7 @@ import org.springframework.amqp.core.MessageDeliveryMode;
 import org.springframework.amqp.core.MessageProperties;
 import org.springframework.amqp.rabbit.connection.CachingConnectionFactory;
 import org.springframework.amqp.rabbit.connection.Connection;
+import org.springframework.amqp.rabbit.connection.ConnectionListener;
 import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.amqp.rabbit.listener.SimpleMessageListenerContainer;
@@ -19,9 +20,12 @@ import org.springframework.amqp.rabbit.listener.api.ChannelAwareMessageListener;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.scheduling.annotation.Scheduled;
+import vn.edu.sales.application.port.out.BackgroundJobStore;
+import vn.edu.sales.application.port.out.DomainEventOutboxPort;
 import vn.edu.sales.application.port.out.MessagingOperationsPort;
 import vn.edu.sales.application.port.out.ProcessedEventStore;
 import vn.edu.sales.application.port.out.TransactionRunner;
+import vn.edu.sales.domain.model.BackgroundJob;
 import vn.edu.sales.domain.model.DomainEventEnvelope;
 import vn.edu.sales.domain.model.OutboxEventRecord;
 import vn.edu.sales.domain.model.OutboxStatus;
@@ -37,7 +41,6 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
@@ -65,14 +68,15 @@ public class RabbitMessagingCoordinator implements MessagingOperationsPort, Init
     private final CachingConnectionFactory connectionFactory;
     private final RabbitTemplate rabbitTemplate;
     private final JdbcOutboxEventStore outboxStore;
+    private final BackgroundJobStore jobStore;
     private final ProcessedEventStore processedEvents;
     private final JdbcActivityAuditStore auditStore;
     private final TransactionRunner transactionRunner;
     private final ObjectMapper objectMapper;
+    private final DeliveryAcknowledgement acknowledgement;
 
     private final Map<String, TransactionalEventSubscriber> subscribers;
     private final Map<String, SimpleMessageListenerContainer> listenerContainers = new ConcurrentHashMap<>();
-    private final Set<String> returnedUnroutableIds = ConcurrentHashMap.newKeySet();
     private final AtomicBoolean topologyDeclared = new AtomicBoolean(false);
 
     private final AtomicLong outboxPublishSuccessCount = new AtomicLong();
@@ -86,11 +90,10 @@ public class RabbitMessagingCoordinator implements MessagingOperationsPort, Init
 
     private final String instanceCacheQueueName;
     private volatile boolean cacheInvalidationEnabled = true;
+    private volatile boolean ownsConnectionFactory = false;
     private volatile Consumer<DomainEventEnvelope> localCacheInvalidator;
 
     // Test hooks for deterministic fault injection (Mandatory Tests #10 & #12)
-    private volatile Consumer<String> afterCommitBeforeAckHook;
-    private volatile boolean simulatePublisherCrashAfterConfirm;
 
     public RabbitMessagingCoordinator(
             boolean brokerEnabled,
@@ -107,6 +110,49 @@ public class RabbitMessagingCoordinator implements MessagingOperationsPort, Init
             JdbcActivityAuditStore auditStore,
             TransactionRunner transactionRunner,
             ObjectMapper objectMapper,
+            DeliveryAcknowledgement acknowledgement,
+            Map<String, TransactionalEventSubscriber> subscribers,
+            AtomicLong consumerOutOfOrderSkippedCounter
+    ) {
+        this(
+                brokerEnabled,
+                consumersEnabled,
+                outboxPollingEnabled,
+                instanceId,
+                outboxBatchSize,
+                outboxLeaseDuration,
+                maxConsumerAttempts,
+                confirmTimeoutMs,
+                connectionFactory,
+                outboxStore,
+                null,
+                processedEvents,
+                auditStore,
+                transactionRunner,
+                objectMapper,
+                acknowledgement,
+                subscribers,
+                consumerOutOfOrderSkippedCounter
+        );
+    }
+
+    public RabbitMessagingCoordinator(
+            boolean brokerEnabled,
+            boolean consumersEnabled,
+            boolean outboxPollingEnabled,
+            String instanceId,
+            int outboxBatchSize,
+            Duration outboxLeaseDuration,
+            int maxConsumerAttempts,
+            long confirmTimeoutMs,
+            CachingConnectionFactory connectionFactory,
+            JdbcOutboxEventStore outboxStore,
+            BackgroundJobStore jobStore,
+            ProcessedEventStore processedEvents,
+            JdbcActivityAuditStore auditStore,
+            TransactionRunner transactionRunner,
+            ObjectMapper objectMapper,
+            DeliveryAcknowledgement acknowledgement,
             Map<String, TransactionalEventSubscriber> subscribers,
             AtomicLong consumerOutOfOrderSkippedCounter
     ) {
@@ -122,10 +168,12 @@ public class RabbitMessagingCoordinator implements MessagingOperationsPort, Init
         this.confirmTimeoutMs = Math.max(500L, confirmTimeoutMs);
         this.connectionFactory = connectionFactory;
         this.outboxStore = outboxStore;
+        this.jobStore = jobStore;
         this.processedEvents = processedEvents;
         this.auditStore = auditStore;
         this.transactionRunner = transactionRunner;
         this.objectMapper = objectMapper;
+        this.acknowledgement = acknowledgement;
         this.subscribers = subscribers;
         this.consumerOutOfOrderSkippedCount = consumerOutOfOrderSkippedCounter;
         String safeInstanceToken = this.instanceId.replaceAll("[^A-Za-z0-9._-]", "-");
@@ -133,13 +181,24 @@ public class RabbitMessagingCoordinator implements MessagingOperationsPort, Init
                 + UUID.randomUUID().toString().substring(0, 6);
 
         if (brokerEnabled && connectionFactory != null) {
+            connectionFactory.addConnectionListener(new ConnectionListener() {
+                @Override
+                public void onCreate(Connection connection) {
+                }
+
+                @Override
+                public void onClose(Connection connection) {
+                    topologyDeclared.set(false);
+                }
+
+                @Override
+                public void onShutDown(ShutdownSignalException signal) {
+                    topologyDeclared.set(false);
+                }
+            });
             RabbitTemplate tpl = new RabbitTemplate(connectionFactory);
             tpl.setMandatory(true);
             tpl.setReturnsCallback(returned -> {
-                String msgId = returned.getMessage().getMessageProperties().getMessageId();
-                if (msgId != null) {
-                    returnedUnroutableIds.add(msgId);
-                }
                 log.warn("Unroutable RabbitMQ message returned: replyText={} routingKey={}",
                         returned.getReplyText(), returned.getRoutingKey());
             });
@@ -147,6 +206,10 @@ public class RabbitMessagingCoordinator implements MessagingOperationsPort, Init
         } else {
             this.rabbitTemplate = null;
         }
+    }
+
+    public void setOwnsConnectionFactory(boolean ownsConnectionFactory) {
+        this.ownsConnectionFactory = ownsConnectionFactory;
     }
 
     public void configureCrossInstanceCacheInvalidation(
@@ -191,6 +254,13 @@ public class RabbitMessagingCoordinator implements MessagingOperationsPort, Init
             }
         }
         listenerContainers.clear();
+        topologyDeclared.set(false);
+        if (ownsConnectionFactory && connectionFactory != null) {
+            try {
+                connectionFactory.destroy();
+            } catch (RuntimeException ignored) {
+            }
+        }
     }
 
     public boolean tryEnsureTopologyDeclared() {
@@ -208,7 +278,7 @@ public class RabbitMessagingCoordinator implements MessagingOperationsPort, Init
             declareSubscriberQueue(ch,
                     RabbitTopologyConstants.NOTIFICATION_QUEUE,
                     RabbitTopologyConstants.NOTIFICATION_DLQ,
-                    List.of("order.*", "inventory.low-stock", "shipping.status-changed", "payment.confirmed"));
+                    List.of("order.*", "inventory.low-stock", "shipping.status-changed", "payment.confirmed", "email.requested"));
 
             declareSubscriberQueue(ch,
                     RabbitTopologyConstants.ANALYTICS_QUEUE,
@@ -224,6 +294,8 @@ public class RabbitMessagingCoordinator implements MessagingOperationsPort, Init
                     RabbitTopologyConstants.AUDIT_QUEUE,
                     RabbitTopologyConstants.AUDIT_DLQ,
                     List.of("#"));
+
+            RabbitJobWorkerCoordinator.declareJobTopology(ch);
 
             if (cacheInvalidationEnabled && localCacheInvalidator != null) {
                 // RabbitMQ 4.0 requires non-exclusive queues to be durable=true; `x-expires` (180s) automatically
@@ -264,7 +336,7 @@ public class RabbitMessagingCoordinator implements MessagingOperationsPort, Init
             initialDelayString = "${app.messaging.outbox-initial-delay-ms:1000}"
     )
     public void scheduledOutboxSweep() {
-        if (!brokerEnabled) {
+        if (!brokerEnabled || (!outboxPollingEnabled && !consumersEnabled && !cacheInvalidationEnabled)) {
             return;
         }
         try {
@@ -279,9 +351,14 @@ public class RabbitMessagingCoordinator implements MessagingOperationsPort, Init
         }
     }
 
-    private void ensureListenersRunning() {
+    private final java.util.Set<String> pausedQueues = new java.util.HashSet<>();
+
+    private synchronized void ensureListenersRunning() {
         if (consumersEnabled) {
             for (Map.Entry<String, TransactionalEventSubscriber> entry : subscribers.entrySet()) {
+                if (pausedQueues.contains(entry.getKey())) {
+                    continue;
+                }
                 SimpleMessageListenerContainer existing = listenerContainers.get(entry.getKey());
                 if (existing == null || !existing.isRunning()) {
                     startListenerContainer(entry.getKey(), entry.getValue());
@@ -320,57 +397,67 @@ public class RabbitMessagingCoordinator implements MessagingOperationsPort, Init
     }
 
     private boolean publishSingleClaimedEvent(OutboxEventRecord record) {
+        boolean isJobDispatch = DomainEventOutboxPort.AVG_BACKGROUND_JOB_AGGREGATE_TYPE.equals(record.aggregateType());
+        if (isJobDispatch && jobStore != null) {
+            BackgroundJob currentJob = jobStore.findById(record.aggregateId()).orElse(null);
+            if (currentJob == null || currentJob.status().isTerminal()) {
+                // Job was cancelled or already reached terminal state prior to broker dispatch: settle outbox intent cleanly
+                return outboxStore.markPublished(record, Instant.now());
+            }
+        }
+
         String eventId = record.eventId();
-        returnedUnroutableIds.remove(eventId);
         try {
             MessageProperties props = new MessageProperties();
             props.setContentType(MessageProperties.CONTENT_TYPE_JSON);
             props.setContentEncoding("UTF-8");
             props.setDeliveryMode(MessageDeliveryMode.PERSISTENT);
-            props.setMessageId(eventId);
+            props.setMessageId(isJobDispatch ? record.aggregateId() : eventId);
             props.setHeader("x-event-id", eventId);
             props.setHeader("x-event-type", record.eventType());
             props.setHeader("x-aggregate-type", record.aggregateType());
             props.setHeader("x-aggregate-id", record.aggregateId());
             props.setHeader("x-aggregate-version", record.aggregateVersion());
             props.setHeader("x-schema-version", record.schemaVersion());
+            if (isJobDispatch) {
+                props.setHeader("x-job-id", record.aggregateId());
+                props.setHeader("x-enqueued-at-ms", record.createdAt().toEpochMilli());
+            }
             if (record.correlationId() != null) {
                 props.setHeader("x-correlation-id", record.correlationId());
             }
 
             Message amqpMsg = new Message(record.payloadJson().getBytes(StandardCharsets.UTF_8), props);
-            CorrelationData correlation = new CorrelationData(eventId);
+            CorrelationData correlation = new CorrelationData();
+            String targetExchange = isJobDispatch
+                    ? RabbitJobWorkerCoordinator.JOBS_EXCHANGE
+                    : RabbitTopologyConstants.EVENTS_EXCHANGE;
 
             rabbitTemplate.send(
-                    RabbitTopologyConstants.EVENTS_EXCHANGE,
+                    targetExchange,
                     record.routingKey(),
                     amqpMsg,
                     correlation
             );
 
             CorrelationData.Confirm confirm = correlation.getFuture().get(confirmTimeoutMs, TimeUnit.MILLISECONDS);
-            boolean unroutable = correlation.getReturned() != null || returnedUnroutableIds.remove(eventId);
+            boolean unroutable = correlation.getReturned() != null;
             if (confirm == null || !confirm.isAck() || unroutable) {
                 String reason = unroutable
                         ? "Unroutable message returned by broker for routingKey=" + record.routingKey()
                         : "Broker NACK: " + (confirm != null ? confirm.getReason() : "no confirm");
-                handleOutboxFailure(record, reason, unroutable && record.attemptCount() + 1 >= 5);
+                boolean terminal = unroutable && record.attemptCount() + 1 >= 5;
+                handleOutboxFailure(record, reason, terminal);
+                if (terminal && isJobDispatch && jobStore != null) {
+                    jobStore.failQueuedDispatchExhausted(record.aggregateId(), reason, Instant.now());
+                }
                 return false;
             }
 
-            if (simulatePublisherCrashAfterConfirm) {
-                throw new IllegalStateException("Simulated publisher crash after broker confirm before DB update");
-            }
-
-            outboxStore.markPublished(eventId, Instant.now());
+            if (!outboxStore.markPublished(record, Instant.now())) return false;
             outboxPublishSuccessCount.incrementAndGet();
             return true;
         } catch (Exception ex) {
-            if (simulatePublisherCrashAfterConfirm && ex instanceof IllegalStateException) {
-                // Leave row in PROCESSING until lease expires so recovery test proves reclaim + consumer idempotency
-                log.warn("Simulated crash after confirm for eventId={}", eventId);
-                return false;
-            }
             topologyDeclared.set(false);
             handleOutboxFailure(record, ex.getClass().getSimpleName() + ": " + ex.getMessage(), false);
             return false;
@@ -381,7 +468,7 @@ public class RabbitMessagingCoordinator implements MessagingOperationsPort, Init
         outboxPublishFailureCount.incrementAndGet();
         long delaySec = Math.min(15L, 1L << Math.min(4, record.attemptCount()));
         Instant nextAttempt = Instant.now().plusSeconds(delaySec);
-        outboxStore.markPublishFailure(record.eventId(), nextAttempt, reason, terminal);
+        outboxStore.markPublishFailure(record, nextAttempt, reason, terminal);
     }
 
     private void startListenerContainer(String queueName, TransactionalEventSubscriber subscriber) {
@@ -458,72 +545,65 @@ public class RabbitMessagingCoordinator implements MessagingOperationsPort, Init
             consumerFailureCount.incrementAndGet();
             String corrId = headerAsString(headers, "x-correlation-id", null);
             String evtId = headerAsString(headers, "x-event-id", message.getMessageProperties().getMessageId());
-            routeToDlq(channel, queueName, rawBody, evtId, "MALFORMED_JSON", corrId, 1,
+            routeToDlq(queueName, rawBody, evtId, "MALFORMED_JSON", corrId, 1,
                     "Malformed event JSON: " + parseEx.getMessage());
-            channel.basicAck(deliveryTag, false);
-            return;
-        }
-
-        if ("POISON_EVENT".equalsIgnoreCase(envelope.eventType())
-                || Boolean.TRUE.equals(envelope.payload().get("forcePoisonFailure"))) {
-            // Bounded retry simulation (maxConsumerAttempts) before routing poison message to DLQ
-            Exception lastErr = null;
-            for (int attempt = 1; attempt <= maxConsumerAttempts; attempt++) {
-                consumerFailureCount.incrementAndGet();
-                lastErr = new IllegalArgumentException("Poison event payload rejected on attempt " + attempt);
-                if (attempt < maxConsumerAttempts) {
-                    sleepQuietly(80L * attempt);
-                }
-            }
-            routeToDlq(channel, queueName, rawBody, envelope.eventId(), envelope.eventType(),
-                    envelope.correlationId(), maxConsumerAttempts, lastErr.getMessage());
-            channel.basicAck(deliveryTag, false);
+            acknowledgement.acknowledge(channel, deliveryTag);
             return;
         }
 
         Exception lastException = null;
+        boolean postExternalMark = subscriber.requiresExternalCompletionBeforeProcessedMark(envelope);
         for (int attempt = 1; attempt <= maxConsumerAttempts; attempt++) {
             try {
-                Boolean newlyProcessed = transactionRunner.execute(() -> {
-                    boolean firstTime = processedEvents.tryRecordProcessed(
+                if (postExternalMark) {
+                    if (processedEvents.isAlreadyProcessed(queueName, envelope.eventId())) {
+                        consumerDuplicateCount.incrementAndGet();
+                        lastException = null;
+                        break;
+                    }
+                    subscriber.afterCommitOutsideTransaction(envelope);
+                    Boolean recorded = transactionRunner.execute(() -> processedEvents.tryRecordProcessed(
                             queueName,
                             envelope.eventId(),
                             envelope.eventType(),
                             envelope.aggregateId(),
                             envelope.aggregateVersion(),
                             Instant.now()
-                    );
-                    if (!firstTime) {
-                        return Boolean.FALSE;
+                    ));
+                    if (Boolean.TRUE.equals(recorded)) {
+                        consumerProcessedCount.incrementAndGet();
+                    } else {
+                        consumerDuplicateCount.incrementAndGet();
                     }
-                    subscriber.processInTransaction(envelope);
-                    return Boolean.TRUE;
-                });
-
-                if (Boolean.TRUE.equals(newlyProcessed)) {
-                    consumerProcessedCount.incrementAndGet();
-                    // Execute any non-DB external dispatch (e.g., Outbound Rate-Limited Email) AFTER DB commit
-                    // so zero JDBC connection is held while awaiting rate-limiter permits or HTTP I/O!
-                    subscriber.afterCommitOutsideTransaction(envelope);
                 } else {
-                    consumerDuplicateCount.incrementAndGet();
+                    Boolean newlyProcessed = transactionRunner.execute(() -> {
+                        boolean firstTime = processedEvents.tryRecordProcessed(
+                                queueName,
+                                envelope.eventId(),
+                                envelope.eventType(),
+                                envelope.aggregateId(),
+                                envelope.aggregateVersion(),
+                                Instant.now()
+                        );
+                        if (!firstTime) {
+                            return Boolean.FALSE;
+                        }
+                        subscriber.processInTransaction(envelope);
+                        return Boolean.TRUE;
+                    });
+
+                    if (Boolean.TRUE.equals(newlyProcessed)) {
+                        consumerProcessedCount.incrementAndGet();
+                        subscriber.afterCommitOutsideTransaction(envelope);
+                    } else {
+                        consumerDuplicateCount.incrementAndGet();
+                    }
                 }
 
-                Consumer<String> hook = this.afterCommitBeforeAckHook;
-                if (hook != null) {
-                    hook.accept(envelope.eventId());
-                }
-
-                channel.basicAck(deliveryTag, false);
-                return;
+                lastException = null;
+                break;
             } catch (Exception ex) {
                 lastException = ex;
-                if (ex instanceof SimulatedPreAckCrashException) {
-                    // Simulate abrupt consumer connection/channel loss after DB commit before basicAck:
-                    // requeue once so RabbitMQ redelivers and proves idempotent recovery!
-                    channel.basicNack(deliveryTag, false, true);
-                    return;
-                }
                 consumerFailureCount.incrementAndGet();
                 if (attempt < maxConsumerAttempts) {
                     sleepQuietly(100L * attempt);
@@ -531,16 +611,17 @@ public class RabbitMessagingCoordinator implements MessagingOperationsPort, Init
             }
         }
 
-        String errMsg = lastException != null
-                ? lastException.getClass().getSimpleName() + ": " + lastException.getMessage()
-                : "Exceeded max consumer attempts";
-        routeToDlq(channel, queueName, rawBody, envelope.eventId(), envelope.eventType(),
+        if (lastException == null) {
+            acknowledgement.acknowledge(channel, deliveryTag);
+            return;
+        }
+        String errMsg = lastException.getClass().getSimpleName() + ": " + lastException.getMessage();
+        routeToDlq(queueName, rawBody, envelope.eventId(), envelope.eventType(),
                 envelope.correlationId(), maxConsumerAttempts, errMsg);
-        channel.basicAck(deliveryTag, false);
+        acknowledgement.acknowledge(channel, deliveryTag);
     }
 
     private void routeToDlq(
-            Channel channel,
             String sourceQueue,
             byte[] body,
             String eventId,
@@ -548,7 +629,7 @@ public class RabbitMessagingCoordinator implements MessagingOperationsPort, Init
             String correlationId,
             int attempts,
             String errorReason
-    ) throws IOException {
+    ) throws Exception {
         String dlqName = sourceQueue + ".dlq";
         Map<String, Object> dlqHeaders = new LinkedHashMap<>();
         dlqHeaders.put("x-original-queue", sourceQueue);
@@ -559,17 +640,16 @@ public class RabbitMessagingCoordinator implements MessagingOperationsPort, Init
         dlqHeaders.put("x-error-reason", errorReason != null ? errorReason : "Unknown consumer failure");
         dlqHeaders.put("x-failed-at", Instant.now().toString());
 
-        AMQP.BasicProperties props = new AMQP.BasicProperties.Builder()
-                .contentType("application/json")
-                .contentEncoding("UTF-8")
-                .deliveryMode(2)
-                .messageId(eventId)
-                .headers(dlqHeaders)
-                .build();
-
-        channel.basicPublish(RabbitTopologyConstants.DLX_EXCHANGE, dlqName, props, body);
+        MessageProperties props = new MessageProperties();
+        props.setContentType(MessageProperties.CONTENT_TYPE_JSON);
+        props.setContentEncoding("UTF-8");
+        props.setDeliveryMode(MessageDeliveryMode.PERSISTENT);
+        props.setMessageId(eventId);
+        props.getHeaders().putAll(dlqHeaders);
+        ConfirmedPublisher.send(rabbitTemplate, confirmTimeoutMs, RabbitTopologyConstants.DLX_EXCHANGE, dlqName, body, props);
         dlqRoutedCount.incrementAndGet();
     }
+
 
     @Override
     public MessagingTelemetrySnapshot snapshot() {
@@ -706,7 +786,6 @@ public class RabbitMessagingCoordinator implements MessagingOperationsPort, Init
         int moved = 0;
         try (Connection conn = connectionFactory.createConnection();
              Channel ch = conn.createChannel(false)) {
-            ch.confirmSelect();
             for (int i = 0; i < cap; i++) {
                 GetResponse resp = ch.basicGet(dlqName, false);
                 if (resp == null) {
@@ -719,16 +798,13 @@ public class RabbitMessagingCoordinator implements MessagingOperationsPort, Init
                 newHeaders.put("x-redriven-from", dlqName);
                 newHeaders.put("x-redriven-at", Instant.now().toString());
 
-                AMQP.BasicProperties props = new AMQP.BasicProperties.Builder()
-                        .contentType("application/json")
-                        .contentEncoding("UTF-8")
-                        .deliveryMode(2)
-                        .messageId(resp.getProps().getMessageId())
-                        .headers(newHeaders)
-                        .build();
-
-                ch.basicPublish("", targetQueue, props, resp.getBody());
-                ch.waitForConfirmsOrDie(confirmTimeoutMs);
+                MessageProperties props = new MessageProperties();
+                props.setContentType(MessageProperties.CONTENT_TYPE_JSON);
+                props.setContentEncoding("UTF-8");
+                props.setDeliveryMode(MessageDeliveryMode.PERSISTENT);
+                props.setMessageId(resp.getProps().getMessageId());
+                props.getHeaders().putAll(newHeaders);
+                ConfirmedPublisher.send(rabbitTemplate, confirmTimeoutMs, "", targetQueue, resp.getBody(), props);
                 ch.basicAck(resp.getEnvelope().getDeliveryTag(), false);
                 moved++;
             }
@@ -738,14 +814,18 @@ public class RabbitMessagingCoordinator implements MessagingOperationsPort, Init
         }
     }
 
-    public void stopConsumer(String queueName) {
+    synchronized void stopConsumer(String queueName) {
+        if (subscribers.containsKey(queueName)) {
+            pausedQueues.add(queueName);
+        }
         SimpleMessageListenerContainer c = listenerContainers.get(queueName);
         if (c != null && c.isRunning()) {
             c.stop();
         }
     }
 
-    public void startConsumer(String queueName) {
+    synchronized void startConsumer(String queueName) {
+        pausedQueues.remove(queueName);
         SimpleMessageListenerContainer c = listenerContainers.get(queueName);
         if (c != null && !c.isRunning()) {
             c.start();
@@ -757,13 +837,6 @@ public class RabbitMessagingCoordinator implements MessagingOperationsPort, Init
         return c != null && c.isRunning();
     }
 
-    public void setAfterCommitBeforeAckHook(Consumer<String> hook) {
-        this.afterCommitBeforeAckHook = hook;
-    }
-
-    public void setSimulatePublisherCrashAfterConfirm(boolean simulate) {
-        this.simulatePublisherCrashAfterConfirm = simulate;
-    }
 
     public RabbitTemplate getRabbitTemplate() {
         return rabbitTemplate;
@@ -802,9 +875,4 @@ public class RabbitMessagingCoordinator implements MessagingOperationsPort, Init
         }
     }
 
-    public static class SimulatedPreAckCrashException extends RuntimeException {
-        public SimulatedPreAckCrashException(String message) {
-            super(message);
-        }
-    }
 }

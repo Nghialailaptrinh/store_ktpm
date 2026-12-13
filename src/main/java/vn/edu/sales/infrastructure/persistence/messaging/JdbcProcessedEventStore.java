@@ -4,6 +4,7 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import vn.edu.sales.application.port.out.ProcessedEventStore;
+import vn.edu.sales.infrastructure.persistence.ReadWriteRoutingDataSource;
 
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -15,6 +16,18 @@ public class JdbcProcessedEventStore implements ProcessedEventStore {
 
     public JdbcProcessedEventStore(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
+    }
+
+    @Override
+    public boolean isAlreadyProcessed(String consumerName, String eventId) {
+        return ReadWriteRoutingDataSource.withStrongConsistency(() ->
+                jdbc.query(
+                        "SELECT 1 FROM processed_events WHERE consumer_name = ? AND event_id = ?",
+                        (rs, rowNum) -> 1,
+                        consumerName,
+                        eventId
+                ).stream().findFirst().isPresent()
+        );
     }
 
     @Override

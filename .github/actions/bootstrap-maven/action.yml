@@ -1,0 +1,11 @@
+name: Bootstrap Maven
+description: Cache the pinned wrapper distribution and check the installed Maven version
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@v4
+      with:
+        path: ~/.m2/wrapper/dists
+        key: wrapper-${{ runner.os }}-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties', 'mvnw') }}
+    - shell: bash
+      run: bash scripts/bootstrap-maven.sh
