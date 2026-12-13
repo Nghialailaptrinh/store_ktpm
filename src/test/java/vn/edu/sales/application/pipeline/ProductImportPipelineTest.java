@@ -173,6 +173,7 @@ class ProductImportPipelineTest {
         @Override public boolean tryCancelQueued(String jobId, Instant at) { return false; }
         @Override public boolean failQueuedDispatchExhausted(String jobId, String err, Instant at) { return false; }
         @Override public List<BackgroundJob> findExpiredRunningJobsForUpdate(Instant now, int limit) { return List.of(); }
+        @Override public List<BackgroundJob> claimDueRetries(Instant now, int limit) { return List.of(); }
         @Override public boolean recoverExpiredRunningJobToQueued(String jobId, String token, String err, Instant now) { return false; }
         @Override public boolean failExpiredRunningJobExhausted(String jobId, String token, String err, Instant at) { return false; }
         @Override public void replaceRowErrorsInLineRange(String jobId, int minLine, int maxLine, List<ImportRowError> errors) {

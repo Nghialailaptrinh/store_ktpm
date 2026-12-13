@@ -82,9 +82,25 @@ class MySqlBackgroundJobConcurrencyIT {
     }
 
     @Test
-    void twoIndependentWorkerPoolsOnRealMySqlEnforceSingleLeasedOwnerAndStaleFencing() throws Exception {
+    void competingSweepSkipsLockedRetryAndRollbackRestoresMarker() {
+        Instant now = Instant.parse("2026-12-13T06:00:00Z");
+        String id = queuedImport(now);
+        txNodeA.executeWithoutResult(tx -> {
+            var owner = storeNodeA.tryClaimForExecution(id, "worker", now, Duration.ofSeconds(30));
+            assertThat(storeNodeA.releaseForRetry(id, owner.claimToken(), "retry", now)).isTrue();
+        });
+        txNodeA.executeWithoutResult(tx -> {
+            assertThat(storeNodeA.claimDueRetries(now, 1)).extracting(BackgroundJob::jobId).containsExactly(id);
+            txNodeB.executeWithoutResult(other -> assertThat(storeNodeB.claimDueRetries(now, 1)).isEmpty());
+            tx.setRollbackOnly();
+        });
+        txNodeB.executeWithoutResult(tx ->
+                assertThat(storeNodeB.claimDueRetries(now, 1)).extracting(BackgroundJob::jobId).containsExactly(id));
+        txNodeA.executeWithoutResult(tx -> assertThat(storeNodeA.claimDueRetries(now, 1)).isEmpty());
+    }
+
+    private String queuedImport(Instant t0) {
         String jobId = UUID.randomUUID().toString();
-        Instant t0 = Instant.parse("2026-12-13T06:00:00Z");
         txNodeA.executeWithoutResult(st -> storeNodeA.insert(new BackgroundJob(
                 jobId, BackgroundJobType.IMPORT_PRODUCTS, JobPriority.NORMAL, adminId,
                 BackgroundJobStatus.QUEUED, "BATCH_PARTIAL_SUCCESS",
@@ -93,7 +109,13 @@ class MySqlBackgroundJobConcurrencyIT {
                 null, null, null, 0, 3, null,
                 t0, null, null
         )));
+        return jobId;
+    }
 
+    @Test
+    void twoIndependentWorkerPoolsOnRealMySqlEnforceSingleLeasedOwnerAndStaleFencing() throws Exception {
+        Instant t0 = Instant.parse("2026-12-13T06:00:00Z");
+        String jobId = queuedImport(t0);
         CountDownLatch gate = new CountDownLatch(1);
         ExecutorService pool = Executors.newFixedThreadPool(4);
         try {

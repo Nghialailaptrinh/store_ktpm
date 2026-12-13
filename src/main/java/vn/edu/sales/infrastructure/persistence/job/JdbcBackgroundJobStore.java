@@ -481,6 +481,23 @@ public class JdbcBackgroundJobStore implements BackgroundJobStore {
     }
 
     @Override
+    public List<BackgroundJob> claimDueRetries(Instant now, int limit) {
+        return ReadWriteRoutingDataSource.withStrongConsistency(() -> {
+            List<BackgroundJob> due = jdbc.query("""
+                    SELECT * FROM background_jobs
+                    WHERE status = 'QUEUED' AND lease_expires_at IS NULL
+                      AND next_attempt_at <= ? AND attempt_count > 0
+                    ORDER BY next_attempt_at, job_id
+                    LIMIT ? FOR UPDATE SKIP LOCKED
+                    """, JOB_MAPPER, Timestamp.from(now), limit);
+            for (BackgroundJob job : due) {
+                jdbc.update("UPDATE background_jobs SET next_attempt_at = NULL WHERE job_id = ?", job.jobId());
+            }
+            return due;
+        });
+    }
+
+    @Override
     public boolean recoverExpiredRunningJobToQueued(
             String jobId,
             String expectedClaimToken,
@@ -492,14 +509,13 @@ public class JdbcBackgroundJobStore implements BackgroundJobStore {
                 SET status = 'QUEUED',
                     claim_token = NULL,
                     lease_expires_at = NULL,
-                    next_attempt_at = ?,
+                    next_attempt_at = NULL,
                     error_summary = ?
                 WHERE job_id = ?
                   AND status = 'RUNNING'
                   AND ((? IS NULL AND claim_token IS NULL) OR claim_token = ?)
                   AND (lease_expires_at IS NULL OR lease_expires_at <= ?)
                 """,
-                Timestamp.from(now),
                 truncateError(errorSummary),
                 jobId,
                 expectedClaimToken,

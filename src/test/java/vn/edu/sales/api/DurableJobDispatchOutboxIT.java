@@ -65,6 +65,32 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 class DurableJobDispatchOutboxIT {
 
+    @Autowired vn.edu.sales.application.service.BackgroundJobService jobs;
+
+    @Test
+    void dueRetrySurvivesLossOfOriginalDeliveryAndIsDispatchedOnlyOnce() throws Exception {
+        var result = mvc.perform(post("/api/admin/report-jobs")
+                        .header("Authorization", adminToken).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reportType\":\"REVENUE\",\"priority\":\"LOW\"}"))
+                .andExpect(status().isAccepted()).andReturn();
+        String id = json.readTree(result.getResponse().getContentAsString()).get("jobId").asText();
+        var original = outboxStore.claimBatchForPublishing("publisher", 1, Duration.ofSeconds(30)).get(0);
+        assertThat(outboxStore.markPublished(original, Instant.now())).isTrue();
+        var claim = jobStore.tryClaimForExecution(id, "worker", Instant.now(), Duration.ofSeconds(30));
+        assertThat(jobStore.releaseForRetry(id, claim.claimToken(), "temporary failure",
+                Instant.now().plusSeconds(60))).isTrue();
+        assertThat(jobs.recoverExpiredRunningJobs(10)).isZero();
+        // Simulate elapsed backoff after the original broker message has already been acknowledged.
+        jdbc.update("UPDATE background_jobs SET next_attempt_at = created_at WHERE job_id = ?", id);
+        assertThat(jobs.recoverExpiredRunningJobs(10)).isOne();
+        assertThat(jobs.recoverExpiredRunningJobs(10)).isZero();
+        var pending = outboxStore.claimBatchForPublishing("recovery", 10, Duration.ofSeconds(30));
+        assertThat(pending).hasSize(1);
+        assertThat(pending.get(0).routingKey()).isEqualTo(original.routingKey());
+        assertThat(pending.get(0).aggregateId()).isEqualTo(id);
+        assertThat(jobStore.findById(id).orElseThrow().attemptCount()).isOne();
+    }
+
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
     @Autowired JdbcTemplate jdbc;

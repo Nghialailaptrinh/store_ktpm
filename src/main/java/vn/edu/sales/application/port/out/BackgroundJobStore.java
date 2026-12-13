@@ -118,6 +118,9 @@ public interface BackgroundJobStore {
      */
     List<BackgroundJob> findExpiredRunningJobsForUpdate(Instant now, int limit);
 
+    /** Consume due retry markers in the same transaction that persists dispatch intents. */
+    List<BackgroundJob> claimDueRetries(Instant now, int limit);
+
     boolean recoverExpiredRunningJobToQueued(
             String jobId,
             String expectedClaimToken,

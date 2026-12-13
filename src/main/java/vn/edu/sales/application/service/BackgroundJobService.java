@@ -710,7 +710,7 @@ public class BackgroundJobService implements AutoCloseable {
     }
 
     /**
-     * Independent recovery sweep for {@code RUNNING} jobs whose worker crashed after claiming ownership.
+     * Recover expired executions and retries whose original delivery may already be acknowledged.
      * Re-queues jobs that still have remaining retry budget and marks exhausted jobs terminal {@code FAILED}.
      */
     public int recoverExpiredRunningJobs(int batchLimit) {
@@ -721,10 +721,10 @@ public class BackgroundJobService implements AutoCloseable {
         }
         List<JobWorkQueuePort.JobClaimCheckMessage> toRedispatch = transactions.execute(() -> {
             List<BackgroundJob> expired = jobStore.findExpiredRunningJobsForUpdate(now, Math.max(1, batchLimit));
-            if (expired.isEmpty()) {
-                return List.of();
-            }
             List<JobWorkQueuePort.JobClaimCheckMessage> recovered = new ArrayList<>();
+            for (BackgroundJob due : jobStore.claimDueRetries(now, Math.max(1, batchLimit))) {
+                recovered.add(toClaimCheckMessage(due));
+            }
             for (BackgroundJob stale : expired) {
                 if (stale.attemptCount() >= stale.maxAttempts()) {
                     jobStore.failExpiredRunningJobExhausted(
@@ -741,12 +741,13 @@ public class BackgroundJobService implements AutoCloseable {
                             now
                     );
                     if (moved) {
-                        JobWorkQueuePort.JobClaimCheckMessage msg = toClaimCheckMessage(stale);
-                        if (brokerDispatch) {
-                            outbox.enqueueJobDispatch(msg, workQueue.resolveTargetQueue(stale.priority()));
-                        }
-                        recovered.add(msg);
+                        recovered.add(toClaimCheckMessage(stale));
                     }
+                }
+            }
+            if (brokerDispatch) {
+                for (var msg : recovered) {
+                    outbox.enqueueJobDispatch(msg, workQueue.resolveTargetQueue(msg.priority()));
                 }
             }
             return recovered;
