@@ -35,6 +35,7 @@ class ProviderState:
         self.expected_api_key = os.environ.get("PROVIDER_EXPECTED_API_KEY", "").strip()
         self.fault_control_enabled = os.environ.get("SIMULATOR_FAULT_CONTROL_ENABLED", "false").lower() == "true"
         self.control_token = os.environ.get("SIMULATOR_CONTROL_TOKEN", "sim-test-control-token")
+        self.state_file = os.environ.get("SIMULATOR_STATE_FILE", "").strip()
 
         self.modes: dict[str, dict] = {
             "shipping": {"mode": "NORMAL", "delay_ms": 0, "transient_failures_left": 0},
@@ -53,8 +54,10 @@ class ProviderState:
         }
         self.shipments_by_order: dict[str, dict] = {}
         self.payments_by_idem_key: dict[str, dict] = {}
+        self.payment_fingerprints: dict[str, list] = {}
         self.emails_by_idem_key: dict[str, dict] = {}
         self.email_timestamps: deque[float] = deque()
+        self._load_persisted_state()
 
         self.legacy_orders: dict[str, dict] = {
             "LEG-2025-0001": {
@@ -74,6 +77,37 @@ class ProviderState:
             },
         }
 
+    def _load_persisted_state(self) -> None:
+        if not self.state_file or not os.path.isfile(self.state_file):
+            return
+        try:
+            with open(self.state_file, "r", encoding="utf-8") as fh:
+                raw = json.load(fh)
+            if isinstance(raw, dict):
+                self.shipments_by_order.update(raw.get("shipments_by_order") or {})
+                self.payments_by_idem_key.update(raw.get("payments_by_idem_key") or {})
+                self.payment_fingerprints.update(raw.get("payment_fingerprints") or {})
+                self.emails_by_idem_key.update(raw.get("emails_by_idem_key") or {})
+        except Exception:
+            return
+
+    def persist_locked(self) -> None:
+        if not self.state_file:
+            return
+        parent = os.path.dirname(os.path.abspath(self.state_file))
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        tmp_path = self.state_file + ".tmp"
+        snapshot = {
+            "shipments_by_order": self.shipments_by_order,
+            "payments_by_idem_key": self.payments_by_idem_key,
+            "payment_fingerprints": self.payment_fingerprints,
+            "emails_by_idem_key": self.emails_by_idem_key,
+        }
+        with open(tmp_path, "w", encoding="utf-8") as fh:
+            json.dump(snapshot, fh, ensure_ascii=False)
+        os.replace(tmp_path, self.state_file)
+
     def reset_for_test(self) -> None:
         with self.lock:
             for svc in self.modes:
@@ -82,8 +116,10 @@ class ProviderState:
                 self.stats[k] = 0
             self.shipments_by_order.clear()
             self.payments_by_idem_key.clear()
+            self.payment_fingerprints.clear()
             self.emails_by_idem_key.clear()
             self.email_timestamps.clear()
+            self.persist_locked()
 
 
 STATE = ProviderState()
@@ -312,6 +348,7 @@ class SimulatorHandler(BaseHTTPRequestHandler):
                         "hub_code": "HN-SORT-01",
                     }
                     STATE.shipments_by_order[order_code] = existing
+                    STATE.persist_locked()
             self._send_json(200, existing)
             return
 
@@ -327,6 +364,7 @@ class SimulatorHandler(BaseHTTPRequestHandler):
                     self._send_json(404, {"provider_error": "SHIPMENT_NOT_FOUND"})
                     return
                 shp["status_code"] = next_code
+                STATE.persist_locked()
             self._send_json(200, shp)
             return
 
@@ -346,6 +384,16 @@ class SimulatorHandler(BaseHTTPRequestHandler):
                 self._send_json(400, {"provider_error": "INVALID_CHARGE_PARAMETERS"})
                 return
 
+            fingerprint = [order_ref, amount_minor, currency, token]
+            with STATE.lock:
+                prev_fp = STATE.payment_fingerprints.get(idem_key)
+                if prev_fp is not None and prev_fp != fingerprint:
+                    self._send_json(409, {
+                        "provider_error": "IDEMPOTENCY_KEY_PAYLOAD_MISMATCH",
+                        "idempotency_key": idem_key,
+                    })
+                    return
+
             if token == "tok_decline":
                 declined = {
                     "provider_tx_id": "TX-DEC-" + uuid.uuid4().hex[:10].upper(),
@@ -356,13 +404,23 @@ class SimulatorHandler(BaseHTTPRequestHandler):
                     "decline_code": "CARD_DECLINED_BY_ISSUER",
                 }
                 with STATE.lock:
+                    prev_fp = STATE.payment_fingerprints.get(idem_key)
+                    if prev_fp is not None and prev_fp != fingerprint:
+                        self._send_json(409, {
+                            "provider_error": "IDEMPOTENCY_KEY_PAYLOAD_MISMATCH",
+                            "idempotency_key": idem_key,
+                        })
+                        return
+                    STATE.payment_fingerprints.setdefault(idem_key, fingerprint)
                     receipt = STATE.payments_by_idem_key.setdefault(idem_key, declined)
+                    STATE.persist_locked()
                 self._send_json(422 if receipt["tx_state"] == "DECLINED" else 200, receipt)
                 return
 
             def record_settled_before_slow_return() -> None:
                 with STATE.lock:
                     if idem_key not in STATE.payments_by_idem_key:
+                        STATE.payment_fingerprints[idem_key] = fingerprint
                         STATE.payments_by_idem_key[idem_key] = {
                             "provider_tx_id": "TX-" + uuid.uuid4().hex[:12].upper(),
                             "merchant_order_ref": order_ref,
@@ -370,6 +428,7 @@ class SimulatorHandler(BaseHTTPRequestHandler):
                             "iso_currency": currency,
                             "tx_state": "SETTLED",
                         }
+                        STATE.persist_locked()
 
             if not self._apply_fault_policy("payment", before_sleep_hook=record_settled_before_slow_return):
                 return
@@ -410,6 +469,7 @@ class SimulatorHandler(BaseHTTPRequestHandler):
                 }
                 if idem_key:
                     STATE.emails_by_idem_key[idem_key] = receipt
+                    STATE.persist_locked()
             self._send_json(200, receipt)
             return
 

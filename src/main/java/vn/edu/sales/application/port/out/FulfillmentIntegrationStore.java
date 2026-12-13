@@ -33,6 +33,10 @@ public interface FulfillmentIntegrationStore {
 
     void reserveShipment(Long orderId);
 
+    boolean hasShipmentReservation(Long orderId);
+
+    void releaseShipmentReservationIfUnconfirmed(Long orderId);
+
     void upsertShipment(Shipment shipment);
 
     Optional<Shipment> findShipmentByOrderId(Long orderId);

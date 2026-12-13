@@ -2,6 +2,7 @@ package vn.edu.sales.infrastructure.integration;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import vn.edu.sales.application.port.out.PaymentGatewayPort;
+import vn.edu.sales.domain.exception.BusinessConflictException;
 import vn.edu.sales.domain.model.PaymentStatus;
 
 import java.math.BigDecimal;
@@ -52,14 +53,18 @@ public class PaymentAclAdapter implements PaymentGatewayPort {
                             applyTimeout
                     )
             );
-            return translateChargeResponse(resp);
+            return translateChargeResponse(resp, command.orderCode());
         } catch (ProviderClientException clientEx) {
+            if (clientEx.httpStatus() == 409) {
+                throw new BusinessConflictException(
+                        "Xung đột Idempotency-Key tại cổng thanh toán: thông số giao dịch không khớp lần gửi ban đầu"
+                );
+            }
             if (clientEx.httpStatus() == 422) {
                 JsonNode err = clientEx.errorPayload();
-                ChargeOutcome outcome = translateChargeResponse(err);
+                ChargeOutcome outcome = translateChargeResponse(err, command.orderCode());
                 if (outcome.status() != PaymentStatus.FAILED
-                        || !command.currency().equals(outcome.currency())
-                        || !command.orderCode().equals(err.path("merchant_order_ref").asText())) {
+                        || !command.currency().equals(outcome.currency())) {
                     throw new IllegalArgumentException("Invalid provider decline receipt");
                 }
                 return outcome;
@@ -90,11 +95,22 @@ public class PaymentAclAdapter implements PaymentGatewayPort {
     }
 
     public static ChargeOutcome translateChargeResponse(JsonNode resp) {
+        return translateChargeResponse(resp, null);
+    }
+
+    public static ChargeOutcome translateChargeResponse(JsonNode resp, String expectedOrderCode) {
+        if (resp == null || !resp.isObject()) {
+            throw new IllegalArgumentException("ACL từ chối biên lai thanh toán rỗng hoặc sai định dạng JSON");
+        }
         String txState = resp.path("tx_state").asText("").trim().toUpperCase(Locale.ROOT);
         String txId = resp.path("provider_tx_id").asText("").trim();
         String isoCurrency = resp.path("iso_currency").asText("").trim().toUpperCase(Locale.ROOT);
+        String merchantRef = resp.path("merchant_order_ref").asText("").trim();
         if (!resp.path("provider_tx_id").isTextual() || txId.isEmpty() || !"VND".equals(isoCurrency)) {
             throw new IllegalArgumentException("ACL từ chối phản hồi thanh toán sai provider_tx_id hoặc iso_currency");
+        }
+        if (expectedOrderCode != null && !expectedOrderCode.isBlank() && !expectedOrderCode.equals(merchantRef)) {
+            throw new IllegalArgumentException("ACL từ chối biên lai thanh toán sai merchant_order_ref");
         }
         if ("SETTLED".equals(txState)) {
             if (!resp.hasNonNull("approved_amount_minor") || !resp.get("approved_amount_minor").isIntegralNumber()) {

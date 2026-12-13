@@ -51,6 +51,14 @@ public class AdminIntegrationController {
         return integrations.createOrSyncShipment(authentication.getName(), id, true);
     }
 
+    @PostMapping("/orders/{id}/shipment/reconcile")
+    public OrderFulfillmentView reconcileShipmentAsAdmin(
+            Authentication authentication,
+            @PathVariable Long id
+    ) {
+        return integrations.reconcileShipment(authentication.getName(), id, true);
+    }
+
     @PostMapping("/legacy-orders/{legacyCode}/import")
     public LegacyOrderSnapshot importLegacyOrder(
             Authentication authentication,

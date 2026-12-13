@@ -137,6 +137,26 @@ public class JdbcFulfillmentIntegrationStore implements FulfillmentIntegrationSt
     }
 
     @Override
+    public boolean hasShipmentReservation(Long orderId) {
+        return ReadWriteRoutingDataSource.withStrongConsistency(() ->
+                !jdbc.queryForList("SELECT order_id FROM shipment_requests WHERE order_id = ?",
+                        Long.class, orderId).isEmpty()
+        );
+    }
+
+    @Override
+    public void releaseShipmentReservationIfUnconfirmed(Long orderId) {
+        ReadWriteRoutingDataSource.withStrongConsistency(() -> {
+            jdbc.update("""
+                    DELETE FROM shipment_requests
+                    WHERE order_id = ?
+                      AND NOT EXISTS (SELECT 1 FROM shipments WHERE order_id = ?)
+                    """, orderId, orderId);
+            return null;
+        });
+    }
+
+    @Override
     public void upsertShipment(Shipment s) {
         int updated = jdbc.update("""
                 UPDATE shipments

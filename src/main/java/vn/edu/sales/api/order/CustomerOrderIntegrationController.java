@@ -69,6 +69,14 @@ public class CustomerOrderIntegrationController {
         return integrations.createOrSyncShipment(authentication.getName(), id, false);
     }
 
+    @PostMapping("/{id}/shipment/reconcile")
+    public OrderFulfillmentView reconcileOrderShipment(
+            Authentication authentication,
+            @PathVariable Long id
+    ) {
+        return integrations.reconcileShipment(authentication.getName(), id, false);
+    }
+
     public record ShippingQuoteRequest(
             @NotBlank @Size(max = 500) String destinationAddress,
             @Min(1) @Max(500) int itemCount

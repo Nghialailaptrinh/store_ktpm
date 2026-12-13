@@ -4,6 +4,8 @@ import java.time.Instant;
 
 public interface ProcessedEventStore {
 
+    boolean isAlreadyProcessed(String consumerName, String eventId);
+
     /**
      * Atomically records `(consumerName, eventId)` inside the current DB transaction.
      *

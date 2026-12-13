@@ -138,7 +138,7 @@ public class OrderIntegrationService {
         String safeToken = (paymentToken == null || paymentToken.isBlank()) ? "tok_ok" : paymentToken.trim();
 
         // Phase 1: Short DB Transaction — validate ownership, server-authoritative amount, and guard against duplicate/UNKNOWN charge
-        record PreparedPayment(Order order, PaymentRecord pendingRecord, boolean reuseExisting) {}
+        record PreparedPayment(Order order, PaymentRecord pendingRecord, boolean reuseExisting, boolean resumedExpiredLease) {}
         PreparedPayment prepared = transactions.execute(() -> {
             Order order = orders.findByIdForUpdate(orderId)
                     .filter(found -> found.userId().equals(customer.id()))
@@ -151,10 +151,10 @@ public class OrderIntegrationService {
                 PaymentRecord latest = latestOpt.get();
                 if (latest.status() == PaymentStatus.PENDING
                         && fulfillmentStore.renewPendingSubmission(latest.paymentId(), Instant.now(clock), PAYMENT_SUBMISSION_LEASE)) {
-                    return new PreparedPayment(order, latest, false);
+                    return new PreparedPayment(order, latest, false, true);
                 }
                 if (latest.status() == PaymentStatus.CONFIRMED || latest.status() == PaymentStatus.PENDING) {
-                    return new PreparedPayment(order, latest, true);
+                    return new PreparedPayment(order, latest, true, false);
                 }
                 if (latest.status() == PaymentStatus.UNKNOWN) {
                     throw new BusinessConflictException(
@@ -182,7 +182,7 @@ public class OrderIntegrationService {
                     now
             );
             fulfillmentStore.insertPayment(pending);
-            return new PreparedPayment(order, pending, false);
+            return new PreparedPayment(order, pending, false, false);
         });
 
         if (prepared.reuseExisting()) {
@@ -193,11 +193,21 @@ public class OrderIntegrationService {
         PaymentRecord pending = prepared.pendingRecord();
         Order order = prepared.order();
         try {
+            if (prepared.resumedExpiredLease()) {
+                // Reconcile first before re-posting charge so an already-settled or declined provider transaction
+                // is recovered faithfully without allowing a new request payload/token to alter the original intent.
+                Optional<PaymentGatewayPort.ChargeOutcome> existingRemote =
+                        paymentGateway.lookupByIdempotencyKey(pending.idempotencyKey());
+                if (existingRemote.isPresent()) {
+                    recordOutcome(order, pending, existingRemote.get());
+                    return fulfillmentStore.findPayment(pending.paymentId()).orElseThrow();
+                }
+            }
             PaymentGatewayPort.ChargeOutcome outcome = paymentGateway.charge(
                     new PaymentGatewayPort.ChargeCommand(
                             order.orderCode(),
-                            order.totalAmount(),
-                            "VND",
+                            pending.amount(),
+                            pending.currency(),
                             safeToken,
                             pending.idempotencyKey()
                     )
@@ -260,17 +270,18 @@ public class OrderIntegrationService {
 
     private void recordOutcome(Order order, PaymentRecord attempt, PaymentGatewayPort.ChargeOutcome outcome) {
         if (outcome.status() == PaymentStatus.CONFIRMED) {
-            validateApprovedAmountAndCurrency(order.totalAmount(), outcome);
+            validateApprovedAmountAndCurrency(attempt.amount(), outcome);
         }
         Instant now = Instant.now(clock);
         transactions.execute(() -> {
+            orders.findByIdForUpdate(order.id()).orElseThrow();
             boolean changed = fulfillmentStore.updatePaymentOutcome(attempt.paymentId(), outcome.status(),
                     outcome.providerTransactionId(), outcome.declineReason(), now);
             if (changed && outcome.status() == PaymentStatus.CONFIRMED) {
                 outbox.enqueue("PaymentConfirmed", "payment.confirmed", "ORDER", String.valueOf(order.id()),
                         now.toEpochMilli(), Map.of("orderId", order.id(), "orderCode", order.orderCode(),
                                 "userId", order.userId(), "paymentId", attempt.paymentId(),
-                                "providerTxId", outcome.providerTransactionId(), "amount", order.totalAmount()));
+                                "providerTxId", outcome.providerTransactionId(), "amount", attempt.amount()));
             }
             return null;
         });
@@ -312,14 +323,75 @@ public class OrderIntegrationService {
                             existingLocal.get().shippingFee()
                     ));
         } else {
-            remoteShipment = shippingGateway.createOrGetShipment(
-                    order.id(),
-                    order.orderCode(),
-                    new ShippingAddress(order.recipientName(), order.recipientPhone(), order.shippingAddress()),
-                    fee
-            );
+            try {
+                remoteShipment = shippingGateway.createOrGetShipment(
+                        order.id(),
+                        order.orderCode(),
+                        new ShippingAddress(order.recipientName(), order.recipientPhone(), order.shippingAddress()),
+                        fee
+                );
+            } catch (RuntimeException createErr) {
+                Optional<Shipment> recovered = tryReconcileDanglingShipmentReservation(order);
+                if (recovered.isPresent()) {
+                    return recovered.get();
+                }
+                throw createErr;
+            }
         }
 
+        return persistVerifiedShipment(order, existingLocal, remoteShipment);
+    }
+
+    public OrderFulfillmentView reconcileShipment(String actorEmail, Long orderId, boolean adminActor) {
+        Order order;
+        if (adminActor) {
+            requireActiveAdmin(actorEmail);
+            order = orders.findById(orderId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đơn hàng: " + orderId));
+        } else {
+            User customer = requireActiveUser(actorEmail);
+            order = requireOwnedOrder(customer.id(), orderId);
+        }
+        if (fulfillmentStore.findShipmentByOrderId(orderId).isEmpty()
+                && fulfillmentStore.hasShipmentReservation(orderId)) {
+            Optional<Shipment> verifiedAtCarrier = shippingGateway.fetchShipmentByOrderCode(order.id(), order.orderCode());
+            if (verifiedAtCarrier.isPresent()) {
+                persistVerifiedShipment(order, Optional.empty(), verifiedAtCarrier.get());
+            } else {
+                releaseReservationWithOrderLock(order.id());
+            }
+        }
+        return buildFulfillmentView(order);
+    }
+
+    private Optional<Shipment> tryReconcileDanglingShipmentReservation(Order order) {
+        try {
+            Optional<Shipment> verifiedAtCarrier = shippingGateway.fetchShipmentByOrderCode(order.id(), order.orderCode());
+            if (verifiedAtCarrier.isPresent()) {
+                return Optional.of(persistVerifiedShipment(order, Optional.empty(), verifiedAtCarrier.get()));
+            }
+            // Explicit HTTP 404 from carrier is positive business proof that no waybill was created -> release reservation
+            releaseReservationWithOrderLock(order.id());
+            return Optional.empty();
+        } catch (RuntimeException indeterminateLookup) {
+            // Carrier status remains indeterminate (503 / timeout / circuit open): NEVER release reservation blindly!
+            return Optional.empty();
+        }
+    }
+
+    private void releaseReservationWithOrderLock(Long orderId) {
+        transactions.execute(() -> {
+            orders.findByIdForUpdate(orderId).orElseThrow();
+            fulfillmentStore.releaseShipmentReservationIfUnconfirmed(orderId);
+            return null;
+        });
+    }
+
+    private Shipment persistVerifiedShipment(
+            Order order,
+            Optional<Shipment> existingLocal,
+            Shipment remoteShipment
+    ) {
         Instant now = Instant.now(clock);
         Shipment toPersist = new Shipment(
                 existingLocal.map(Shipment::shipmentId).orElseGet(() -> UUID.randomUUID().toString()),
@@ -334,14 +406,14 @@ public class OrderIntegrationService {
                 now
         );
         transactions.execute(() -> {
-            orders.findByIdForUpdate(orderId).orElseThrow();
-            Optional<Shipment> current = fulfillmentStore.findShipmentByOrderId(orderId);
+            orders.findByIdForUpdate(order.id()).orElseThrow();
+            Optional<Shipment> current = fulfillmentStore.findShipmentByOrderId(order.id());
             if (current.isEmpty() || current.get().status().canAdvanceTo(toPersist.status())) {
                 fulfillmentStore.upsertShipment(toPersist);
             }
             return null;
         });
-        return fulfillmentStore.findShipmentByOrderId(orderId).orElseThrow();
+        return fulfillmentStore.findShipmentByOrderId(order.id()).orElseThrow();
     }
 
     public LegacyOrderSnapshot importLegacyOrder(String actorEmail, String legacyOrderCode) {

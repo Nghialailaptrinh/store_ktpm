@@ -523,31 +523,53 @@ public class RabbitMessagingCoordinator implements MessagingOperationsPort, Init
         }
 
         Exception lastException = null;
+        boolean postExternalMark = subscriber.requiresExternalCompletionBeforeProcessedMark(envelope);
         for (int attempt = 1; attempt <= maxConsumerAttempts; attempt++) {
             try {
-                Boolean newlyProcessed = transactionRunner.execute(() -> {
-                    boolean firstTime = processedEvents.tryRecordProcessed(
+                if (postExternalMark) {
+                    if (processedEvents.isAlreadyProcessed(queueName, envelope.eventId())) {
+                        consumerDuplicateCount.incrementAndGet();
+                        lastException = null;
+                        break;
+                    }
+                    subscriber.afterCommitOutsideTransaction(envelope);
+                    Boolean recorded = transactionRunner.execute(() -> processedEvents.tryRecordProcessed(
                             queueName,
                             envelope.eventId(),
                             envelope.eventType(),
                             envelope.aggregateId(),
                             envelope.aggregateVersion(),
                             Instant.now()
-                    );
-                    if (!firstTime) {
-                        return Boolean.FALSE;
+                    ));
+                    if (Boolean.TRUE.equals(recorded)) {
+                        consumerProcessedCount.incrementAndGet();
+                    } else {
+                        consumerDuplicateCount.incrementAndGet();
                     }
-                    subscriber.processInTransaction(envelope);
-                    return Boolean.TRUE;
-                });
-
-                if (Boolean.TRUE.equals(newlyProcessed)) {
-                    consumerProcessedCount.incrementAndGet();
                 } else {
-                    consumerDuplicateCount.incrementAndGet();
-                }
+                    Boolean newlyProcessed = transactionRunner.execute(() -> {
+                        boolean firstTime = processedEvents.tryRecordProcessed(
+                                queueName,
+                                envelope.eventId(),
+                                envelope.eventType(),
+                                envelope.aggregateId(),
+                                envelope.aggregateVersion(),
+                                Instant.now()
+                        );
+                        if (!firstTime) {
+                            return Boolean.FALSE;
+                        }
+                        subscriber.processInTransaction(envelope);
+                        return Boolean.TRUE;
+                    });
 
-                subscriber.afterCommitOutsideTransaction(envelope);
+                    if (Boolean.TRUE.equals(newlyProcessed)) {
+                        consumerProcessedCount.incrementAndGet();
+                        subscriber.afterCommitOutsideTransaction(envelope);
+                    } else {
+                        consumerDuplicateCount.incrementAndGet();
+                    }
+                }
 
                 lastException = null;
                 break;

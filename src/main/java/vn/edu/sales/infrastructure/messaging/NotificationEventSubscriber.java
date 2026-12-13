@@ -173,6 +173,11 @@ public class NotificationEventSubscriber implements TransactionalEventSubscriber
     }
 
     @Override
+    public boolean requiresExternalCompletionBeforeProcessedMark(DomainEventEnvelope env) {
+        return "EmailDeliveryRequested".equals(env.eventType());
+    }
+
+    @Override
     public void afterCommitOutsideTransaction(DomainEventEnvelope env) {
         if (!"EmailDeliveryRequested".equals(env.eventType())) return;
         String subject = (String) env.payload().get("subject");

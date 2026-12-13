@@ -14,16 +14,24 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import vn.edu.sales.application.port.out.PaymentGatewayPort;
 import vn.edu.sales.application.port.out.ProductRepository;
 import vn.edu.sales.application.port.out.TokenProvider;
 import vn.edu.sales.application.port.out.UserRepository;
+import vn.edu.sales.application.service.OrderIntegrationService;
 import vn.edu.sales.application.service.OrderService;
+import vn.edu.sales.domain.exception.BusinessConflictException;
 import vn.edu.sales.domain.model.Order;
+import vn.edu.sales.domain.model.OrderStatus;
+import vn.edu.sales.domain.model.PaymentRecord;
+import vn.edu.sales.domain.model.PaymentStatus;
 import vn.edu.sales.domain.model.Product;
 import vn.edu.sales.domain.model.ProductStatus;
 import vn.edu.sales.domain.model.Role;
+import vn.edu.sales.domain.model.ShipmentStatus;
 import vn.edu.sales.domain.model.User;
 import vn.edu.sales.domain.model.UserStatus;
+import vn.edu.sales.infrastructure.integration.PaymentAclAdapter;
 import vn.edu.sales.infrastructure.integration.ProviderResilienceCoordinator;
 
 import java.math.BigDecimal;
@@ -86,6 +94,7 @@ class ExternalIntegrationResilienceApiIT {
     private static final String SIM_BASE = "http://127.0.0.1:" + SIM_PORT;
     private static final String CONTROL_TOKEN = "it-sim-secret-token";
     private static Process simulatorProcess;
+    private static Path simulatorStateFile;
     private static HttpClient rawHttp;
 
     @Autowired MockMvc mvc;
@@ -94,6 +103,8 @@ class ExternalIntegrationResilienceApiIT {
     @Autowired UserRepository users;
     @Autowired ProductRepository products;
     @Autowired OrderService orderService;
+    @Autowired OrderIntegrationService integrationService;
+    @Autowired PaymentGatewayPort paymentGateway;
     @Autowired TokenProvider tokens;
     @Autowired ProviderResilienceCoordinator resilience;
 
@@ -108,6 +119,11 @@ class ExternalIntegrationResilienceApiIT {
     @BeforeAll
     static void startExternalSimulatorProcess() throws Exception {
         rawHttp = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
+        simulatorStateFile = java.nio.file.Files.createTempFile("store-sim-state-", ".json");
+        launchSimulatorProcess();
+    }
+
+    private static void launchSimulatorProcess() throws Exception {
         String pythonExe = Path.of("C:\\Users\\admin\\AppData\\Local\\Python\\pythoncore-3.14-64\\python.exe").toFile().isFile()
                 ? "C:\\Users\\admin\\AppData\\Local\\Python\\pythoncore-3.14-64\\python.exe"
                 : "python";
@@ -119,6 +135,7 @@ class ExternalIntegrationResilienceApiIT {
         pb.environment().put("SIMULATOR_PORT", String.valueOf(SIM_PORT));
         pb.environment().put("SIMULATOR_FAULT_CONTROL_ENABLED", "true");
         pb.environment().put("SIMULATOR_CONTROL_TOKEN", CONTROL_TOKEN);
+        pb.environment().put("SIMULATOR_STATE_FILE", simulatorStateFile.toAbsolutePath().toString());
         pb.redirectErrorStream(true);
         simulatorProcess = pb.start();
 
@@ -146,6 +163,12 @@ class ExternalIntegrationResilienceApiIT {
         if (simulatorProcess != null) {
             simulatorProcess.destroyForcibly();
         }
+        if (simulatorStateFile != null) {
+            try {
+                java.nio.file.Files.deleteIfExists(simulatorStateFile);
+            } catch (Exception ignored) {
+            }
+        }
     }
 
     @BeforeEach
@@ -156,7 +179,7 @@ class ExternalIntegrationResilienceApiIT {
         resilience.resetAllMetricsAndBreakers();
 
         for (String table : List.of(
-                "legacy_order_imports", "shipments", "payments",
+                "legacy_order_imports", "shipment_requests", "shipments", "payments",
                 "import_job_committed_skus", "import_job_row_errors", "background_jobs",
                 "activity_audit_logs", "notifications", "consumer_aggregate_versions", "processed_events", "outbox_events",
                 "product_images", "user_avatars", "upload_sessions",
@@ -475,6 +498,181 @@ class ExternalIntegrationResilienceApiIT {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    @Test
+    void verifiesPaymentCrashScenariosAThroughJSimulatorRestartAndSafeShippingReservationRelease() throws Exception {
+        // --- Scenarios B, D, E, F, I, J & Real Simulator Process Restart ---
+        Order orderB = orderService.create(
+                alice.email(), "Alice", "0901112222", "Hà Nội",
+                List.of(new OrderService.CreateLine(product.id(), 1))
+        );
+        String payIdB = UUID.randomUUID().toString();
+        String idemKeyB = "PAY-" + orderB.orderCode() + "-ATT-1";
+        jdbc.update("""
+                INSERT INTO payments(payment_id, order_id, user_id, amount, currency, status, idempotency_key, created_at, updated_at)
+                VALUES (?, ?, ?, ?, 'VND', 'UNKNOWN', ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                """, payIdB, orderB.id(), alice.id(), orderB.totalAmount(), idemKeyB);
+
+        // Scenario F: Provider temporarily returns 404 (charge not yet visible) -> reconcile keeps UNKNOWN (never falsely marks FAILED!)
+        PaymentRecord stillUnknown = integrationService.reconcilePayment(alice.email(), orderB.id(), false);
+        assertThat(stillUnknown.status()).isEqualTo(PaymentStatus.UNKNOWN);
+
+        // Scenario B: Provider settled charge, Store crashed before DB update, AND Simulator restarts from persisted state!
+        PaymentGatewayPort.ChargeOutcome settledAtProvider = paymentGateway.charge(new PaymentGatewayPort.ChargeCommand(
+                orderB.orderCode(), orderB.totalAmount(), "VND", "tok_ok", idemKeyB
+        ));
+        assertThat(settledAtProvider.status()).isEqualTo(PaymentStatus.CONFIRMED);
+
+        // Scenario J: Reusing the SAME X-Idempotency-Key with mutated parameters (different amount or token) is rejected with 409!
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> paymentGateway.charge(new PaymentGatewayPort.ChargeCommand(
+                orderB.orderCode(), orderB.totalAmount().add(BigDecimal.TEN), "VND", "tok_ok", idemKeyB
+        ))).isInstanceOf(BusinessConflictException.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> paymentGateway.charge(new PaymentGatewayPort.ChargeCommand(
+                orderB.orderCode(), orderB.totalAmount(), "VND", "tok_decline", idemKeyB
+        ))).isInstanceOf(BusinessConflictException.class);
+
+        // Kill and restart external simulator process -> persisted state survives restart!
+        simulatorProcess.destroyForcibly();
+        simulatorProcess.waitFor();
+        launchSimulatorProcess();
+
+        // Scenarios D & E: Concurrent reconcile across multiple threads racing against cancelMine!
+        var gate = new java.util.concurrent.CountDownLatch(1);
+        ExecutorService racePool = Executors.newFixedThreadPool(4);
+        try {
+            Future<PaymentRecord> rec1 = racePool.submit(() -> {
+                gate.await();
+                return integrationService.reconcilePayment(alice.email(), orderB.id(), false);
+            });
+            Future<PaymentRecord> rec2 = racePool.submit(() -> {
+                gate.await();
+                return integrationService.reconcilePayment(admin.email(), orderB.id(), true);
+            });
+            Future<Throwable> cancelAttempt = racePool.submit(() -> {
+                gate.await();
+                try {
+                    orderService.cancelMine(alice.email(), orderB.id());
+                    return null;
+                } catch (Throwable t) {
+                    return t;
+                }
+            });
+            gate.countDown();
+
+            assertThat(rec1.get().status()).isEqualTo(PaymentStatus.CONFIRMED);
+            assertThat(rec2.get().status()).isEqualTo(PaymentStatus.CONFIRMED);
+            assertThat(cancelAttempt.get()).isInstanceOf(BusinessConflictException.class);
+        } finally {
+            racePool.shutdownNow();
+        }
+        assertThat(orderService.getMineById(alice.email(), orderB.id()).status()).isEqualTo(OrderStatus.PENDING);
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM outbox_events WHERE event_type='PaymentConfirmed' AND aggregate_id=?",
+                Integer.class, String.valueOf(orderB.id())
+        )).isEqualTo(1);
+
+        // Scenario I: Expired PENDING lease where provider ALREADY settled -> retry with different token reconciles original SETTLED intent!
+        Order orderI = orderService.create(
+                alice.email(), "Alice", "0901112222", "Hà Nội",
+                List.of(new OrderService.CreateLine(product.id(), 1))
+        );
+        String payIdI = UUID.randomUUID().toString();
+        String idemKeyI = "PAY-" + orderI.orderCode() + "-ATT-1";
+        jdbc.update("""
+                INSERT INTO payments(payment_id, order_id, user_id, amount, currency, status, idempotency_key, created_at, updated_at)
+                VALUES (?, ?, ?, ?, 'VND', 'PENDING', ?, ?, ?)
+                """,
+                payIdI, orderI.id(), alice.id(), orderI.totalAmount(), idemKeyI,
+                java.sql.Timestamp.from(java.time.Instant.now().minusSeconds(200)),
+                java.sql.Timestamp.from(java.time.Instant.now().minusSeconds(200)));
+        paymentGateway.charge(new PaymentGatewayPort.ChargeCommand(
+                orderI.orderCode(), orderI.totalAmount(), "VND", "tok_ok", idemKeyI
+        ));
+        // Even if retry request passes tok_decline, reconcile-first recovers the already-SETTLED payment!
+        PaymentRecord recoveredI = integrationService.initiateTrialPayment(alice.email(), orderI.id(), "tok_decline");
+        assertThat(recoveredI.status()).isEqualTo(PaymentStatus.CONFIRMED);
+
+        // Scenarios G & H: ACL rejects corrupt receipt / wrong order ref, and service rejects mismatched approved amount!
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> PaymentAclAdapter.translateChargeResponse(
+                json.readTree("{\"provider_tx_id\":\"\",\"iso_currency\":\"VND\",\"tx_state\":\"SETTLED\",\"approved_amount_minor\":100}"),
+                "ORD-1"
+        )).isInstanceOf(IllegalArgumentException.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> PaymentAclAdapter.translateChargeResponse(
+                json.readTree("{\"provider_tx_id\":\"TX-1\",\"merchant_order_ref\":\"WRONG-ORD\",\"iso_currency\":\"VND\",\"tx_state\":\"SETTLED\",\"approved_amount_minor\":100}"),
+                "ORD-1"
+        )).isInstanceOf(IllegalArgumentException.class);
+
+        Order orderH = orderService.create(
+                alice.email(), "Alice", "0901112222", "Hà Nội",
+                List.of(new OrderService.CreateLine(product.id(), 2))
+        );
+        String idemKeyH = "PAY-" + orderH.orderCode() + "-ATT-1";
+        // Seed provider with wrong amount (1 item instead of 2) under idemKeyH, then reconcile -> 409 BusinessConflictException!
+        paymentGateway.charge(new PaymentGatewayPort.ChargeCommand(
+                orderH.orderCode(), product.price(), "VND", "tok_ok", idemKeyH
+        ));
+        jdbc.update("""
+                INSERT INTO payments(payment_id, order_id, user_id, amount, currency, status, idempotency_key, created_at, updated_at)
+                VALUES (?, ?, ?, ?, 'VND', 'UNKNOWN', ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                """, UUID.randomUUID().toString(), orderH.id(), alice.id(), orderH.totalAmount(), idemKeyH);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                integrationService.reconcilePayment(alice.email(), orderH.id(), false)
+        ).isInstanceOf(BusinessConflictException.class);
+
+        // --- Shipping F04.2: Reservation safety during outage, release ONLY on confirmed 404, and stale status guard ---
+        Order shipOrder = orderService.create(
+                alice.email(), "Alice", "0901112222", "Hà Nội",
+                List.of(new OrderService.CreateLine(product.id(), 1))
+        );
+        int stockAfterCreate = products.findById(product.id()).orElseThrow().stockQuantity();
+
+        // Pre-seed reservation while carrier is down (503) -> cancel MUST be blocked because carrier state is unknown!
+        jdbc.update("INSERT INTO shipment_requests(order_id) VALUES (?)", shipOrder.id());
+        controlSimulator(Map.of("service", "shipping", "mode", "PERSISTENT_FAILURE"));
+        resilience.resetAllMetricsAndBreakers();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                orderService.cancelMine(alice.email(), shipOrder.id())
+        ).isInstanceOf(BusinessConflictException.class);
+
+        // Carrier recovers and returns explicit 404 SHIPMENT_NOT_FOUND -> reconcile releases reservation -> cancel succeeds & restores stock!
+        controlSimulator(Map.of("service", "shipping", "mode", "NORMAL"));
+        resilience.resetAllMetricsAndBreakers();
+        mvc.perform(post("/api/orders/" + shipOrder.id() + "/shipment/reconcile")
+                        .header("Authorization", aliceToken))
+                .andExpect(status().isOk());
+        Order cancelledOrder = orderService.cancelMine(alice.email(), shipOrder.id());
+        assertThat(cancelledOrder.status()).isEqualTo(OrderStatus.CANCELLED);
+        assertThat(products.findById(product.id()).orElseThrow().stockQuantity()).isEqualTo(stockAfterCreate + 1);
+
+        // Stale carrier status protection: local shipment in IN_TRANSIT is NEVER regressed to WAITING_PICKUP!
+        Order transitOrder = orderService.create(
+                alice.email(), "Alice", "0901112222", "Hà Nội",
+                List.of(new OrderService.CreateLine(product.id(), 1))
+        );
+        mvc.perform(post("/api/orders/" + transitOrder.id() + "/shipment").header("Authorization", aliceToken))
+                .andExpect(status().isOk());
+        // Advance carrier to IN_TRANSIT, sync Store to IN_TRANSIT
+        rawHttp.send(
+                HttpRequest.newBuilder(URI.create(SIM_BASE + "/ext/shipping/v1/shipments/" + transitOrder.orderCode() + "/advance"))
+                        .header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString("{\"status_code\":\"IN_TRANSIT\"}", StandardCharsets.UTF_8))
+                        .build(),
+                HttpResponse.BodyHandlers.ofString()
+        );
+        assertThat(integrationService.createOrSyncShipment(alice.email(), transitOrder.id(), false).status())
+                .isEqualTo(ShipmentStatus.SHIPPING);
+
+        // Force carrier backwards to WAITING_PICKUP -> Store refuses regression and preserves SHIPPING!
+        rawHttp.send(
+                HttpRequest.newBuilder(URI.create(SIM_BASE + "/ext/shipping/v1/shipments/" + transitOrder.orderCode() + "/advance"))
+                        .header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString("{\"status_code\":\"WAITING_PICKUP\"}", StandardCharsets.UTF_8))
+                        .build(),
+                HttpResponse.BodyHandlers.ofString()
+        );
+        assertThat(integrationService.createOrSyncShipment(alice.email(), transitOrder.id(), false).status())
+                .isEqualTo(ShipmentStatus.SHIPPING);
     }
 
     private void controlSimulator(Map<String, Object> body) throws Exception {
