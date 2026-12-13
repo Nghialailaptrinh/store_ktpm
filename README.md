@@ -1,6 +1,8 @@
-# Single Store E-Commerce System (Pha 2 Full-Stack & Distributed Edge/DB Patterns)
+# Single Store E-Commerce System
 
-Hệ thống thương mại điện tử một cửa hàng gồm **Backend Modular Monolith + Clean Architecture (Spring Boot 3.5 / Java 21)**, **Frontend + Customer/Admin BFF (Next.js 16 / React 19 / TypeScript)**, **Nginx Gatekeeper & API Gateway**, **MySQL 8.4 Primary–Replica (GTID Replication + Read/Write Splitting)** và **Observability Sidecar**.
+> [Biên bản nghiệm thu ngày 13/12/2026](docs/phase3/release-acceptance.md) phân biệt kết quả theo commit, lỗi còn mở và cách chạy lại. Chưa đủ bằng chứng phát hành.
+
+Hệ thống thương mại điện tử một cửa hàng gồm **Backend monolith tổ chức theo tầng và port/adapter (Spring Boot 3.5 / Java 21)**, **Frontend + Customer/Admin BFF (Next.js 16 / React 19 / TypeScript)**, **Nginx Gatekeeper & API Gateway**, **MySQL 8.4 Primary–Replica (GTID Replication + Read/Write Splitting)** và **Observability Sidecar**.
 
 - Đặc tả bài toán gốc: [Đặc tả Google Docs](https://docs.google.com/document/d/1xJSMMyIZH-bQcznc303Pgg2bISfpnnQMS04c3AmLzeQ/edit?tab=t.0#heading=h.bu5gafmtg044)
 - Bảng phân công công việc nhóm Pha 2:
