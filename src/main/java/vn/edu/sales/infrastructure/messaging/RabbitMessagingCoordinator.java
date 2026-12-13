@@ -273,9 +273,14 @@ public class RabbitMessagingCoordinator implements MessagingOperationsPort, Init
         }
     }
 
-    private void ensureListenersRunning() {
+    private final java.util.Set<String> pausedQueues = new java.util.HashSet<>();
+
+    private synchronized void ensureListenersRunning() {
         if (consumersEnabled) {
             for (Map.Entry<String, TransactionalEventSubscriber> entry : subscribers.entrySet()) {
+                if (pausedQueues.contains(entry.getKey())) {
+                    continue;
+                }
                 SimpleMessageListenerContainer existing = listenerContainers.get(entry.getKey());
                 if (existing == null || !existing.isRunning()) {
                     startListenerContainer(entry.getKey(), entry.getValue());
@@ -697,14 +702,18 @@ public class RabbitMessagingCoordinator implements MessagingOperationsPort, Init
         }
     }
 
-    public void stopConsumer(String queueName) {
+    synchronized void stopConsumer(String queueName) {
+        if (subscribers.containsKey(queueName)) {
+            pausedQueues.add(queueName);
+        }
         SimpleMessageListenerContainer c = listenerContainers.get(queueName);
         if (c != null && c.isRunning()) {
             c.stop();
         }
     }
 
-    public void startConsumer(String queueName) {
+    synchronized void startConsumer(String queueName) {
+        pausedQueues.remove(queueName);
         SimpleMessageListenerContainer c = listenerContainers.get(queueName);
         if (c != null && !c.isRunning()) {
             c.start();
