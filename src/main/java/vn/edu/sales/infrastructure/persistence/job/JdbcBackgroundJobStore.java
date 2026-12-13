@@ -450,6 +450,20 @@ public class JdbcBackgroundJobStore implements BackgroundJobStore {
     }
 
     @Override
+    public boolean failQueuedDispatchExhausted(String jobId, String errorSummary, Instant completedAt) {
+        return ReadWriteRoutingDataSource.withStrongConsistency(() -> jdbc.update("""
+                UPDATE background_jobs
+                SET status = 'FAILED',
+                    claim_token = NULL,
+                    lease_expires_at = NULL,
+                    next_attempt_at = NULL,
+                    error_summary = ?,
+                    completed_at = COALESCE(completed_at, ?)
+                WHERE job_id = ? AND status = 'QUEUED'
+                """, truncateError(errorSummary), Timestamp.from(completedAt), jobId) == 1);
+    }
+
+    @Override
     public List<BackgroundJob> findExpiredRunningJobsForUpdate(Instant now, int limit) {
         return ReadWriteRoutingDataSource.withStrongConsistency(() ->
                 jdbc.query("""

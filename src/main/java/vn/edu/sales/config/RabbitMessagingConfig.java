@@ -6,6 +6,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import vn.edu.sales.application.port.out.BackgroundJobStore;
 import vn.edu.sales.application.port.out.DomainEventOutboxPort;
 import vn.edu.sales.application.port.out.EmailGatewayPort;
 import vn.edu.sales.application.port.out.ProcessedEventStore;
@@ -98,6 +99,7 @@ public class RabbitMessagingConfig {
             @Value("${app.messaging.password:guest}") String password,
             @Value("${app.messaging.virtual-host:/}") String virtualHost,
             JdbcOutboxEventStore outboxStore,
+            @Autowired(required = false) BackgroundJobStore backgroundJobStore,
             ProcessedEventStore processedEvents,
             JdbcActivityAuditStore auditStore,
             TransactionRunner transactionRunner,
@@ -139,6 +141,7 @@ public class RabbitMessagingConfig {
                 confirmTimeoutMs,
                 cf,
                 outboxStore,
+                backgroundJobStore,
                 processedEvents,
                 auditStore,
                 transactionRunner,

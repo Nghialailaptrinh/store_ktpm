@@ -13,6 +13,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import vn.edu.sales.application.port.out.BackgroundJobStore;
+import vn.edu.sales.application.port.out.DomainEventOutboxPort;
+import vn.edu.sales.application.port.out.JobWorkQueuePort;
+import vn.edu.sales.application.port.out.MessagingOperationsPort;
 import vn.edu.sales.application.port.out.ObjectStoragePort;
 import vn.edu.sales.application.port.out.UserRepository;
 import vn.edu.sales.application.service.BackgroundJobService;
@@ -20,9 +23,12 @@ import vn.edu.sales.domain.model.BackgroundJob;
 import vn.edu.sales.domain.model.BackgroundJobStatus;
 import vn.edu.sales.domain.model.BackgroundJobType;
 import vn.edu.sales.domain.model.JobPriority;
+import vn.edu.sales.domain.model.OutboxEventRecord;
+import vn.edu.sales.domain.model.OutboxStatus;
 import vn.edu.sales.domain.model.Role;
 import vn.edu.sales.domain.model.User;
 import vn.edu.sales.domain.model.UserStatus;
+import vn.edu.sales.infrastructure.persistence.messaging.JdbcOutboxEventStore;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -64,6 +70,8 @@ class RealRabbitMqJobsAndPipelineIT {
     @Autowired UserRepository users;
     @Autowired BackgroundJobService jobService;
     @Autowired BackgroundJobStore jobStore;
+    @Autowired JdbcOutboxEventStore outboxStore;
+    @Autowired MessagingOperationsPort messagingOps;
     @Autowired ObjectStoragePort storage;
     @Autowired ObjectMapper objectMapper;
 
@@ -218,6 +226,121 @@ class RealRabbitMqJobsAndPipelineIT {
         for (String lowId : lowIds) {
             assertThat(awaitSucceeded(lowId, 10_000L).status()).isEqualTo(BackgroundJobStatus.SUCCEEDED);
         }
+    }
+
+    @Test
+    void recoversPostCommitUnpublishedOutboxJobsHandlesDuplicatePublishCancelBeforeAndAfterDispatchAndFailsUnroutableRoutingKey() throws Exception {
+        // 1. Simulate API crash right after MySQL commit (before RabbitMQ publish) + Cancel-before-dispatch!
+        String recoverImportId = UUID.randomUUID().toString();
+        String csv = "sku,name,description,price,stockQuantity,status\nF02-REC-01,Recovered Item,Desc,150000,12,ACTIVE\n";
+        byte[] csvBytes = csv.getBytes(StandardCharsets.UTF_8);
+        String key = "imports/admin-" + admin.id() + "/" + recoverImportId + ".csv";
+        String sha = BackgroundJobService.sha256Hex(csvBytes);
+        storage.putObject("store-staging", key, "text/csv", csvBytes);
+
+        jobStore.insert(new BackgroundJob(
+                recoverImportId, BackgroundJobType.IMPORT_PRODUCTS, JobPriority.NORMAL, admin.id(),
+                BackgroundJobStatus.QUEUED, "BATCH_PARTIAL_SUCCESS", key, sha, null,
+                0, 0, 0, 0, null, null, null, 0, java.time.Instant.now(), null, null
+        ));
+        outboxStore.enqueueJobDispatch(
+                new JobWorkQueuePort.JobClaimCheckMessage(
+                        recoverImportId, BackgroundJobType.IMPORT_PRODUCTS, JobPriority.NORMAL, key, admin.id(), sha
+                ),
+                RabbitJobWorkerCoordinator.QUEUE_NORMAL
+        );
+
+        // Also seed a job that gets CANCELLED before outbox dispatch runs!
+        String cancelledBeforeDispatchId = UUID.randomUUID().toString();
+        jobStore.insert(new BackgroundJob(
+                cancelledBeforeDispatchId, BackgroundJobType.EXPORT_SALES_REPORT, JobPriority.LOW, admin.id(),
+                BackgroundJobStatus.QUEUED, "REPORT_SNAPSHOT", null, null, "REVENUE",
+                1, 0, 0, 0, null, null, null, 0, java.time.Instant.now(), null, null
+        ));
+        outboxStore.enqueueJobDispatch(
+                new JobWorkQueuePort.JobClaimCheckMessage(
+                        cancelledBeforeDispatchId, BackgroundJobType.EXPORT_SALES_REPORT, JobPriority.LOW, null, admin.id(), null
+                ),
+                RabbitJobWorkerCoordinator.QUEUE_LOW
+        );
+        jobService.cancelQueuedJob(admin.email(), cancelledBeforeDispatchId);
+
+        // Also seed a job that gets dispatched to RabbitMQ first, and then CANCELLED before any worker consumes it!
+        String cancelledAfterDispatchId = jobService.submitReportExportJob(admin.email(), "INVENTORY", JobPriority.LOW).jobId();
+        jobService.cancelQueuedJob(admin.email(), cancelledAfterDispatchId);
+
+        // Trigger outbox recovery sweep -> dispatches recoverImportId, skips cancelledBeforeDispatchId cleanly!
+        int published = messagingOps.triggerOutboxPublishNow();
+        assertThat(published).isGreaterThanOrEqualTo(2);
+
+        // cancelledBeforeDispatchId never even produced an extra message in QUEUE_LOW (only cancelledAfterDispatchId is in QUEUE_LOW)
+        try (Connection conn = workerFactoryA.createConnection();
+             Channel ch = conn.createChannel(false)) {
+            assertThat(ch.queueDeclarePassive(RabbitJobWorkerCoordinator.QUEUE_LOW).getMessageCount()).isEqualTo(1);
+        }
+
+        // Simulate publisher crash after broker confirm -> duplicate publication of recoverImportId into QUEUE_NORMAL!
+        var dupTemplate = new org.springframework.amqp.rabbit.core.RabbitTemplate(workerFactoryA);
+        dupTemplate.setMandatory(true);
+        byte[] dupPayload = objectMapper.writeValueAsBytes(new JobWorkQueuePort.JobClaimCheckMessage(
+                recoverImportId, BackgroundJobType.IMPORT_PRODUCTS, JobPriority.NORMAL, key, admin.id(), sha
+        ));
+        var dupProps = new org.springframework.amqp.core.MessageProperties();
+        dupProps.setContentType(org.springframework.amqp.core.MessageProperties.CONTENT_TYPE_JSON);
+        dupProps.setDeliveryMode(org.springframework.amqp.core.MessageDeliveryMode.PERSISTENT);
+        dupProps.setMessageId(recoverImportId);
+        ConfirmedPublisher.send(dupTemplate, 5000L, RabbitJobWorkerCoordinator.JOBS_EXCHANGE,
+                RabbitJobWorkerCoordinator.QUEUE_NORMAL, dupPayload, dupProps);
+
+        // Start 2 competing real RabbitMQ workers -> duplicate delivery executes recoverImportId ONCE, cancelled jobs NEVER run!
+        workerA = new RabbitJobWorkerCoordinator(
+                true, true, true, "worker-node-A", 1, 1, 1, 1, 3, 5000L, 60L,
+                workerFactoryA, objectMapper, () -> jobService
+        );
+        workerB = new RabbitJobWorkerCoordinator(
+                true, true, true, "worker-node-B", 1, 1, 1, 1, 3, 5000L, 60L,
+                workerFactoryB, objectMapper, () -> jobService
+        );
+        workerA.afterPropertiesSet();
+        workerB.afterPropertiesSet();
+
+        BackgroundJob recoveredDone = awaitSucceeded(recoverImportId, 10_000L);
+        assertThat(recoveredDone.attemptCount()).isEqualTo(1);
+        assertThat(recoveredDone.succeededItems()).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM products WHERE sku = 'F02-REC-01'", Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM inventory_movements WHERE movement_type = 'OPENING_BALANCE'", Integer.class
+        )).isEqualTo(1);
+
+        // Wait briefly for QUEUE_LOW consumer to drain cancelledAfterDispatchId and verify both cancelled jobs stay CANCELLED
+        Thread.sleep(300L);
+        assertThat(jobStore.findById(cancelledBeforeDispatchId).orElseThrow().status()).isEqualTo(BackgroundJobStatus.CANCELLED);
+        assertThat(jobStore.findById(cancelledAfterDispatchId).orElseThrow().status()).isEqualTo(BackgroundJobStatus.CANCELLED);
+
+        // 2. Unroutable job routing key in outbox -> mandatory return triggers failure backoff and terminal FAILED after 5 attempts!
+        String unroutableJobId = UUID.randomUUID().toString();
+        jobStore.insert(new BackgroundJob(
+                unroutableJobId, BackgroundJobType.EXPORT_SALES_REPORT, JobPriority.NORMAL, admin.id(),
+                BackgroundJobStatus.QUEUED, "REPORT_SNAPSHOT", null, null, "REVENUE",
+                1, 0, 0, 0, null, null, null, 0, java.time.Instant.now(), null, null
+        ));
+        String badEventId = outboxStore.enqueueJobDispatch(
+                new JobWorkQueuePort.JobClaimCheckMessage(
+                        unroutableJobId, BackgroundJobType.EXPORT_SALES_REPORT, JobPriority.NORMAL, null, admin.id(), null
+                ),
+                "store.jobs.unroutable-route"
+        );
+        for (int attempt = 1; attempt <= 5; attempt++) {
+            jdbc.update("UPDATE outbox_events SET next_attempt_at = CURRENT_TIMESTAMP - INTERVAL '1' MINUTE WHERE event_id = ?", badEventId);
+            messagingOps.triggerOutboxPublishNow();
+        }
+        String finalOutboxStatus = jdbc.queryForObject(
+                "SELECT status FROM outbox_events WHERE event_id = ?", String.class, badEventId
+        );
+        assertThat(finalOutboxStatus).isEqualTo(OutboxStatus.FAILED.name());
+        BackgroundJob failedUnroutableJob = jobStore.findById(unroutableJobId).orElseThrow();
+        assertThat(failedUnroutableJob.status()).isEqualTo(BackgroundJobStatus.FAILED);
+        assertThat(failedUnroutableJob.errorSummary()).contains("Unroutable");
     }
 
     private BackgroundJob awaitSucceeded(String jobId, long timeoutMs) throws InterruptedException {

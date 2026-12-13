@@ -18,9 +18,12 @@ import org.springframework.amqp.rabbit.listener.api.ChannelAwareMessageListener;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.scheduling.annotation.Scheduled;
+import vn.edu.sales.application.port.out.BackgroundJobStore;
+import vn.edu.sales.application.port.out.DomainEventOutboxPort;
 import vn.edu.sales.application.port.out.MessagingOperationsPort;
 import vn.edu.sales.application.port.out.ProcessedEventStore;
 import vn.edu.sales.application.port.out.TransactionRunner;
+import vn.edu.sales.domain.model.BackgroundJob;
 import vn.edu.sales.domain.model.DomainEventEnvelope;
 import vn.edu.sales.domain.model.OutboxEventRecord;
 import vn.edu.sales.domain.model.OutboxStatus;
@@ -63,6 +66,7 @@ public class RabbitMessagingCoordinator implements MessagingOperationsPort, Init
     private final CachingConnectionFactory connectionFactory;
     private final RabbitTemplate rabbitTemplate;
     private final JdbcOutboxEventStore outboxStore;
+    private final BackgroundJobStore jobStore;
     private final ProcessedEventStore processedEvents;
     private final JdbcActivityAuditStore auditStore;
     private final TransactionRunner transactionRunner;
@@ -107,6 +111,48 @@ public class RabbitMessagingCoordinator implements MessagingOperationsPort, Init
             Map<String, TransactionalEventSubscriber> subscribers,
             AtomicLong consumerOutOfOrderSkippedCounter
     ) {
+        this(
+                brokerEnabled,
+                consumersEnabled,
+                outboxPollingEnabled,
+                instanceId,
+                outboxBatchSize,
+                outboxLeaseDuration,
+                maxConsumerAttempts,
+                confirmTimeoutMs,
+                connectionFactory,
+                outboxStore,
+                null,
+                processedEvents,
+                auditStore,
+                transactionRunner,
+                objectMapper,
+                acknowledgement,
+                subscribers,
+                consumerOutOfOrderSkippedCounter
+        );
+    }
+
+    public RabbitMessagingCoordinator(
+            boolean brokerEnabled,
+            boolean consumersEnabled,
+            boolean outboxPollingEnabled,
+            String instanceId,
+            int outboxBatchSize,
+            Duration outboxLeaseDuration,
+            int maxConsumerAttempts,
+            long confirmTimeoutMs,
+            CachingConnectionFactory connectionFactory,
+            JdbcOutboxEventStore outboxStore,
+            BackgroundJobStore jobStore,
+            ProcessedEventStore processedEvents,
+            JdbcActivityAuditStore auditStore,
+            TransactionRunner transactionRunner,
+            ObjectMapper objectMapper,
+            DeliveryAcknowledgement acknowledgement,
+            Map<String, TransactionalEventSubscriber> subscribers,
+            AtomicLong consumerOutOfOrderSkippedCounter
+    ) {
         this.brokerEnabled = brokerEnabled;
         this.consumersEnabled = consumersEnabled;
         this.outboxPollingEnabled = outboxPollingEnabled;
@@ -119,6 +165,7 @@ public class RabbitMessagingCoordinator implements MessagingOperationsPort, Init
         this.confirmTimeoutMs = Math.max(500L, confirmTimeoutMs);
         this.connectionFactory = connectionFactory;
         this.outboxStore = outboxStore;
+        this.jobStore = jobStore;
         this.processedEvents = processedEvents;
         this.auditStore = auditStore;
         this.transactionRunner = transactionRunner;
@@ -219,6 +266,8 @@ public class RabbitMessagingCoordinator implements MessagingOperationsPort, Init
                     RabbitTopologyConstants.AUDIT_DLQ,
                     List.of("#"));
 
+            RabbitJobWorkerCoordinator.declareJobTopology(ch);
+
             if (cacheInvalidationEnabled && localCacheInvalidator != null) {
                 // RabbitMQ 4.0 requires non-exclusive queues to be durable=true; `x-expires` (180s) automatically
                 // deletes the per-instance cache invalidation queue after an API replica stops or scales down.
@@ -258,7 +307,7 @@ public class RabbitMessagingCoordinator implements MessagingOperationsPort, Init
             initialDelayString = "${app.messaging.outbox-initial-delay-ms:1000}"
     )
     public void scheduledOutboxSweep() {
-        if (!brokerEnabled) {
+        if (!brokerEnabled || (!outboxPollingEnabled && !consumersEnabled && !cacheInvalidationEnabled)) {
             return;
         }
         try {
@@ -319,28 +368,44 @@ public class RabbitMessagingCoordinator implements MessagingOperationsPort, Init
     }
 
     private boolean publishSingleClaimedEvent(OutboxEventRecord record) {
+        boolean isJobDispatch = DomainEventOutboxPort.AVG_BACKGROUND_JOB_AGGREGATE_TYPE.equals(record.aggregateType());
+        if (isJobDispatch && jobStore != null) {
+            BackgroundJob currentJob = jobStore.findById(record.aggregateId()).orElse(null);
+            if (currentJob == null || currentJob.status().isTerminal()) {
+                // Job was cancelled or already reached terminal state prior to broker dispatch: settle outbox intent cleanly
+                return outboxStore.markPublished(record, Instant.now());
+            }
+        }
+
         String eventId = record.eventId();
         try {
             MessageProperties props = new MessageProperties();
             props.setContentType(MessageProperties.CONTENT_TYPE_JSON);
             props.setContentEncoding("UTF-8");
             props.setDeliveryMode(MessageDeliveryMode.PERSISTENT);
-            props.setMessageId(eventId);
+            props.setMessageId(isJobDispatch ? record.aggregateId() : eventId);
             props.setHeader("x-event-id", eventId);
             props.setHeader("x-event-type", record.eventType());
             props.setHeader("x-aggregate-type", record.aggregateType());
             props.setHeader("x-aggregate-id", record.aggregateId());
             props.setHeader("x-aggregate-version", record.aggregateVersion());
             props.setHeader("x-schema-version", record.schemaVersion());
+            if (isJobDispatch) {
+                props.setHeader("x-job-id", record.aggregateId());
+                props.setHeader("x-enqueued-at-ms", record.createdAt().toEpochMilli());
+            }
             if (record.correlationId() != null) {
                 props.setHeader("x-correlation-id", record.correlationId());
             }
 
             Message amqpMsg = new Message(record.payloadJson().getBytes(StandardCharsets.UTF_8), props);
             CorrelationData correlation = new CorrelationData();
+            String targetExchange = isJobDispatch
+                    ? RabbitJobWorkerCoordinator.JOBS_EXCHANGE
+                    : RabbitTopologyConstants.EVENTS_EXCHANGE;
 
             rabbitTemplate.send(
-                    RabbitTopologyConstants.EVENTS_EXCHANGE,
+                    targetExchange,
                     record.routingKey(),
                     amqpMsg,
                     correlation
@@ -352,7 +417,11 @@ public class RabbitMessagingCoordinator implements MessagingOperationsPort, Init
                 String reason = unroutable
                         ? "Unroutable message returned by broker for routingKey=" + record.routingKey()
                         : "Broker NACK: " + (confirm != null ? confirm.getReason() : "no confirm");
-                handleOutboxFailure(record, reason, unroutable && record.attemptCount() + 1 >= 5);
+                boolean terminal = unroutable && record.attemptCount() + 1 >= 5;
+                handleOutboxFailure(record, reason, terminal);
+                if (terminal && isJobDispatch && jobStore != null) {
+                    jobStore.failQueuedDispatchExhausted(record.aggregateId(), reason, Instant.now());
+                }
                 return false;
             }
 

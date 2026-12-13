@@ -66,6 +66,7 @@ public class RabbitJobWorkerCoordinator implements JobWorkQueuePort, Initializin
     private final Supplier<BackgroundJobService> jobServiceSupplier;
 
     private final ExecutorService localFallbackExecutor;
+    private final Runnable immediateOutboxDispatchTrigger;
     private final Map<String, SimpleMessageListenerContainer> containers = new ConcurrentHashMap<>();
     private final AtomicBoolean topologyDeclared = new AtomicBoolean(false);
     private final AtomicLong jobsCompletedCount = new AtomicLong();
@@ -87,6 +88,42 @@ public class RabbitJobWorkerCoordinator implements JobWorkQueuePort, Initializin
             ObjectMapper objectMapper,
             Supplier<BackgroundJobService> jobServiceSupplier
     ) {
+        this(
+                brokerEnabled,
+                workerConsumersEnabled,
+                priorityIsolationEnabled,
+                workerId,
+                highConcurrency,
+                normalConcurrency,
+                lowConcurrency,
+                fifoConcurrency,
+                maxJobAttempts,
+                confirmTimeoutMs,
+                simulatedJobWorkDelayMs,
+                connectionFactory,
+                objectMapper,
+                jobServiceSupplier,
+                null
+        );
+    }
+
+    public RabbitJobWorkerCoordinator(
+            boolean brokerEnabled,
+            boolean workerConsumersEnabled,
+            boolean priorityIsolationEnabled,
+            String workerId,
+            int highConcurrency,
+            int normalConcurrency,
+            int lowConcurrency,
+            int fifoConcurrency,
+            int maxJobAttempts,
+            long confirmTimeoutMs,
+            long simulatedJobWorkDelayMs,
+            CachingConnectionFactory connectionFactory,
+            ObjectMapper objectMapper,
+            Supplier<BackgroundJobService> jobServiceSupplier,
+            Runnable immediateOutboxDispatchTrigger
+    ) {
         this.brokerEnabled = brokerEnabled;
         this.workerConsumersEnabled = workerConsumersEnabled;
         this.priorityIsolationEnabled = priorityIsolationEnabled;
@@ -103,8 +140,12 @@ public class RabbitJobWorkerCoordinator implements JobWorkQueuePort, Initializin
         this.connectionFactory = connectionFactory;
         this.objectMapper = objectMapper;
         this.jobServiceSupplier = jobServiceSupplier;
+        this.immediateOutboxDispatchTrigger = immediateOutboxDispatchTrigger;
 
-        if (brokerEnabled && connectionFactory != null) {
+        if (brokerEnabled) {
+            if (connectionFactory == null) {
+                throw new IllegalStateException("app.messaging.enabled=true nhưng thiếu RabbitMQ ConnectionFactory");
+            }
             RabbitTemplate tpl = new RabbitTemplate(connectionFactory);
             tpl.setMandatory(true);
             this.rabbitTemplate = tpl;
@@ -149,6 +190,22 @@ public class RabbitJobWorkerCoordinator implements JobWorkQueuePort, Initializin
         }
     }
 
+    public static void declareJobTopology(Channel ch) throws java.io.IOException {
+        ch.exchangeDeclare(JOBS_EXCHANGE, "direct", true, false, null);
+        ch.exchangeDeclare(RabbitTopologyConstants.DLX_EXCHANGE, "direct", true, false, null);
+        for (String q : ALL_JOB_QUEUES) {
+            String dlq = q + ".dlq";
+            ch.queueDeclare(dlq, true, false, false, null);
+            ch.queueBind(dlq, RabbitTopologyConstants.DLX_EXCHANGE, dlq);
+            Map<String, Object> args = Map.of(
+                    "x-dead-letter-exchange", RabbitTopologyConstants.DLX_EXCHANGE,
+                    "x-dead-letter-routing-key", dlq
+            );
+            ch.queueDeclare(q, true, false, false, args);
+            ch.queueBind(q, JOBS_EXCHANGE, q);
+        }
+    }
+
     public boolean tryEnsureJobTopologyDeclared() {
         if (!brokerEnabled || connectionFactory == null) {
             return false;
@@ -158,19 +215,7 @@ public class RabbitJobWorkerCoordinator implements JobWorkQueuePort, Initializin
         }
         try (Connection conn = connectionFactory.createConnection();
              Channel ch = conn.createChannel(false)) {
-            ch.exchangeDeclare(JOBS_EXCHANGE, "direct", true, false, null);
-            ch.exchangeDeclare(RabbitTopologyConstants.DLX_EXCHANGE, "direct", true, false, null);
-            for (String q : ALL_JOB_QUEUES) {
-                String dlq = q + ".dlq";
-                ch.queueDeclare(dlq, true, false, false, null);
-                ch.queueBind(dlq, RabbitTopologyConstants.DLX_EXCHANGE, dlq);
-                Map<String, Object> args = Map.of(
-                        "x-dead-letter-exchange", RabbitTopologyConstants.DLX_EXCHANGE,
-                        "x-dead-letter-routing-key", dlq
-                );
-                ch.queueDeclare(q, true, false, false, args);
-                ch.queueBind(q, JOBS_EXCHANGE, q);
-            }
+            declareJobTopology(ch);
             topologyDeclared.set(true);
             return true;
         } catch (Exception ex) {
@@ -180,13 +225,38 @@ public class RabbitJobWorkerCoordinator implements JobWorkQueuePort, Initializin
     }
 
     @Override
+    public boolean isBrokerEnabled() {
+        return brokerEnabled;
+    }
+
+    @Override
+    public String resolveTargetQueue(JobPriority priority) {
+        return resolveRoutingQueue(priority);
+    }
+
+    @Override
+    public void tryTriggerImmediateDispatch() {
+        if (!brokerEnabled || immediateOutboxDispatchTrigger == null) {
+            return;
+        }
+        try {
+            immediateOutboxDispatchTrigger.run();
+        } catch (RuntimeException ex) {
+            log.debug("Immediate job outbox dispatch deferred to scheduled sweep: {}", ex.getMessage());
+        }
+    }
+
+    @Override
     public void enqueueClaimCheck(JobClaimCheckMessage claim) {
-        if (!brokerEnabled || rabbitTemplate == null) {
+        if (!brokerEnabled) {
             if (localFallbackExecutor != null) {
                 localFallbackExecutor.submit(() -> {
                     try {
-                        jobServiceSupplier.get().executeClaimedJob(claim, workerId, false);
-                        jobsCompletedCount.incrementAndGet();
+                        BackgroundJobService.ExecutionOutcome out =
+                                jobServiceSupplier.get().executeClaimedJob(claim, workerId, false);
+                        if (out == BackgroundJobService.ExecutionOutcome.COMPLETED) {
+                            jobsCompletedCount.incrementAndGet();
+                        }
                     } catch (RuntimeException ex) {
                         jobsFailedCount.incrementAndGet();
                         log.warn("Local background job {} failed: {}", claim.jobId(), ex.getMessage());
@@ -194,6 +264,9 @@ public class RabbitJobWorkerCoordinator implements JobWorkQueuePort, Initializin
                 });
             }
             return;
+        }
+        if (rabbitTemplate == null) {
+            throw new IllegalStateException("RabbitMQ job broker chưa được khởi tạo");
         }
 
         if (!tryEnsureJobTopologyDeclared()) {

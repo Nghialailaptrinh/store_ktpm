@@ -8,6 +8,7 @@ import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 import vn.edu.sales.application.port.out.DomainEventOutboxPort;
+import vn.edu.sales.application.port.out.JobWorkQueuePort;
 import vn.edu.sales.domain.model.DomainEventEnvelope;
 import vn.edu.sales.domain.model.OutboxEventRecord;
 import vn.edu.sales.domain.model.OutboxStatus;
@@ -47,10 +48,10 @@ public class JdbcOutboxEventStore implements DomainEventOutboxPort {
     ) {
         String eventId = UUID.randomUUID().toString();
         Instant now = Instant.now();
-        String correlationId = MDC.get(RequestCorrelationFilter.MDC_KEY);
-        if (correlationId == null || correlationId.isBlank()) {
-            correlationId = UUID.randomUUID().toString();
-        }
+        String rawCorr = MDC.get(RequestCorrelationFilter.MDC_KEY);
+        final String correlationId = (rawCorr == null || rawCorr.isBlank())
+                ? UUID.randomUUID().toString()
+                : rawCorr;
         DomainEventEnvelope envelope = new DomainEventEnvelope(
                 eventId,
                 eventType,
@@ -87,6 +88,53 @@ public class JdbcOutboxEventStore implements DomainEventOutboxPort {
                 Timestamp.from(now),
                 Timestamp.from(now)
         );
+        return eventId;
+    }
+
+    @Override
+    public String enqueueJobDispatch(
+            JobWorkQueuePort.JobClaimCheckMessage claim,
+            String targetRoutingQueue
+    ) {
+        if (claim == null || claim.jobId() == null || claim.jobId().isBlank()) {
+            throw new IllegalArgumentException("JobClaimCheckMessage không hợp lệ");
+        }
+        if (targetRoutingQueue == null || targetRoutingQueue.isBlank()) {
+            throw new IllegalArgumentException("targetRoutingQueue không được để trống");
+        }
+        String eventId = UUID.randomUUID().toString();
+        Instant now = Instant.now();
+        String rawCorr = MDC.get(RequestCorrelationFilter.MDC_KEY);
+        final String correlationId = (rawCorr == null || rawCorr.isBlank())
+                ? UUID.randomUUID().toString()
+                : rawCorr;
+        String json;
+        try {
+            json = objectMapper.writeValueAsString(claim);
+        } catch (JsonProcessingException ex) {
+            throw new IllegalStateException("Failed to serialize JobClaimCheckMessage for job " + claim.jobId(), ex);
+        }
+
+        ReadWriteRoutingDataSource.withStrongConsistency(() -> {
+            jdbc.update("""
+                    INSERT INTO outbox_events (
+                        event_id, event_type, routing_key, schema_version,
+                        aggregate_type, aggregate_id, aggregate_version, correlation_id,
+                        payload, status, attempt_count, next_attempt_at, created_at
+                    ) VALUES (?, ?, ?, 1, ?, ?, 1, ?, ?, 'PENDING', 0, ?, ?)
+                    """,
+                    eventId,
+                    DomainEventOutboxPort.JOB_DISPATCH_EVENT_TYPE,
+                    targetRoutingQueue.trim(),
+                    DomainEventOutboxPort.AVG_BACKGROUND_JOB_AGGREGATE_TYPE,
+                    claim.jobId(),
+                    correlationId,
+                    json,
+                    Timestamp.from(now),
+                    Timestamp.from(now)
+            );
+            return null;
+        });
         return eventId;
     }
 
@@ -196,6 +244,7 @@ public class JdbcOutboxEventStore implements DomainEventOutboxPort {
         });
     }
 
+    @Override
     public long countPendingOrProcessing() {
         return ReadWriteRoutingDataSource.withStrongConsistency(() -> {
             Long count = jdbc.queryForObject(

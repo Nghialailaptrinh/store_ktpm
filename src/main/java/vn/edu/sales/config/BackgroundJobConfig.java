@@ -11,6 +11,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import vn.edu.sales.application.port.out.BackgroundJobStore;
 import vn.edu.sales.application.port.out.DomainEventOutboxPort;
 import vn.edu.sales.application.port.out.JobWorkQueuePort;
+import vn.edu.sales.application.port.out.MessagingOperationsPort;
 import vn.edu.sales.application.port.out.ObjectStoragePort;
 import vn.edu.sales.application.port.out.ProductImportBatchPort;
 import vn.edu.sales.application.port.out.ProductReadCache;
@@ -46,7 +47,8 @@ public class BackgroundJobConfig {
             @Value("${app.messaging.password:guest}") String password,
             @Value("${app.messaging.virtual-host:/}") String virtualHost,
             ObjectMapper objectMapper,
-            ObjectProvider<BackgroundJobService> jobServiceProvider
+            ObjectProvider<BackgroundJobService> jobServiceProvider,
+            ObjectProvider<MessagingOperationsPort> messagingOperationsProvider
     ) {
         CachingConnectionFactory cf = null;
         if (brokerEnabled) {
@@ -72,7 +74,13 @@ public class BackgroundJobConfig {
                 simulatedWorkDelayMs,
                 cf,
                 objectMapper,
-                jobServiceProvider::getObject
+                jobServiceProvider::getObject,
+                () -> {
+                    MessagingOperationsPort ops = messagingOperationsProvider.getIfAvailable();
+                    if (ops != null) {
+                        ops.triggerOutboxPublishNow();
+                    }
+                }
         );
     }
 
@@ -95,6 +103,7 @@ public class BackgroundJobConfig {
             @Value("${app.storage.download-url-ttl-seconds:1800}") long downloadTtlSeconds,
             @Value("${app.jobs.max-csv-bytes:15728640}") long maxCsvBytes,
             @Value("${app.jobs.max-active-jobs:500}") int maxActiveJobs,
+            @Value("${app.jobs.max-outbox-backlog:2000}") int maxOutboxBacklog,
             @Value("${app.jobs.import-batch-size:100}") int importBatchSize,
             @Value("${app.jobs.lease-seconds:30}") long leaseSeconds,
             @Value("${app.jobs.heartbeat-interval-ms:8000}") long heartbeatIntervalMs,
@@ -118,6 +127,7 @@ public class BackgroundJobConfig {
                 Duration.ofSeconds(downloadTtlSeconds),
                 maxCsvBytes,
                 maxActiveJobs,
+                maxOutboxBacklog,
                 importBatchSize,
                 Duration.ofSeconds(Math.max(1L, leaseSeconds)),
                 Duration.ofMillis(Math.max(25L, heartbeatIntervalMs)),

@@ -9,6 +9,21 @@ public interface JobWorkQueuePort {
 
     void enqueueClaimCheck(JobClaimCheckMessage claim);
 
+    default boolean isBrokerEnabled() {
+        return false;
+    }
+
+    default String resolveTargetQueue(JobPriority priority) {
+        return switch (priority != null ? priority : JobPriority.NORMAL) {
+            case HIGH -> "store.jobs.high";
+            case NORMAL -> "store.jobs.normal";
+            case LOW -> "store.jobs.low";
+        };
+    }
+
+    default void tryTriggerImmediateDispatch() {
+    }
+
     QueueTelemetrySnapshot queueTelemetry();
 
     record JobClaimCheckMessage(

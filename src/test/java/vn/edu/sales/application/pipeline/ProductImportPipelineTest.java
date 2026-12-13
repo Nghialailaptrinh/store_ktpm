@@ -171,6 +171,7 @@ class ProductImportPipelineTest {
         @Override public boolean releaseForRetry(String jobId, String claimToken, String err, Instant nextAt) { return true; }
         @Override public boolean markFailed(String jobId, String claimToken, String err, Instant at) { return true; }
         @Override public boolean tryCancelQueued(String jobId, Instant at) { return false; }
+        @Override public boolean failQueuedDispatchExhausted(String jobId, String err, Instant at) { return false; }
         @Override public List<BackgroundJob> findExpiredRunningJobsForUpdate(Instant now, int limit) { return List.of(); }
         @Override public boolean recoverExpiredRunningJobToQueued(String jobId, String token, String err, Instant now) { return false; }
         @Override public boolean failExpiredRunningJobExhausted(String jobId, String token, String err, Instant at) { return false; }

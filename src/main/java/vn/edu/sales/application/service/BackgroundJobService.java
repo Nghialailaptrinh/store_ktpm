@@ -51,6 +51,7 @@ public class BackgroundJobService implements AutoCloseable {
     private static final Duration DEFAULT_LEASE_DURATION = Duration.ofSeconds(30);
     private static final Duration DEFAULT_HEARTBEAT_INTERVAL = Duration.ofSeconds(8);
     private static final long DEFAULT_RETRY_BACKOFF_MS = 100L;
+    private static final int DEFAULT_MAX_OUTBOX_BACKLOG = 2000;
 
     public enum ExecutionOutcome {
         COMPLETED,
@@ -78,6 +79,7 @@ public class BackgroundJobService implements AutoCloseable {
     private final Duration downloadTtl;
     private final long maxCsvBytes;
     private final int maxActiveJobs;
+    private final int maxOutboxBacklog;
     private final int importBatchSize;
     private final Duration leaseDuration;
     private final Duration heartbeatInterval;
@@ -199,6 +201,58 @@ public class BackgroundJobService implements AutoCloseable {
             long retryBackoffBaseMs,
             Clock clock
     ) {
+        this(
+                jobStore,
+                workQueue,
+                storage,
+                importBatchPort,
+                reportReadPort,
+                notifications,
+                users,
+                transactions,
+                productCache,
+                outbox,
+                stagingBucket,
+                verifiedBucket,
+                uploadTtl,
+                downloadTtl,
+                maxCsvBytes,
+                maxActiveJobs,
+                DEFAULT_MAX_OUTBOX_BACKLOG,
+                importBatchSize,
+                leaseDuration,
+                heartbeatInterval,
+                defaultMaxAttempts,
+                retryBackoffBaseMs,
+                clock
+        );
+    }
+
+    public BackgroundJobService(
+            BackgroundJobStore jobStore,
+            JobWorkQueuePort workQueue,
+            ObjectStoragePort storage,
+            ProductImportBatchPort importBatchPort,
+            ReportDataReadPort reportReadPort,
+            NotificationService notifications,
+            UserRepository users,
+            TransactionRunner transactions,
+            ProductReadCache productCache,
+            DomainEventOutboxPort outbox,
+            String stagingBucket,
+            String verifiedBucket,
+            Duration uploadTtl,
+            Duration downloadTtl,
+            long maxCsvBytes,
+            int maxActiveJobs,
+            int maxOutboxBacklog,
+            int importBatchSize,
+            Duration leaseDuration,
+            Duration heartbeatInterval,
+            int defaultMaxAttempts,
+            long retryBackoffBaseMs,
+            Clock clock
+    ) {
         this.jobStore = jobStore;
         this.workQueue = workQueue;
         this.storage = storage;
@@ -215,6 +269,7 @@ public class BackgroundJobService implements AutoCloseable {
         this.downloadTtl = downloadTtl;
         this.maxCsvBytes = maxCsvBytes;
         this.maxActiveJobs = Math.max(1, maxActiveJobs);
+        this.maxOutboxBacklog = Math.max(1, maxOutboxBacklog);
         this.importBatchSize = Math.max(1, importBatchSize);
         this.leaseDuration = (leaseDuration != null && !leaseDuration.isZero() && !leaseDuration.isNegative())
                 ? leaseDuration
@@ -327,20 +382,15 @@ public class BackgroundJobService implements AutoCloseable {
                 null
         );
 
-        String finalChecksum = checksum;
-        transactions.execute(() -> {
-            jobStore.insert(job);
-            return null;
-        });
-
-        workQueue.enqueueClaimCheck(new JobWorkQueuePort.JobClaimCheckMessage(
+        JobWorkQueuePort.JobClaimCheckMessage claimMsg = new JobWorkQueuePort.JobClaimCheckMessage(
                 jobId,
                 BackgroundJobType.IMPORT_PRODUCTS,
                 priority,
                 claimObjectKey,
                 admin.id(),
-                finalChecksum
-        ));
+                checksum
+        );
+        persistJobAndDispatchIntent(job, claimMsg);
 
         return new AcceptedJob(jobId, BackgroundJobStatus.QUEUED.name(), "/api/admin/import-jobs/" + jobId);
     }
@@ -384,19 +434,15 @@ public class BackgroundJobService implements AutoCloseable {
                 null,
                 null
         );
-        transactions.execute(() -> {
-            jobStore.insert(job);
-            return null;
-        });
-
-        workQueue.enqueueClaimCheck(new JobWorkQueuePort.JobClaimCheckMessage(
+        JobWorkQueuePort.JobClaimCheckMessage claimMsg = new JobWorkQueuePort.JobClaimCheckMessage(
                 jobId,
                 BackgroundJobType.EXPORT_SALES_REPORT,
                 priority,
                 null,
                 admin.id(),
                 null
-        ));
+        );
+        persistJobAndDispatchIntent(job, claimMsg);
 
         return new AcceptedJob(jobId, BackgroundJobStatus.QUEUED.name(), "/api/admin/jobs/" + jobId);
     }
@@ -446,19 +492,15 @@ public class BackgroundJobService implements AutoCloseable {
                 null,
                 null
         );
-        transactions.execute(() -> {
-            jobStore.insert(job);
-            return null;
-        });
-
-        workQueue.enqueueClaimCheck(new JobWorkQueuePort.JobClaimCheckMessage(
+        JobWorkQueuePort.JobClaimCheckMessage claimMsg = new JobWorkQueuePort.JobClaimCheckMessage(
                 jobId,
                 jobType,
                 effectivePriority,
                 null,
                 admin.id(),
                 null
-        ));
+        );
+        persistJobAndDispatchIntent(job, claimMsg);
         return new AcceptedJob(jobId, BackgroundJobStatus.QUEUED.name(), "/api/admin/jobs/" + jobId);
     }
 
@@ -643,12 +685,40 @@ public class BackgroundJobService implements AutoCloseable {
         );
     }
 
+    private void persistJobAndDispatchIntent(
+            BackgroundJob job,
+            JobWorkQueuePort.JobClaimCheckMessage claimMsg
+    ) {
+        if (workQueue.isBrokerEnabled()) {
+            if (outbox == null) {
+                throw new IllegalStateException("Chế độ RabbitMQ broker yêu cầu DomainEventOutboxPort để bảo đảm durable dispatch");
+            }
+            String targetQueue = workQueue.resolveTargetQueue(job.priority());
+            transactions.execute(() -> {
+                jobStore.insert(job);
+                outbox.enqueueJobDispatch(claimMsg, targetQueue);
+                return null;
+            });
+            workQueue.tryTriggerImmediateDispatch();
+        } else {
+            transactions.execute(() -> {
+                jobStore.insert(job);
+                return null;
+            });
+            workQueue.enqueueClaimCheck(claimMsg);
+        }
+    }
+
     /**
      * Independent recovery sweep for {@code RUNNING} jobs whose worker crashed after claiming ownership.
      * Re-queues jobs that still have remaining retry budget and marks exhausted jobs terminal {@code FAILED}.
      */
     public int recoverExpiredRunningJobs(int batchLimit) {
         Instant now = Instant.now(clock);
+        boolean brokerDispatch = workQueue.isBrokerEnabled();
+        if (brokerDispatch && outbox == null) {
+            throw new IllegalStateException("Chế độ RabbitMQ broker yêu cầu DomainEventOutboxPort để phục hồi job");
+        }
         List<JobWorkQueuePort.JobClaimCheckMessage> toRedispatch = transactions.execute(() -> {
             List<BackgroundJob> expired = jobStore.findExpiredRunningJobsForUpdate(now, Math.max(1, batchLimit));
             if (expired.isEmpty()) {
@@ -671,15 +741,25 @@ public class BackgroundJobService implements AutoCloseable {
                             now
                     );
                     if (moved) {
-                        recovered.add(toClaimCheckMessage(stale));
+                        JobWorkQueuePort.JobClaimCheckMessage msg = toClaimCheckMessage(stale);
+                        if (brokerDispatch) {
+                            outbox.enqueueJobDispatch(msg, workQueue.resolveTargetQueue(stale.priority()));
+                        }
+                        recovered.add(msg);
                     }
                 }
             }
             return recovered;
         });
 
-        for (JobWorkQueuePort.JobClaimCheckMessage msg : toRedispatch) {
-            workQueue.enqueueClaimCheck(msg);
+        if (!toRedispatch.isEmpty()) {
+            if (brokerDispatch) {
+                workQueue.tryTriggerImmediateDispatch();
+            } else {
+                for (JobWorkQueuePort.JobClaimCheckMessage msg : toRedispatch) {
+                    workQueue.enqueueClaimCheck(msg);
+                }
+            }
         }
         return toRedispatch.size();
     }
@@ -1067,12 +1147,22 @@ public class BackgroundJobService implements AutoCloseable {
 
     private void enforceAdmissionBackpressure(JobPriority priority) {
         long active = jobStore.countActiveJobs();
-        int limit = priority == JobPriority.HIGH ? (int) Math.ceil(maxActiveJobs * 1.25) : maxActiveJobs;
-        if (active >= limit) {
+        int activeLimit = priority == JobPriority.HIGH ? (int) Math.ceil(maxActiveJobs * 1.25) : maxActiveJobs;
+        if (active >= activeLimit) {
             throw new QueueBackpressureException(
-                    "Hàng đợi tác vụ nền đã đạt giới hạn an toàn (" + active + "/" + limit + "). Vui lòng thử lại sau.",
+                    "Hàng đợi tác vụ nền đã đạt giới hạn an toàn (" + active + "/" + activeLimit + "). Vui lòng thử lại sau.",
                     10
             );
+        }
+        if (workQueue.isBrokerEnabled() && outbox != null) {
+            long pendingOutbox = outbox.countPendingOrProcessing();
+            int outboxLimit = priority == JobPriority.HIGH ? (int) Math.ceil(maxOutboxBacklog * 1.25) : maxOutboxBacklog;
+            if (pendingOutbox >= outboxLimit) {
+                throw new QueueBackpressureException(
+                        "Hàng đợi Outbox điều phối tác vụ đã đạt ngưỡng an toàn (" + pendingOutbox + "/" + outboxLimit + "). Vui lòng thử lại sau.",
+                        10
+                );
+            }
         }
     }
 

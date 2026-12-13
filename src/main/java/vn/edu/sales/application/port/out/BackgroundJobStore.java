@@ -110,6 +110,8 @@ public interface BackgroundJobStore {
 
     boolean tryCancelQueued(String jobId, Instant completedAt);
 
+    boolean failQueuedDispatchExhausted(String jobId, String errorSummary, Instant completedAt);
+
     /**
      * Finds {@code RUNNING} jobs whose lease has expired at or before {@code now} so an independent
      * recovery sweeper can either transition exhausted jobs to {@code FAILED} or re-queue/re-dispatch them.
