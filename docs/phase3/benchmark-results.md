@@ -1,5 +1,7 @@
 # Báo Cáo Thực Nghiệm Kiến Trúc Pha 3 (`BM-P3-01` → `BM-P3-14`)
 
+> **Danh mục Benchmark đầy đủ & Hướng dẫn đo lường độc lập cho Thành viên 2**: Xem catalog toàn bộ phép đo Pha 1–Pha 3 tại [`docs/handover/08_DANH_MUC_BENCHMARK.md`](../handover/08_DANH_MUC_BENCHMARK.md) và cẩm nang thực thi Kaggle/Local & vẽ biểu đồ tại [`docs/handover/04_HUONG_DAN_DO_LUONG.md`](../handover/04_HUONG_DAN_DO_LUONG.md).
+
 ## 1. Phương pháp luận và Bảo toàn dữ liệu thực nghiệm
 
 1. Dữ liệu Pha 2 nằm ở [bản đo A/B/C](../../performance/results/phase2_ab_c/) và [kho kết quả ARCH-0 đến ARCH-5](https://github.com/Nghialailaptrinh/store_ktpm/tree/0e561fe1704da9d38170f2e40a6c502664410c94/performance/results/arch_models).

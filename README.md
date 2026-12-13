@@ -1,12 +1,14 @@
 # Store KTPM — Hệ Thống Thương Mại Điện Tử (Clean Architecture & Distributed Patterns)
 
-> **Tài liệu nghiệm thu & truy vết**:
+> **Tài liệu bàn giao nhóm, sơ đồ kiến trúc & nghiệm thu**:
+> - **Điểm bắt đầu cho toàn nhóm & Phân công công việc**: [`docs/handover/00_TONG_QUAN_VA_TIEN_DO.md`](docs/handover/00_TONG_QUAN_VA_TIEN_DO.md) · [`docs/handover/01_PHAN_CONG_CONG_VIEC.md`](docs/handover/01_PHAN_CONG_CONG_VIEC.md)
+> - **Bộ 15 sơ đồ kiến trúc & sequence chuẩn hóa (`D01`–`D15`)**: [`docs/diagrams/README.md`](docs/diagrams/README.md)
 > - Biên bản nghiệm thu tổng hợp & trạng thái phát hành: [`docs/phase3/release-acceptance.md`](docs/phase3/release-acceptance.md)
 > - Biên bản nghiệm thu độc lập Baseline Pha 2 (16 yêu cầu gốc): [`docs/phase2/phase2-acceptance.md`](docs/phase2/phase2-acceptance.md)
 > - Kiến trúc chi tiết Pha 3 & giao thức Background Job/CQRS/Geode: [`docs/phase3/architecture.md`](docs/phase3/architecture.md)
-> - Ma trận truy vết 25 mẫu kiến trúc: [`docs/phase3/pattern-traceability.md`](docs/phase3/pattern-traceability.md)
+> - Ma trận truy vết 25 mẫu kiến trúc: [`docs/phase3/pattern-traceability.md`](docs/phase3/pattern-traceability.md) · [`docs/handover/09_KIEN_TRUC_VA_DESIGN_PATTERNS.md`](docs/handover/09_KIEN_TRUC_VA_DESIGN_PATTERNS.md)
 > - Báo cáo kiểm thử tích hợp & tiêm lỗi: [`docs/phase3/integration-and-failure-tests.md`](docs/phase3/integration-and-failure-tests.md)
-> - Báo cáo thực nghiệm hiệu năng & manifest bằng chứng: [`docs/phase3/benchmark-results.md`](docs/phase3/benchmark-results.md) · [`docs/phase3/evidence-manifest.json`](docs/phase3/evidence-manifest.json)
+> - Báo cáo thực nghiệm hiệu năng & danh mục benchmark: [`docs/phase3/benchmark-results.md`](docs/phase3/benchmark-results.md) · [`docs/handover/08_DANH_MUC_BENCHMARK.md`](docs/handover/08_DANH_MUC_BENCHMARK.md) · [`docs/phase3/evidence-manifest.json`](docs/phase3/evidence-manifest.json)
 
 Hệ thống mua hàng trực tuyến một cửa hàng (**Store KTPM**) được phát triển qua 3 pha trên nền tảng **Modular Monolith tuân thủ Clean Architecture** (**Java 21 / Spring Boot 3.5**), kết hợp **Next.js 16 / React 19 / TypeScript (UI + Customer/Admin BFF)**, **Nginx Gatekeeper / API Gateway / Load Balancer / Outbound Ambassador**, **MySQL 8.4 Primary–Replica (GTID Replication + Read/Write Splitting)**, **RabbitMQ 4.0 (Transactional Outbox, Pub/Sub, Priority Queue, Competing Consumers)**, **S3-Compatible Object Storage (`pgsty/silo` — Valet Key & Claim Check)**, **Resilience4j** và **Observability Sidecar**.
 
@@ -57,9 +59,14 @@ npm run dev
 
 ### 3.2. Deployment Chuẩn Một DB qua Nginx Gatekeeper (`:8080`, không mở cổng nội bộ)
 ```powershell
-if (-not (Test-Path .env)) { Copy-Item .env.example .env }
-# Điền MYSQL_PASSWORD, MYSQL_ROOT_PASSWORD, JWT_SECRET (Base64 >= 32 bytes), BOOTSTRAP_ADMIN_EMAIL/PASSWORD trong .env
+# Sinh tự động tệp .env với mật khẩu ngẫu nhiên hợp lệ (MYSQL_REPLICA_PASSWORD <= 32 bytes, JWT_SECRET Base64 48 bytes)
+# (Không ghi đè nếu .env đã tồn tại; tuyệt đối không commit .env lên Git)
+python scripts/init_local_env.py
+
 docker compose -f compose.yaml up --build -d --wait --wait-timeout 300
+
+# (Tùy chọn) Nạp bộ dữ liệu demo tái lập (3 khách hàng, 25 sản phẩm / 5 danh mục, 10 đơn hàng mẫu)
+python scripts/prepare_demo_dataset.py seed --base-url http://localhost:8080
 ```
 - Truy cập giao diện Khách hàng & Quản trị hợp nhất tại: **http://localhost:8080** (`/admin` dành cho quản trị viên).
 
@@ -141,6 +148,8 @@ python performance/run_phase3_benchmarks.py --help
 
 ## 6. Kịch bản Demo Bảo vệ Đồ án
 
+> Hướng dẫn vận hành đầy đủ 7 kịch bản demo (kèm lệnh kiểm chứng, cách khôi phục và phương án dự phòng) xem tại [`docs/handover/06_HUONG_DAN_DEMO.md`](docs/handover/06_HUONG_DAN_DEMO.md). Công cụ chuẩn bị dữ liệu và mô phỏng tranh chấp: [`scripts/prepare_demo_dataset.py`](scripts/prepare_demo_dataset.py) cùng dữ liệu mẫu CSV tại [`scripts/demo/sample_products_import_60.csv`](scripts/demo/sample_products_import_60.csv).
+
 ### 6.1. Demo 1 — Pha 2 (Tính đúng đắn giao dịch, Chống Oversell, Idempotency & Primary–Replica)
 1. **Khởi chạy cụm Primary–Replica + Gateway**: `docker compose -f compose.yaml -f compose.cluster.yaml up --build -d --wait --wait-timeout 300`.
 2. **Đăng nhập & Duyệt sản phẩm**: Mở `http://localhost:8080`, đăng ký tài khoản khách hàng, tìm kiếm sản phẩm và xem chi tiết tồn kho.
@@ -165,4 +174,6 @@ python performance/run_phase3_benchmarks.py --help
 1. **Read Scalability vs High Availability**: Cụm MySQL Primary–Replica dùng nhân bản GTID bất đồng bộ để phân tải đọc và fail-safe truy vấn đọc về Primary khi Replica lỗi/trễ. Hệ thống **chưa** triển khai tự động bầu chọn Primary mới (automatic write failover); khi Primary dừng, các giao dịch ghi sẽ từ chối an toàn (fail-closed), không ghi sang Replica (`super_read_only=ON`).
 2. **Đa container trên một máy chủ vs Đa máy chủ vật lý**: Topology mở rộng ngang 3 API instances (`compose.scale.yaml`) chứng minh tính phi trạng thái, quản lý ngân sách kết nối DB và đồng bộ cache qua broker, nhưng được đo trên một máy chủ Docker duy nhất; mẫu đa vùng địa lý **Geode** chỉ dừng ở mức thiết kế kiến trúc (`DESIGN ONLY`).
 3. **Xác thực tệp ảnh & Nhà cung cấp giả lập**: Kiểm tra magic bytes xác thực chữ ký định dạng tệp nhưng không thay thế pipeline giải mã/tái mã hóa ảnh chống polyglot chuyên sâu trong môi trường thương mại thực tế. Cổng thanh toán/vận chuyển/email là dịch vụ giả lập (`provider-simulator`, hỗ trợ lưu trạng thái idempotency qua `SIMULATOR_STATE_FILE`); giao nhận email tuân theo ngữ nghĩa *at-least-once* kèm khóa `NOTIF-EMAIL-{eventId}`.
-4. **Trạng thái CI & Kaggle CPU**: Các bộ kiểm thử tích hợp Docker, đa tiến trình và trình duyệt Playwright đã được chạy và xác nhận cục bộ (`PASS_LOCAL`); các commit mới cần được `git push` để ghi nhận Run ID chính thức trên GitHub Actions (`PASS_CI`), và thực nghiệm đối chứng Pha 2 trên máy chủ Kaggle CPU đang ở trạng thái `KAGGLE_RUNNER_READY` / `KAGGLE_NOT_VERIFIED` chờ chạy trực tiếp trên phiên Kaggle của người dùng.
+4. **Trạng thái CI & Kaggle CPU**:
+   - **GitHub Actions CI (`7/7 PASS_CI` trên commit đóng băng mã nguồn `3195d49d819aecfe6e57582644181daa1324afcc`)**: Core CI (`5/5 PASS` tại run `49104032125`) và Release Integration (`2/2 PASS` tại run `49104032111` — `163` Surefire + `90` Failsafe = `253` Java tests, `11/11` mandatory IT suites `0` skipped, `4/4` Playwright E2E). Các commit cập nhật tài liệu bàn giao & công cụ demo tiếp theo được kiểm chứng cục bộ (`PASS_LOCAL`) và sẽ ghi nhận Run ID mới ngay khi `git push` lên GitHub.
+   - **Kaggle CPU (`K01`–`K10`)**: Bộ runner đối chứng Before/After ([`performance/kaggle_run.py`](performance/kaggle_run.py), [`performance/kaggle_load_test.ipynb`](performance/kaggle_load_test.ipynb)) đã sẵn sàng (`KAGGLE_RUNNER_READY` / `KAGGLE_NOT_VERIFIED`), được bàn giao cho **Thành viên 2 (Performance & Evaluation Engineer)** thực thi trực tiếp trên phiên Kaggle CPU theo hướng dẫn [`docs/handover/04_HUONG_DAN_DO_LUONG.md`](docs/handover/04_HUONG_DAN_DO_LUONG.md).

@@ -1,15 +1,19 @@
 # Hướng Dẫn Triển Khai & Vận Hành Đa Profile (`Phase 3 Deployment Guide`)
 
+> **Hướng dẫn cài đặt từ checkout sạch & xử lý sự cố từng bước**: Xem thêm [`docs/handover/07_HUONG_DAN_TRIEN_KHAI.md`](../handover/07_HUONG_DAN_TRIEN_KHAI.md) và cẩm nang vận hành 7 kịch bản demo tại [`docs/handover/06_HUONG_DAN_DEMO.md`](../handover/06_HUONG_DAN_DEMO.md).
+
 Hệ thống Store KTPM sử dụng kiến trúc **Docker Compose phân lớp theo overlay**, cho phép khởi chạy từ cấu hình cơ bản một cơ sở dữ liệu đến cấu hình phân tán đầy đủ mà không nhân bản tệp cấu hình và không mở cổng nội bộ trái phép.
 
 ---
 
 ## 1. Chuẩn bị biến môi trường (`.env`)
 
-Tạo tệp `.env` từ mẫu `.env.example` (tuyệt đối không commit `.env` chứa mật khẩu thật lên Git):
+Khởi tạo tự động tệp `.env` với các khóa bí mật ngẫu nhiên hợp lệ từ mẫu `.env.example` (mẫu `.env.example` để trống toàn bộ secret; tuyệt đối không commit `.env` chứa mật khẩu thật lên Git):
 
 ```powershell
-if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+# Tự động sinh mật khẩu dùng thử an toàn (MYSQL_REPLICA_PASSWORD <= 32 bytes ASCII, JWT_SECRET Base64 48 bytes)
+# Không ghi đè nếu .env đã tồn tại (dùng --force nếu muốn tạo mới trên môi trường thử nghiệm)
+python scripts/init_local_env.py
 ```
 
 Các biến bắt buộc tối thiểu trong `.env`:
@@ -83,7 +87,7 @@ docker compose `
 ```powershell
 docker compose -f compose.yaml -f compose.waf.yaml up --build -d --wait --wait-timeout 300
 ```
-- Truy cập qua cổng WAF: `http://localhost:18082` (cấu hình `WAF_MODE=DetectionOnly` để kiểm tra false positive hoặc `WAF_MODE=Blocking` để chặn thực tế).
+- Truy cập qua cổng WAF: `http://localhost:18088` (`WAF_HOST_PORT`, mặc định `18088`; cấu hình `WAF_MODE=DetectionOnly` để kiểm tra false positive hoặc `WAF_MODE=Blocking` để chặn thực tế).
 
 ### 2.7. Horizontal Scaling / Advanced Topology (`3 Stateless API Instances + Per-Instance Sidecars`)
 Khởi chạy **3 API instances phi trạng thái (`api`, `api-2`, `api-3`)** phía sau Nginx Load Balancer (`deploy/nginx/gatekeeper-scale.conf`), đồng bộ xóa cache sản phẩm qua RabbitMQ và gắn **3 Sidecar riêng biệt** (`telemetry-sidecar`, `-2`, `-3`) trong ngân sách kết nối MySQL có kiểm soát (`7 + 7 + 6 = 20` connections):

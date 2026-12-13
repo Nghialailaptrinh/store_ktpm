@@ -1,5 +1,7 @@
 # Kiến Trúc Hệ Thống Pha 3 — Store KTPM (`Advanced Software Architecture`)
 
+> **Bộ sơ đồ kiến trúc & sequence chuẩn hóa (`D01`–`D15`)**: Xem đầy đủ 15 sơ đồ Mermaid đối chiếu trực tiếp mã nguồn và Docker Compose tại [`docs/diagrams/README.md`](../diagrams/README.md) cùng cẩm nang giải thích 30 mẫu kiến trúc tại [`docs/handover/09_KIEN_TRUC_VA_DESIGN_PATTERNS.md`](../handover/09_KIEN_TRUC_VA_DESIGN_PATTERNS.md).
+
 ## 1. Tổng quan tiến hóa kiến trúc (Trước và Sau Pha 3)
 
 ### 1.1. Kiến trúc Baseline cuối Pha 2 (`f0ee1065c2d6cd38f9ec8d7c26cc423ae092c8a4`)
@@ -99,11 +101,12 @@ Nguyên tắc bất biến: toàn bộ migration lịch sử `V1`..`V10` đượ
   - `POST /api/admin/products/{productId}/images/{imageId}/complete` → kiểm tra kích thước thật & chữ ký magic bytes (`PNG`/`JPEG`/`WEBP`), sao chép sang verified bucket và gắn vào sản phẩm.
   - `PATCH / DELETE /api/admin/products/{productId}/images/{imageId}`, `GET /api/products/{productId}/images`, `POST /api/users/me/avatar/upload-intents`, `POST /api/users/me/avatar/{imageId}/complete`.
 - **Thông báo & Quản trị Event/DLQ**:
-  - `GET /api/notifications/me`, `GET /api/notifications/me/unread-count`, `PATCH /api/notifications/me/{id}/read`, `POST /api/notifications/me/read-all`.
-  - `GET /api/admin/messaging/telemetry`, `GET /api/admin/messaging/dlq/{dlqName}/messages`, `POST /api/admin/messaging/dlq/{dlqName}/redrive`.
+  - `GET /api/users/me/notifications`, `GET /api/users/me/notifications/unread-count`, `PATCH /api/users/me/notifications/{id}/read`, `POST /api/users/me/notifications/read-all`.
+  - `GET /api/admin/messaging/status`, `GET /api/admin/messaging/dlq/{dlqName}`, `POST /api/admin/messaging/dlq/{dlqName}/redrive`.
 - **Background Jobs, CSV Pipeline & Report Export**:
-  - `POST /api/admin/jobs/imports/upload-intents`, `POST /api/admin/jobs/imports` (`202 Accepted`), `POST /api/admin/jobs/reports` (`202 Accepted`).
-  - `GET /api/admin/jobs`, `GET /api/admin/jobs/{jobId}`, `GET /api/admin/jobs/{jobId}/errors`, `POST /api/admin/jobs/{jobId}/cancel`, `GET /api/admin/jobs/telemetry`.
+  - `POST /api/admin/import-jobs/upload-intents`, `POST /api/admin/import-jobs` (`202 Accepted`), `GET /api/admin/import-jobs/{jobId}`, `GET /api/admin/import-jobs/{jobId}/errors`.
+  - `POST /api/admin/report-jobs` (`202 Accepted`), `POST /api/admin/priority-jobs` (`202 Accepted`).
+  - `GET /api/admin/jobs`, `GET /api/admin/jobs/{jobId}`, `POST /api/admin/jobs/{jobId}/cancel`, `GET /api/admin/jobs/queue-telemetry`.
 - **Tích hợp đối tác ngoài & ACL**:
   - `POST /api/orders/shipping-quotes`, `GET /api/orders/{id}/fulfillment`, `POST /api/orders/{id}/payments`, `POST /api/orders/{id}/payments/reconcile`, `POST /api/orders/{id}/shipment`, `POST /api/orders/{id}/shipment/reconcile`.
   - `POST /api/admin/integrations/orders/{id}/shipment/reconcile`, `POST /api/admin/integrations/legacy-orders/{legacyCode}/import`, `GET /api/admin/integrations/resilience`.

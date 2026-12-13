@@ -1,6 +1,8 @@
 # Ma Trận Truy Vết Mẫu Kiến Trúc — Giáo Trình & Thực Thi (`Pattern Traceability Matrix`)
 
-Tài liệu này duy trì bảng truy vết duy nhất giữa **5 chuyên đề bài giảng môn Kiến trúc phần mềm (ThS. Trần Mạnh Cường)**, **các mẫu bổ trợ do dự án lựa chọn có chủ đích**, mã nguồn thực tế, chức năng nghiệp vụ sử dụng mẫu, bài kiểm thử tự động và thực nghiệm hiệu năng.
+Tài liệu này duy trì bảng truy vết duy nhất giữa **5 chuyên đề bài giảng môn Kiến trúc phần mềm (ThS. Trần Mạnh Cường)**, **các mẫu bổ trợ do dự án lựa chọn có chủ đích**, mã nguồn thực tế, chức năng nghiệp vụ sử dụng mẫu, bài kiểm thử tự động và thực nghiệm hiệu năng. Toàn bộ 24 mẫu đã triển khai đều đạt **`PASS_CI` (`7/7` jobs)** tại commit đóng băng mã nguồn `3195d49d819aecfe6e57582644181daa1324afcc` (Core CI [`49104032125`](https://github.com/Nghialailaptrinh/store_ktpm/actions/runs/49104032125) & Release Integration [`49104032111`](https://github.com/Nghialailaptrinh/store_ktpm/actions/runs/49104032111)); mẫu thứ 25 (**Geode**) được giữ đúng ở mức `DESIGN_ONLY`.
+
+> **Tài liệu mở rộng cho nhóm thuyết trình & bảo vệ**: Giải thích chi tiết 11 mục cho từng mẫu kiến trúc (kèm Clean Architecture, Modular Monolith, Cache-Aside, Primary–Replica, Idempotent Consumer) xem tại [`docs/handover/09_KIEN_TRUC_VA_DESIGN_PATTERNS.md`](../handover/09_KIEN_TRUC_VA_DESIGN_PATTERNS.md) và bộ 15 sơ đồ Mermaid `D01`–`D15` tại [`docs/diagrams/README.md`](../diagrams/README.md).
 
 ## 1. Phân loại nguồn gốc mẫu kiến trúc
 
