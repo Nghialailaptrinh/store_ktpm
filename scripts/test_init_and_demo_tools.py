@@ -61,11 +61,29 @@ class InitEnvAndDemoToolTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             out_env = Path(tmp) / ".env"
-            init_env_file(REPO_ROOT / ".env.example", out_env, force=False, admin_email="lead@store.local")
+            _, status, _ = init_env_file(REPO_ROOT / ".env.example", out_env, force=False, admin_email="lead@store.local")
+            self.assertEqual(status, "created")
             first_content = out_env.read_text(encoding="utf-8")
             self.assertIn("BOOTSTRAP_ADMIN_EMAIL=lead@store.local", first_content)
-            with self.assertRaises(FileExistsError):
-                init_env_file(REPO_ROOT / ".env.example", out_env, force=False)
+
+            # Re-running on an already complete .env must modify nothing
+            _, status2, filled2 = init_env_file(REPO_ROOT / ".env.example", out_env, force=False)
+            self.assertEqual(status2, "unchanged")
+            self.assertEqual(filled2, [])
+            self.assertEqual(first_content, out_env.read_text(encoding="utf-8"))
+
+            # Running on an older Phase 2 .env must preserve existing DB passwords while backfilling Phase 3 keys
+            legacy_env = Path(tmp) / "legacy.env"
+            legacy_env.write_text("MYSQL_PASSWORD=keep_my_existing_db_pw\nMYSQL_ROOT_PASSWORD=keep_root_pw\n", encoding="utf-8")
+            _, status3, filled3 = init_env_file(REPO_ROOT / ".env.example", legacy_env, force=False)
+            self.assertEqual(status3, "backfilled")
+            self.assertIn("OBJECT_STORAGE_ACCESS_KEY", filled3)
+            self.assertIn("OBJECT_STORAGE_SECRET_KEY", filled3)
+            self.assertIn("RABBITMQ_PASSWORD", filled3)
+            self.assertIn("MYSQL_REPLICA_PASSWORD", filled3)
+            merged_text = legacy_env.read_text(encoding="utf-8")
+            self.assertIn("MYSQL_PASSWORD=keep_my_existing_db_pw", merged_text)
+            self.assertIn("MYSQL_ROOT_PASSWORD=keep_root_pw", merged_text)
 
     def test_demo_dataset_specs_and_csv_fixtures_match_t05_requirements(self):
         self.assertEqual(len(DEMO_CUSTOMER_SPECS), 3)
