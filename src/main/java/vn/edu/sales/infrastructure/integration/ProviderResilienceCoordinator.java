@@ -59,6 +59,9 @@ public class ProviderResilienceCoordinator implements ResilienceTelemetryPort {
     private final Map<String, Bulkhead> bulkheads = new ConcurrentHashMap<>();
     private final Bulkhead sharedBulkhead;
     private final RateLimiter emailRateLimiter;
+    private final int configuredGlobalEmailRateLimitRps;
+    private final int emailConsumerInstances;
+    private final int effectivePerInstanceEmailRateLimitRps;
 
     private final Map<String, AtomicLong> retryAttemptCounters = new ConcurrentHashMap<>();
     private final Map<String, AtomicLong> bulkheadRejectedCounters = new ConcurrentHashMap<>();
@@ -80,6 +83,46 @@ public class ProviderResilienceCoordinator implements ResilienceTelemetryPort {
             int emailBulkheadMax,
             long bulkheadMaxWaitMs,
             int emailRateLimitRps,
+            long emailRateLimitWaitMs
+    ) {
+        this(
+                resilienceMode,
+                bulkheadIsolated,
+                outboundEmailRateLimitEnabled,
+                maxRetryAttempts,
+                retryInitialBackoffMs,
+                cbSlidingWindowSize,
+                cbMinCalls,
+                cbFailureRateThreshold,
+                cbWaitOpenMs,
+                cbHalfOpenCalls,
+                shippingBulkheadMax,
+                paymentBulkheadMax,
+                emailBulkheadMax,
+                bulkheadMaxWaitMs,
+                emailRateLimitRps,
+                1,
+                emailRateLimitWaitMs
+        );
+    }
+
+    public ProviderResilienceCoordinator(
+            String resilienceMode,
+            boolean bulkheadIsolated,
+            boolean outboundEmailRateLimitEnabled,
+            int maxRetryAttempts,
+            long retryInitialBackoffMs,
+            int cbSlidingWindowSize,
+            int cbMinCalls,
+            float cbFailureRateThreshold,
+            long cbWaitOpenMs,
+            int cbHalfOpenCalls,
+            int shippingBulkheadMax,
+            int paymentBulkheadMax,
+            int emailBulkheadMax,
+            long bulkheadMaxWaitMs,
+            int emailRateLimitRps,
+            int emailConsumerInstances,
             long emailRateLimitWaitMs
     ) {
         this.resilienceMode = normalizeMode(resilienceMode);
@@ -166,15 +209,27 @@ public class ProviderResilienceCoordinator implements ResilienceTelemetryPort {
                 .maxWaitDuration(Duration.ofMillis(Math.max(0L, bulkheadMaxWaitMs)))
                 .build());
 
-        // Smooth 1-permit micro-cycle pacing eliminates 2x fixed-window boundary bursts so downstream
-        // sliding-window quotas (e.g., 20 req/s Email Provider) never receive > emailRateLimitRps + 1 in any 1s window.
-        int safeRps = Math.max(1, emailRateLimitRps);
+        // Controlled quota partitioning across competing consumer instances (F09.3):
+        // Divides the global email provider quota (`emailRateLimitRps`, e.g., 18 req/s below a 20 req/s provider limit)
+        // across `emailConsumerInstances` so N competing workers never multiply the aggregate outbound rate to N * quota.
+        this.configuredGlobalEmailRateLimitRps = Math.max(1, emailRateLimitRps);
+        this.emailConsumerInstances = Math.max(1, emailConsumerInstances);
+        int safeRps = Math.max(1, this.configuredGlobalEmailRateLimitRps / this.emailConsumerInstances);
+        this.effectivePerInstanceEmailRateLimitRps = safeRps;
         long interPermitNanos = Math.max(1_000_000L, (1_000_000_000L + safeRps - 1L) / safeRps);
         this.emailRateLimiter = RateLimiter.of("emailOutboundQuota", RateLimiterConfig.custom()
                 .limitForPeriod(1)
                 .limitRefreshPeriod(Duration.ofNanos(interPermitNanos))
                 .timeoutDuration(Duration.ofMillis(Math.max(0L, emailRateLimitWaitMs)))
                 .build());
+    }
+
+    public int effectivePerInstanceEmailRateLimitRps() {
+        return effectivePerInstanceEmailRateLimitRps;
+    }
+
+    public int emailConsumerInstances() {
+        return emailConsumerInstances;
     }
 
     public void setResilienceMode(String mode) {

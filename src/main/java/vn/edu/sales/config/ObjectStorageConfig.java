@@ -64,13 +64,14 @@ public class ObjectStorageConfig {
             @Value("${app.storage.max-image-bytes:5242880}") long maxImageBytes,
             @Value("${app.storage.benchmark-multipart-enabled:false}") boolean benchmarkMultipartEnabled
     ) {
-        ProductImageService svc = new ProductImageService(
+        return new ProductImageService(
                 imageStore,
                 storage,
                 products,
                 users,
                 transactions,
                 productCache,
+                outbox,
                 stagingBucket,
                 verifiedBucket,
                 Duration.ofSeconds(uploadTtlSeconds),
@@ -78,8 +79,6 @@ public class ObjectStorageConfig {
                 maxImageBytes,
                 benchmarkMultipartEnabled
         );
-        svc.setOutbox(outbox);
-        return svc;
     }
 
     @Bean

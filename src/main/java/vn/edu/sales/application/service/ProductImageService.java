@@ -29,6 +29,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -50,7 +51,7 @@ public class ProductImageService {
     private final long maxImageBytes;
     private final boolean benchmarkMultipartEnabled;
     private final Clock clock;
-    private volatile DomainEventOutboxPort outbox;
+    private final DomainEventOutboxPort outbox;
 
     private final ConcurrentHashMap<Long, CachedPrimaryKey> primaryKeyCache = new ConcurrentHashMap<>();
     private final long primaryCacheTtlNanos = Duration.ofSeconds(60).toNanos();
@@ -62,6 +63,7 @@ public class ProductImageService {
             UserRepository users,
             TransactionRunner transactions,
             ProductReadCache productCache,
+            DomainEventOutboxPort outbox,
             String stagingBucket,
             String verifiedBucket,
             Duration uploadUrlTtl,
@@ -76,6 +78,7 @@ public class ProductImageService {
                 users,
                 transactions,
                 productCache,
+                outbox,
                 stagingBucket,
                 verifiedBucket,
                 uploadUrlTtl,
@@ -93,6 +96,7 @@ public class ProductImageService {
             UserRepository users,
             TransactionRunner transactions,
             ProductReadCache productCache,
+            DomainEventOutboxPort outbox,
             String stagingBucket,
             String verifiedBucket,
             Duration uploadUrlTtl,
@@ -101,19 +105,20 @@ public class ProductImageService {
             boolean benchmarkMultipartEnabled,
             Clock clock
     ) {
-        this.imageStore = imageStore;
-        this.storage = storage;
-        this.products = products;
-        this.users = users;
-        this.transactions = transactions;
-        this.productCache = productCache;
+        this.imageStore = Objects.requireNonNull(imageStore, "imageStore");
+        this.storage = Objects.requireNonNull(storage, "storage");
+        this.products = Objects.requireNonNull(products, "products");
+        this.users = Objects.requireNonNull(users, "users");
+        this.transactions = Objects.requireNonNull(transactions, "transactions");
+        this.productCache = Objects.requireNonNull(productCache, "productCache");
+        this.outbox = Objects.requireNonNull(outbox, "outbox");
         this.stagingBucket = stagingBucket;
         this.verifiedBucket = verifiedBucket;
         this.uploadUrlTtl = uploadUrlTtl;
         this.downloadUrlTtl = downloadUrlTtl;
         this.maxImageBytes = maxImageBytes;
         this.benchmarkMultipartEnabled = benchmarkMultipartEnabled;
-        this.clock = clock;
+        this.clock = Objects.requireNonNull(clock, "clock");
     }
 
     public UploadIntentResult createProductUploadIntent(
@@ -637,14 +642,9 @@ public class ProductImageService {
         return toProductImageView(created);
     }
 
-    public void setOutbox(DomainEventOutboxPort outbox) {
-        this.outbox = outbox;
-    }
-
     private void emitProductImageEvent(Long productId, String imageId, String action) {
-        DomainEventOutboxPort sink = this.outbox;
-        if (sink != null && productId != null) {
-            sink.enqueue(
+        if (productId != null) {
+            outbox.enqueue(
                     "ProductImageUpdated",
                     "product.image-updated",
                     "PRODUCT",

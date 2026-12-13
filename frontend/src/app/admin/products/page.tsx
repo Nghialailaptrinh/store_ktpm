@@ -5,11 +5,12 @@
 import { Product } from "@/lib/types/models";
 import ProductForm from "@/features/admin/components/ProductForm";
 import ProductImageManagerModal from "@/features/admin/components/ProductImageManagerModal";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import adminApi from "@/features/admin/api/adminApi";
 import { ApiRequestError } from "@/lib/http/client";
 
 export default function ProductsPage() {
+    const productRequestSeq = useRef(0);
     const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
     const [isFormOpen, setIsFormOpen] = useState<boolean>(false);
     const [imageManagerProduct, setImageManagerProduct] = useState<Product | null>(null);
@@ -36,6 +37,7 @@ export default function ProductsPage() {
         page: number = 0,
         searchKeyword: string = keyword
     ) => {
+        const reqSeq = ++productRequestSeq.current;
         setIsLoadingProducts(true);
         setProductError(null);
 
@@ -46,12 +48,15 @@ export default function ProductsPage() {
                 searchKeyword
             );
 
+            if (reqSeq !== productRequestSeq.current) return;
             setProducts(result.items);
             setCurrentPage(result.page);
             setTotalPages(result.totalPages);
             setPageInput(String(result.page + 1));
 
-        } catch (error) {console.error("Lỗi tải danh sách sản phẩm:", error);
+        } catch (error) {
+            if (reqSeq !== productRequestSeq.current) return;
+            console.error("Lỗi tải danh sách sản phẩm:", error);
 
             if (error instanceof ApiRequestError) {
                 setProductError(error.message);
@@ -65,7 +70,7 @@ export default function ProductsPage() {
             setPageInput("1");
 
         } finally {
-            setIsLoadingProducts(false);
+            if (reqSeq === productRequestSeq.current) setIsLoadingProducts(false);
         }
     };
 

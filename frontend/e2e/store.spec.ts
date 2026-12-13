@@ -144,4 +144,82 @@ test.describe('Store KTPM Gateway + BFF + End-to-End Flows', () => {
     await page.goto(`${BASE_URL}/admin/orders`);
     await expect(page.locator('body')).toContainText(orderAttempt1.orderCode);
   });
+
+  test('admin inventory history pagination, movement type filtering, and responsive viewports (mobile/tablet/desktop)', async ({
+    page,
+    request,
+  }) => {
+    const suffix = Date.now();
+    const adminLoginApi = await request.post(`${API_URL}/api/auth/login`, {
+      data: { email: ADMIN_EMAIL, password: ADMIN_PASSWORD },
+    });
+    expect(adminLoginApi.status()).toBe(200);
+    const { accessToken: adminToken } = await adminLoginApi.json();
+
+    const invSku = `E2E-INV-${suffix}`;
+    const createRes = await request.post(`${API_URL}/api/products`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+      data: {
+        sku: invSku,
+        name: `Chuột không dây E2E ${suffix}`,
+        description: 'Kiểm thử phân trang lịch sử kho và responsive',
+        price: 320000,
+        stockQuantity: 10,
+      },
+    });
+    expect(createRes.status()).toBe(201);
+    const product = await createRes.json();
+
+    // Seed 21 inventory adjustments (20 ADJUSTMENT_IN + 1 ADJUSTMENT_OUT + 1 OPENING_BALANCE = 22 movements -> 2 pages of 20)
+    for (let i = 1; i <= 20; i++) {
+      const adj = await request.post(`${API_URL}/api/admin/products/${product.id}/inventory/adjustments`, {
+        headers: { Authorization: `Bearer ${adminToken}` },
+        data: { quantityChange: 1, note: `Nhập lô E2E #${i}` },
+      });
+      expect(adj.status()).toBe(201);
+    }
+    const outAdj = await request.post(`${API_URL}/api/admin/products/${product.id}/inventory/adjustments`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+      data: { quantityChange: -2, note: 'Xuất kiểm kê E2E' },
+    });
+    expect(outAdj.status()).toBe(201);
+
+    // Responsive check 1: Mobile viewport (375x812) on Storefront Catalog
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto(`${BASE_URL}/products?q=${encodeURIComponent(invSku)}`);
+    await expect(page.locator('body')).toContainText(product.name);
+
+    // Responsive check 2: Tablet viewport (768x1024) on Admin Login
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await page.goto(`${BASE_URL}/login`);
+    await page.getByLabel('Email').fill(ADMIN_EMAIL);
+    await page.getByLabel('Mật khẩu').fill(ADMIN_PASSWORD);
+    await page.click('button[type="submit"]');
+    await expect(page).toHaveURL(/\/admin$/);
+
+    // Responsive check 3: Desktop viewport (1280x800) on Admin Inventory pagination & movement filter
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(`${BASE_URL}/admin/inventory`);
+    await page.getByPlaceholder(/Tìm theo tên hoặc SKU/i).fill(invSku);
+    await page.click('button:has-text("Tìm kiếm")');
+    await expect(page.locator('body')).toContainText(product.name);
+
+    await page.click('button:has-text("Xem lịch sử")');
+    const historySection = page.locator('.inventory-movement-history');
+    await expect(historySection).toContainText(/Trang 1 \/ 2/);
+    await expect(historySection).toContainText('ADJUSTMENT_OUT');
+
+    // Navigate to Page 2 of inventory movements
+    await historySection.getByRole('button', { name: 'Sau' }).click();
+    await expect(historySection).toContainText(/Trang 2 \/ 2/);
+
+    // Filter by ADJUSTMENT_OUT -> resets to Page 1 / 1 and shows only the outbound adjustment
+    await page.getByTestId('inventory-movement-type-filter').selectOption('ADJUSTMENT_OUT');
+    await expect(historySection).toContainText(/Trang 1 \/ 1/);
+    await expect(historySection).toContainText('Xuất kiểm kê E2E');
+
+    // Switch back to All movement types -> restores 2 pages
+    await page.getByTestId('inventory-movement-type-filter').selectOption('');
+    await expect(historySection).toContainText(/Trang 1 \/ 2/);
+  });
 });

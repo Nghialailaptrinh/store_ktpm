@@ -102,9 +102,16 @@ class AdminApi {
         return  http.patch<Order>("/api/admin/orders/" + id + "/status", {status});
     }
 
-    getInventoryMovements(productId: number, page = 0, size = 20): Promise<Paged<InventoryMovement>> {
+    getInventoryMovements(productId: number, page = 0, size = 20, type?: string): Promise<Paged<InventoryMovement>> {
+        const params = new URLSearchParams({
+            page: String(page),
+            size: String(size),
+        });
+        if (type && type.trim()) {
+            params.set("type", type.trim());
+        }
         return http.get<Paged<InventoryMovement>>(
-            `/api/admin/products/${productId}/inventory?page=${page}&size=${size}`
+            `/api/admin/products/${productId}/inventory?${params.toString()}`
         );
     }
 

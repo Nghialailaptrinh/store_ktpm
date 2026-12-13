@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
 import RequireAuth from '@/components/RequireAuth';
 import {
@@ -43,8 +43,10 @@ function OrderDetailInner() {
   const [error, setError] = useState('');
   const [integrationBanner, setIntegrationBanner] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const loadSeqRef = useRef(0);
 
   const loadOrderDetailViaBff = useCallback(async (numericId: number) => {
+    const seq = ++loadSeqRef.current;
     const token = getStoredToken();
     const res = await fetch(`/bff/customer/order-detail?id=${numericId}`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
@@ -54,6 +56,7 @@ function OrderDetailInner() {
     if (!res.ok) {
       throw new Error(body?.message || 'Không tải được đơn hàng.');
     }
+    if (seq !== loadSeqRef.current) return;
     const aggregated = body as CustomerOrderDetailBffResponse;
     setOrder(aggregated.order);
     setFulfillment(aggregated.fulfillment);
@@ -72,20 +75,32 @@ function OrderDetailInner() {
 
   useEffect(() => {
     if (typeof id !== 'string') return;
+    let active = true;
     const numericId = Number(id);
     loadOrderDetailViaBff(numericId)
-      .catch((e) => setError(e instanceof Error ? e.message : 'Không tải được đơn hàng.'))
-      .finally(() => setLoading(false));
+      .catch((e) => {
+        if (active) setError(e instanceof Error ? e.message : 'Không tải được đơn hàng.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [id, loadOrderDetailViaBff]);
 
   async function handleCancelOrder(orderId: number) {
+    if (busyAction !== null) return;
     if (!window.confirm('Hủy đơn hàng này?')) return;
+    setBusyAction('cancel');
     try {
       const updated = await cancelMyOrder(orderId);
       setOrder(updated);
       await loadFulfillment(orderId);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Hủy đơn thất bại.');
+    } finally {
+      setBusyAction(null);
     }
   }
 
@@ -247,6 +262,22 @@ function OrderDetailInner() {
                 Chi tiết: {payment.failureReason}
               </div>
             )}
+            {(payment?.status === 'UNKNOWN' || payment?.status === 'PENDING') && (
+              <div
+                data-testid="payment-unknown-guidance"
+                style={{
+                  background: '#eff6ff',
+                  border: '1px solid #93c5fd',
+                  color: '#1e3a8a',
+                  padding: '0.5rem 0.75rem',
+                  borderRadius: '6px',
+                  fontSize: '0.83rem',
+                  marginTop: '0.45rem',
+                }}
+              >
+                Hướng dẫn đối soát: Kết quả giao dịch hiện chưa xác định chắc chắn. Hệ thống khóa tạo giao dịch thanh toán mới để tránh thu tiền hai lần — vui lòng bấm <strong>Đối soát trạng thái thanh toán</strong> bên dưới để truy vấn biên nhận gốc từ cổng thanh toán.
+              </div>
+            )}
           </div>
 
           {order.status !== 'CANCELLED' && (
@@ -355,8 +386,12 @@ function OrderDetailInner() {
       )}
 
       {order.status === 'PENDING' ? (
-        <button className="btn btn-danger" onClick={() => handleCancelOrder(order.id)}>
-          Hủy đơn
+        <button
+          className="btn btn-danger"
+          disabled={busyAction !== null}
+          onClick={() => handleCancelOrder(order.id)}
+        >
+          {busyAction === 'cancel' ? 'Đang hủy đơn…' : 'Hủy đơn'}
         </button>
       ) : null}
     </section>

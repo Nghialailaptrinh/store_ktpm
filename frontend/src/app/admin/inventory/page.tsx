@@ -12,11 +12,23 @@ import {ApiRequestError} from "@/lib/http/client";
 
 const HISTORY_SIZE = 20;
 
+const MOVEMENT_TYPE_OPTIONS: Array<{ value: string; label: string }> = [
+    { value: "", label: "Tất cả loại giao dịch" },
+    { value: "OPENING_BALANCE", label: "OPENING_BALANCE (Tồn đầu kỳ)" },
+    { value: "PURCHASE", label: "PURCHASE (Nhập hàng)" },
+    { value: "SALE", label: "SALE (Xuất bán)" },
+    { value: "SALE_REVERSAL", label: "SALE_REVERSAL (Hoàn kho hủy đơn)" },
+    { value: "ADJUSTMENT_IN", label: "ADJUSTMENT_IN (Điều chỉnh tăng)" },
+    { value: "ADJUSTMENT_OUT", label: "ADJUSTMENT_OUT (Điều chỉnh giảm)" },
+];
+
 export default function InventoryPage() {
     const productRequest = useRef(0);
+    const movementRequest = useRef(0);
     const [pageSize, setPageSize] = useState(20);
     const [historyPage, setHistoryPage] = useState(0);
     const [historyPages, setHistoryPages] = useState(0);
+    const [movementTypeFilter, setMovementTypeFilter] = useState<string>("");
     const [historyRefresh, setHistoryRefresh] = useState(0);
 
     // Danh sách sản phẩm
@@ -137,21 +149,22 @@ export default function InventoryPage() {
         }
 
         let active = true;
+        const reqSeq = ++movementRequest.current;
         const fetchMovementHistory = async () => {
             try {
                 setIsLoadingMovements(true);
                 setMovementError(null);
 
                 const response = await adminApi.getInventoryMovements(
-                    Number(selectedProductId), historyPage, HISTORY_SIZE
+                    Number(selectedProductId), historyPage, HISTORY_SIZE, movementTypeFilter || undefined
                 );
 
-                if (!active) return;
+                if (!active || reqSeq !== movementRequest.current) return;
                 setHistoryPages(response.totalPages);
                 setMovements(response.items);
 
             } catch (error) {
-                if (!active) return;
+                if (!active || reqSeq !== movementRequest.current) return;
                 console.error("Lỗi khi tải lịch sử tồn kho:", error);
 
                 if (error instanceof ApiRequestError) {
@@ -162,13 +175,13 @@ export default function InventoryPage() {
 
                 setMovements([]);
             } finally {
-                if (active) setIsLoadingMovements(false);
+                if (active && reqSeq === movementRequest.current) setIsLoadingMovements(false);
             }
         };
 
         fetchMovementHistory();
         return () => { active = false; };
-    }, [selectedProductId, historyPage, historyRefresh]);
+    }, [selectedProductId, historyPage, movementTypeFilter, historyRefresh]);
 
     // Xử lý điều chỉnh tồn kho
     const handleAdjustment = async (data: AdjustmentRequest) => {
@@ -264,6 +277,7 @@ export default function InventoryPage() {
                                     type="button"
                                     onClick={() => {
                                         setHistoryPage(0);
+                                        setMovementTypeFilter("");
                                         setSelectedProductId(
                                             selectedProductId === String(product.id)
                                                 ? ""
@@ -408,7 +422,26 @@ export default function InventoryPage() {
 
             {selectedProduct && (
                 <section className="inventory-movement-history">
-                    <h2>Lịch sử tồn kho – {selectedProduct.name}</h2>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.75rem", marginBottom: "0.75rem" }}>
+                        <h2 style={{ margin: 0 }}>Lịch sử tồn kho – {selectedProduct.name}</h2>
+                        <label style={{ display: "inline-flex", alignItems: "center", gap: "0.5rem" }}>
+                            <span>Lọc loại giao dịch:</span>
+                            <select
+                                data-testid="inventory-movement-type-filter"
+                                value={movementTypeFilter}
+                                onChange={(e) => {
+                                    setHistoryPage(0);
+                                    setMovementTypeFilter(e.target.value);
+                                }}
+                            >
+                                {MOVEMENT_TYPE_OPTIONS.map((opt) => (
+                                    <option key={opt.value} value={opt.value}>
+                                        {opt.label}
+                                    </option>
+                                ))}
+                            </select>
+                        </label>
+                    </div>
                     {renderMovementHistory()}
                 </section>
             )}
