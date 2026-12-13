@@ -150,6 +150,7 @@ public class RabbitMessagingConfig {
                 subscribers,
                 consumerOutOfOrderSkippedCounter
         );
+        coordinator.setOwnsConnectionFactory(cf != null);
 
         coordinator.configureCrossInstanceCacheInvalidation(cacheInvalidationEnabled, envelope -> {
             if ("ProductsBatchImported".equals(envelope.eventType())) {

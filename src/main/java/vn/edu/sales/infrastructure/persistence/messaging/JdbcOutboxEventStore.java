@@ -20,6 +20,7 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -47,7 +48,7 @@ public class JdbcOutboxEventStore implements DomainEventOutboxPort {
             Map<String, Object> payload
     ) {
         String eventId = UUID.randomUUID().toString();
-        Instant now = Instant.now();
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
         String rawCorr = MDC.get(RequestCorrelationFilter.MDC_KEY);
         final String correlationId = (rawCorr == null || rawCorr.isBlank())
                 ? UUID.randomUUID().toString()
@@ -103,7 +104,7 @@ public class JdbcOutboxEventStore implements DomainEventOutboxPort {
             throw new IllegalArgumentException("targetRoutingQueue không được để trống");
         }
         String eventId = UUID.randomUUID().toString();
-        Instant now = Instant.now();
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
         String rawCorr = MDC.get(RequestCorrelationFilter.MDC_KEY);
         final String correlationId = (rawCorr == null || rawCorr.isBlank())
                 ? UUID.randomUUID().toString()

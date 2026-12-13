@@ -60,7 +60,7 @@ public class BackgroundJobConfig {
             cf.setPublisherReturns(true);
             cf.setConnectionTimeout(3000);
         }
-        return new RabbitJobWorkerCoordinator(
+        RabbitJobWorkerCoordinator coordinator = new RabbitJobWorkerCoordinator(
                 brokerEnabled,
                 workerEnabled,
                 priorityIsolationEnabled,
@@ -82,6 +82,8 @@ public class BackgroundJobConfig {
                     }
                 }
         );
+        coordinator.setOwnsConnectionFactory(cf != null);
+        return coordinator;
     }
 
     @Bean

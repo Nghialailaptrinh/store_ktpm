@@ -2,6 +2,7 @@ package vn.edu.sales.infrastructure.messaging;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rabbitmq.client.Channel;
+import com.rabbitmq.client.ShutdownSignalException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.amqp.core.AcknowledgeMode;
@@ -10,6 +11,7 @@ import org.springframework.amqp.core.MessageDeliveryMode;
 import org.springframework.amqp.core.MessageProperties;
 import org.springframework.amqp.rabbit.connection.CachingConnectionFactory;
 import org.springframework.amqp.rabbit.connection.Connection;
+import org.springframework.amqp.rabbit.connection.ConnectionListener;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.amqp.rabbit.listener.SimpleMessageListenerContainer;
 import org.springframework.amqp.rabbit.listener.api.ChannelAwareMessageListener;
@@ -71,6 +73,7 @@ public class RabbitJobWorkerCoordinator implements JobWorkQueuePort, Initializin
     private final AtomicBoolean topologyDeclared = new AtomicBoolean(false);
     private final AtomicLong jobsCompletedCount = new AtomicLong();
     private final AtomicLong jobsFailedCount = new AtomicLong();
+    private volatile boolean ownsConnectionFactory = false;
 
     public RabbitJobWorkerCoordinator(
             boolean brokerEnabled,
@@ -146,6 +149,21 @@ public class RabbitJobWorkerCoordinator implements JobWorkQueuePort, Initializin
             if (connectionFactory == null) {
                 throw new IllegalStateException("app.messaging.enabled=true nhưng thiếu RabbitMQ ConnectionFactory");
             }
+            connectionFactory.addConnectionListener(new ConnectionListener() {
+                @Override
+                public void onCreate(Connection connection) {
+                }
+
+                @Override
+                public void onClose(Connection connection) {
+                    topologyDeclared.set(false);
+                }
+
+                @Override
+                public void onShutDown(ShutdownSignalException signal) {
+                    topologyDeclared.set(false);
+                }
+            });
             RabbitTemplate tpl = new RabbitTemplate(connectionFactory);
             tpl.setMandatory(true);
             this.rabbitTemplate = tpl;
@@ -156,6 +174,25 @@ public class RabbitJobWorkerCoordinator implements JobWorkQueuePort, Initializin
                     ? Executors.newFixedThreadPool(2)
                     : null;
         }
+    }
+
+    public void setOwnsConnectionFactory(boolean ownsConnectionFactory) {
+        this.ownsConnectionFactory = ownsConnectionFactory;
+    }
+
+    public boolean areAllContainersActive() {
+        if (!workerConsumersEnabled) {
+            return false;
+        }
+        if (containers.isEmpty()) {
+            return false;
+        }
+        for (SimpleMessageListenerContainer c : containers.values()) {
+            if (!c.isRunning() || c.getActiveConsumerCount() <= 0) {
+                return false;
+            }
+        }
+        return true;
     }
 
     @Override
@@ -185,8 +222,15 @@ public class RabbitJobWorkerCoordinator implements JobWorkQueuePort, Initializin
             }
         }
         containers.clear();
+        topologyDeclared.set(false);
         if (localFallbackExecutor != null) {
             localFallbackExecutor.shutdownNow();
+        }
+        if (ownsConnectionFactory && connectionFactory != null) {
+            try {
+                connectionFactory.destroy();
+            } catch (RuntimeException ignored) {
+            }
         }
     }
 
@@ -351,9 +395,16 @@ public class RabbitJobWorkerCoordinator implements JobWorkQueuePort, Initializin
                         channel.basicAck(tag, false);
                         return;
                     }
-                    case SKIPPED_ALREADY_TERMINAL, LOST_OWNERSHIP_FENCED, SKIPPED_NOT_FOUND, SKIPPED_ACTIVE_LEASE_HELD -> {
+                    case SKIPPED_ALREADY_TERMINAL, LOST_OWNERSHIP_FENCED, SKIPPED_ACTIVE_LEASE_HELD -> {
                         channel.basicAck(tag, false);
                         return;
+                    }
+                    case SKIPPED_NOT_FOUND -> {
+                        lastErr = new IllegalStateException("Background job not found: " + claim.jobId());
+                        if (attempt < maxJobAttempts) {
+                            Thread.sleep(150L * attempt);
+                            continue;
+                        }
                     }
                     case SKIPPED_MAX_ATTEMPTS_EXHAUSTED -> {
                         jobsFailedCount.incrementAndGet();

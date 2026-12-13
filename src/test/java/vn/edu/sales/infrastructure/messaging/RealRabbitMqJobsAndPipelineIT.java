@@ -12,6 +12,7 @@ import org.springframework.amqp.rabbit.connection.Connection;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.annotation.DirtiesContext;
 import vn.edu.sales.application.port.out.BackgroundJobStore;
 import vn.edu.sales.application.port.out.DomainEventOutboxPort;
 import vn.edu.sales.application.port.out.JobWorkQueuePort;
@@ -58,12 +59,14 @@ import static org.assertj.core.api.Assertions.assertThat;
         "app.messaging.username=${rabbit.it.user:guest}",
         "app.messaging.password=${rabbit.it.pass:${RABBIT_IT_PASS:guest}}",
         "app.jobs.worker-enabled=false",
+        "app.jobs.recovery-enabled=false",
         "app.storage.mode=s3",
         "app.storage.internal-endpoint=${s3.it.endpoint:http://127.0.0.1:19099}",
         "app.storage.public-endpoint=${s3.it.endpoint:http://127.0.0.1:19099}",
         "app.storage.access-key=${s3.it.accessKey:storeadmin}",
         "app.storage.secret-key=${s3.it.secretKey:${S3_IT_SECRET_KEY:storesecret123}}"
 })
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class RealRabbitMqJobsAndPipelineIT {
 
     @Autowired JdbcTemplate jdbc;
@@ -104,14 +107,16 @@ class RealRabbitMqJobsAndPipelineIT {
         workerFactoryA = newFactory(host, port, user, pass);
         workerFactoryB = newFactory(host, port, user, pass);
 
-        // Purge any leftover job queues before test
+        // Ensure topology exists, purge any leftover job queues/DLQs, and verify no stray consumers remain attached
         try (Connection conn = workerFactoryA.createConnection();
              Channel ch = conn.createChannel(false)) {
+            RabbitJobWorkerCoordinator.declareJobTopology(ch);
             for (String q : RabbitJobWorkerCoordinator.ALL_JOB_QUEUES) {
-                try {
-                    ch.queuePurge(q);
-                } catch (Exception ignored) {
-                }
+                ch.queuePurge(q);
+                ch.queuePurge(q + ".dlq");
+                assertThat(ch.queueDeclarePassive(q).getConsumerCount())
+                        .as("Active consumers on " + q + " before test starts")
+                        .isZero();
             }
         }
     }
@@ -149,11 +154,22 @@ class RealRabbitMqJobsAndPipelineIT {
                 admin.email(), null, csv.toString(), null, JobPriority.NORMAL
         );
 
+        // Verify durable DB job row + confirmed Outbox dispatch intent
+        BackgroundJob persistedJob = jobStore.findById(accepted.jobId()).orElseThrow();
+        assertThat(persistedJob.status()).isEqualTo(BackgroundJobStatus.QUEUED);
+        var outboxRow = jdbc.queryForMap(
+                "SELECT status, routing_key FROM outbox_events WHERE aggregate_type = ? AND aggregate_id = ?",
+                DomainEventOutboxPort.AVG_BACKGROUND_JOB_AGGREGATE_TYPE, accepted.jobId()
+        );
+        assertThat(outboxRow.get("status")).isEqualTo(OutboxStatus.PUBLISHED.name());
+        assertThat(outboxRow.get("routing_key")).isEqualTo(RabbitJobWorkerCoordinator.QUEUE_NORMAL);
+
         // Inspect raw message sitting in RabbitMQ `store.jobs.normal`: MUST be tiny Claim Check metadata (< 350 bytes)!
         try (Connection conn = workerFactoryA.createConnection();
              Channel ch = conn.createChannel(false)) {
-            GetResponse raw = ch.basicGet(RabbitJobWorkerCoordinator.QUEUE_NORMAL, false);
+            GetResponse raw = awaitBasicGet(ch, RabbitJobWorkerCoordinator.QUEUE_NORMAL, 5_000L);
             assertThat(raw).isNotNull();
+            assertThat(raw.getEnvelope().getExchange()).isEqualTo(RabbitJobWorkerCoordinator.JOBS_EXCHANGE);
             assertThat(raw.getBody().length).isLessThan(350);
             String bodyJson = new String(raw.getBody(), StandardCharsets.UTF_8);
             assertThat(bodyJson).contains(accepted.jobId()).contains("imports/admin-").doesNotContain("CC-SKU-0001");
@@ -167,11 +183,15 @@ class RealRabbitMqJobsAndPipelineIT {
                 workerFactoryA, objectMapper, () -> jobService
         );
         workerA.afterPropertiesSet();
+        awaitWorkerConsumersReady(List.of(workerA), 1, 5_000L);
 
         BackgroundJob done = awaitSucceeded(accepted.jobId(), 10_000L);
         assertThat(done.succeededItems()).isEqualTo(120);
         assertThat(done.failedItems()).isZero();
         assertThat(done.workerId()).startsWith("worker-node-A:");
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM products WHERE sku LIKE 'CC-SKU-%'", Integer.class
+        )).isEqualTo(120);
     }
 
     @Test
@@ -187,6 +207,7 @@ class RealRabbitMqJobsAndPipelineIT {
         );
         workerA.afterPropertiesSet();
         workerB.afterPropertiesSet();
+        awaitWorkerConsumersReady(List.of(workerA, workerB), 2, 5_000L);
 
         // 1. Enqueue 8 NORMAL-priority invoice/alert jobs -> both worker-node-A and worker-node-B must compete and share load
         List<String> normalIds = new ArrayList<>();
@@ -198,6 +219,7 @@ class RealRabbitMqJobsAndPipelineIT {
         Set<String> participatingNodes = new HashSet<>();
         for (String id : normalIds) {
             BackgroundJob finished = awaitSucceeded(id, 10_000L);
+            assertThat(finished.attemptCount()).isEqualTo(1);
             participatingNodes.add(finished.workerId().split(":")[0]);
         }
         assertThat(participatingNodes).containsExactlyInAnyOrder("worker-node-A", "worker-node-B");
@@ -225,7 +247,9 @@ class RealRabbitMqJobsAndPipelineIT {
         assertThat(lowStillPendingWhenHighFinished).isGreaterThan(0L);
 
         for (String lowId : lowIds) {
-            assertThat(awaitSucceeded(lowId, 10_000L).status()).isEqualTo(BackgroundJobStatus.SUCCEEDED);
+            BackgroundJob lowDone = awaitSucceeded(lowId, 10_000L);
+            assertThat(lowDone.status()).isEqualTo(BackgroundJobStatus.SUCCEEDED);
+            assertThat(lowDone.attemptCount()).isEqualTo(1);
         }
     }
 
@@ -270,14 +294,23 @@ class RealRabbitMqJobsAndPipelineIT {
         int published = messagingOps.triggerOutboxPublishNow();
         assertThat(published).isEqualTo(2);
 
-        // cancelledBeforeDispatchId produced ZERO messages in QUEUE_LOW!
+        // cancelledBeforeDispatchId settled in Outbox and produced ZERO messages in QUEUE_LOW!
+        assertThat(jdbc.queryForObject(
+                "SELECT status FROM outbox_events WHERE aggregate_type = ? AND aggregate_id = ?",
+                String.class, DomainEventOutboxPort.AVG_BACKGROUND_JOB_AGGREGATE_TYPE, cancelledBeforeDispatchId
+        )).isEqualTo(OutboxStatus.PUBLISHED.name());
         try (Connection conn = workerFactoryA.createConnection();
              Channel ch = conn.createChannel(false)) {
             assertThat(ch.queueDeclarePassive(RabbitJobWorkerCoordinator.QUEUE_LOW).getMessageCount()).isZero();
         }
 
-        // Now submit a job that gets eagerly dispatched to RabbitMQ QUEUE_LOW first, and then CANCELLED before any worker consumes it!
+        // Now submit a job, prove it is PUBLISHED to RabbitMQ QUEUE_LOW first, and ONLY THEN cancel it before workers start!
         String cancelledAfterDispatchId = jobService.submitReportExportJob(admin.email(), "INVENTORY", JobPriority.LOW).jobId();
+        assertThat(jdbc.queryForObject(
+                "SELECT status FROM outbox_events WHERE aggregate_type = ? AND aggregate_id = ?",
+                String.class, DomainEventOutboxPort.AVG_BACKGROUND_JOB_AGGREGATE_TYPE, cancelledAfterDispatchId
+        )).isEqualTo(OutboxStatus.PUBLISHED.name());
+        awaitQueueMessageCount(RabbitJobWorkerCoordinator.QUEUE_LOW, 1, 5_000L);
         jobService.cancelQueuedJob(admin.email(), cancelledAfterDispatchId);
         try (Connection conn = workerFactoryA.createConnection();
              Channel ch = conn.createChannel(false)) {
@@ -308,6 +341,7 @@ class RealRabbitMqJobsAndPipelineIT {
         );
         workerA.afterPropertiesSet();
         workerB.afterPropertiesSet();
+        awaitWorkerConsumersReady(List.of(workerA, workerB), 2, 5_000L);
 
         BackgroundJob recoveredDone = awaitSucceeded(recoverImportId, 10_000L);
         assertThat(recoveredDone.attemptCount()).isEqualTo(1);
@@ -317,10 +351,19 @@ class RealRabbitMqJobsAndPipelineIT {
                 "SELECT COUNT(*) FROM inventory_movements WHERE movement_type = 'OPENING_BALANCE'", Integer.class
         )).isEqualTo(1);
 
-        // Wait briefly for QUEUE_LOW consumer to drain cancelledAfterDispatchId and verify both cancelled jobs stay CANCELLED
-        Thread.sleep(300L);
-        assertThat(jobStore.findById(cancelledBeforeDispatchId).orElseThrow().status()).isEqualTo(BackgroundJobStatus.CANCELLED);
-        assertThat(jobStore.findById(cancelledAfterDispatchId).orElseThrow().status()).isEqualTo(BackgroundJobStatus.CANCELLED);
+        // Deterministically wait for QUEUE_LOW consumer to consume cancelledAfterDispatchId and verify zero side effects
+        awaitQueueMessageCount(RabbitJobWorkerCoordinator.QUEUE_LOW, 0, 5_000L);
+        BackgroundJob cancelledBefore = jobStore.findById(cancelledBeforeDispatchId).orElseThrow();
+        BackgroundJob cancelledAfter = jobStore.findById(cancelledAfterDispatchId).orElseThrow();
+        assertThat(cancelledBefore.status()).isEqualTo(BackgroundJobStatus.CANCELLED);
+        assertThat(cancelledBefore.attemptCount()).isZero();
+        assertThat(cancelledBefore.resultObjectKey()).isNull();
+        assertThat(cancelledAfter.status()).isEqualTo(BackgroundJobStatus.CANCELLED);
+        assertThat(cancelledAfter.attemptCount()).isZero();
+        assertThat(cancelledAfter.resultObjectKey()).isNull();
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM notifications WHERE category = 'REPORT_READY'", Integer.class
+        )).isZero();
 
         // 2. Unroutable job routing key in outbox -> mandatory return triggers failure backoff and terminal FAILED after 5 attempts!
         String unroutableJobId = UUID.randomUUID().toString();
@@ -346,6 +389,87 @@ class RealRabbitMqJobsAndPipelineIT {
         BackgroundJob failedUnroutableJob = jobStore.findById(unroutableJobId).orElseThrow();
         assertThat(failedUnroutableJob.status()).isEqualTo(BackgroundJobStatus.FAILED);
         assertThat(failedUnroutableJob.errorSummary()).contains("Unroutable");
+
+        // 3. Unknown jobId delivered to worker -> bounded retry then routed to store.jobs.normal.dlq (no silent loss)
+        String orphanJobId = "orphan-job-" + UUID.randomUUID();
+        byte[] orphanPayload = objectMapper.writeValueAsBytes(new JobWorkQueuePort.JobClaimCheckMessage(
+                orphanJobId, BackgroundJobType.SEND_NOTIFICATION, JobPriority.NORMAL, null, admin.id(), null
+        ));
+        var orphanProps = new org.springframework.amqp.core.MessageProperties();
+        orphanProps.setContentType(org.springframework.amqp.core.MessageProperties.CONTENT_TYPE_JSON);
+        orphanProps.setDeliveryMode(org.springframework.amqp.core.MessageDeliveryMode.PERSISTENT);
+        orphanProps.setMessageId(orphanJobId);
+        ConfirmedPublisher.send(dupTemplate, 5000L, RabbitJobWorkerCoordinator.JOBS_EXCHANGE,
+                RabbitJobWorkerCoordinator.QUEUE_NORMAL, orphanPayload, orphanProps);
+        awaitQueueMessageCount(RabbitJobWorkerCoordinator.QUEUE_NORMAL + ".dlq", 1, 5_000L);
+        try (Connection conn = workerFactoryA.createConnection();
+             Channel ch = conn.createChannel(false)) {
+            GetResponse dlqMsg = ch.basicGet(RabbitJobWorkerCoordinator.QUEUE_NORMAL + ".dlq", true);
+            assertThat(dlqMsg).isNotNull();
+            assertThat(String.valueOf(dlqMsg.getProps().getHeaders().get("x-job-id"))).isEqualTo(orphanJobId);
+            assertThat(String.valueOf(dlqMsg.getProps().getHeaders().get("x-error-reason")))
+                    .contains("Background job not found");
+        }
+    }
+
+    private GetResponse awaitBasicGet(Channel ch, String queueName, long timeoutMs) throws Exception {
+        long deadline = System.currentTimeMillis() + timeoutMs;
+        while (System.currentTimeMillis() < deadline) {
+            GetResponse raw = ch.basicGet(queueName, false);
+            if (raw != null) {
+                return raw;
+            }
+            Thread.sleep(25L);
+        }
+        return null;
+    }
+
+    private void awaitWorkerConsumersReady(
+            List<RabbitJobWorkerCoordinator> workers,
+            int expectedConsumersPerQueue,
+            long timeoutMs
+    ) throws Exception {
+        long deadline = System.currentTimeMillis() + timeoutMs;
+        List<String> priorityQueues = List.of(
+                RabbitJobWorkerCoordinator.QUEUE_HIGH,
+                RabbitJobWorkerCoordinator.QUEUE_NORMAL,
+                RabbitJobWorkerCoordinator.QUEUE_LOW
+        );
+        while (System.currentTimeMillis() < deadline) {
+            boolean allContainersActive = workers.stream().allMatch(RabbitJobWorkerCoordinator::areAllContainersActive);
+            if (allContainersActive) {
+                try (Connection conn = workerFactoryA.createConnection();
+                     Channel ch = conn.createChannel(false)) {
+                    boolean brokerConsumersReady = true;
+                    for (String q : priorityQueues) {
+                        if (ch.queueDeclarePassive(q).getConsumerCount() != expectedConsumersPerQueue) {
+                            brokerConsumersReady = false;
+                            break;
+                        }
+                    }
+                    if (brokerConsumersReady) {
+                        return;
+                    }
+                }
+            }
+            Thread.sleep(25L);
+        }
+        throw new AssertionError("Timed out waiting for " + expectedConsumersPerQueue + " active RabbitMQ consumers per priority queue");
+    }
+
+    private void awaitQueueMessageCount(String queueName, int expectedCount, long timeoutMs) throws Exception {
+        long deadline = System.currentTimeMillis() + timeoutMs;
+        try (Connection conn = workerFactoryA.createConnection();
+             Channel ch = conn.createChannel(false)) {
+            while (System.currentTimeMillis() < deadline) {
+                if (ch.queueDeclarePassive(queueName).getMessageCount() == expectedCount) {
+                    return;
+                }
+                Thread.sleep(25L);
+            }
+            int actual = ch.queueDeclarePassive(queueName).getMessageCount();
+            throw new AssertionError("Expected queue " + queueName + " messageCount=" + expectedCount + " but was " + actual);
+        }
     }
 
     private BackgroundJob awaitSucceeded(String jobId, long timeoutMs) throws InterruptedException {

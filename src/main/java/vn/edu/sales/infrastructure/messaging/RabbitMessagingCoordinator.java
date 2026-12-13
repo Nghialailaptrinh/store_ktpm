@@ -3,6 +3,7 @@ package vn.edu.sales.infrastructure.messaging;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rabbitmq.client.Channel;
 import com.rabbitmq.client.GetResponse;
+import com.rabbitmq.client.ShutdownSignalException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.amqp.core.AcknowledgeMode;
@@ -11,6 +12,7 @@ import org.springframework.amqp.core.MessageDeliveryMode;
 import org.springframework.amqp.core.MessageProperties;
 import org.springframework.amqp.rabbit.connection.CachingConnectionFactory;
 import org.springframework.amqp.rabbit.connection.Connection;
+import org.springframework.amqp.rabbit.connection.ConnectionListener;
 import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.amqp.rabbit.listener.SimpleMessageListenerContainer;
@@ -88,6 +90,7 @@ public class RabbitMessagingCoordinator implements MessagingOperationsPort, Init
 
     private final String instanceCacheQueueName;
     private volatile boolean cacheInvalidationEnabled = true;
+    private volatile boolean ownsConnectionFactory = false;
     private volatile Consumer<DomainEventEnvelope> localCacheInvalidator;
 
     // Test hooks for deterministic fault injection (Mandatory Tests #10 & #12)
@@ -178,6 +181,21 @@ public class RabbitMessagingCoordinator implements MessagingOperationsPort, Init
                 + UUID.randomUUID().toString().substring(0, 6);
 
         if (brokerEnabled && connectionFactory != null) {
+            connectionFactory.addConnectionListener(new ConnectionListener() {
+                @Override
+                public void onCreate(Connection connection) {
+                }
+
+                @Override
+                public void onClose(Connection connection) {
+                    topologyDeclared.set(false);
+                }
+
+                @Override
+                public void onShutDown(ShutdownSignalException signal) {
+                    topologyDeclared.set(false);
+                }
+            });
             RabbitTemplate tpl = new RabbitTemplate(connectionFactory);
             tpl.setMandatory(true);
             tpl.setReturnsCallback(returned -> {
@@ -188,6 +206,10 @@ public class RabbitMessagingCoordinator implements MessagingOperationsPort, Init
         } else {
             this.rabbitTemplate = null;
         }
+    }
+
+    public void setOwnsConnectionFactory(boolean ownsConnectionFactory) {
+        this.ownsConnectionFactory = ownsConnectionFactory;
     }
 
     public void configureCrossInstanceCacheInvalidation(
@@ -232,6 +254,13 @@ public class RabbitMessagingCoordinator implements MessagingOperationsPort, Init
             }
         }
         listenerContainers.clear();
+        topologyDeclared.set(false);
+        if (ownsConnectionFactory && connectionFactory != null) {
+            try {
+                connectionFactory.destroy();
+            } catch (RuntimeException ignored) {
+            }
+        }
     }
 
     public boolean tryEnsureTopologyDeclared() {

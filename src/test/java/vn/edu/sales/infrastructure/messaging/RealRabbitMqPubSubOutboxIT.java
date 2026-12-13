@@ -10,6 +10,7 @@ import org.springframework.amqp.core.MessageProperties;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.annotation.DirtiesContext;
 import vn.edu.sales.application.port.out.MessagingOperationsPort;
 import vn.edu.sales.application.port.out.ProductRepository;
 import vn.edu.sales.application.port.out.UserRepository;
@@ -60,8 +61,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
         "app.messaging.host=${rabbit.it.host:127.0.0.1}",
         "app.messaging.port=${rabbit.it.port:15679}",
         "app.messaging.username=${rabbit.it.user:guest}",
-        "app.messaging.password=${rabbit.it.pass:${RABBIT_IT_PASS:guest}}"
+        "app.messaging.password=${rabbit.it.pass:${RABBIT_IT_PASS:guest}}",
+        "app.jobs.worker-enabled=false",
+        "app.jobs.recovery-enabled=false"
 })
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class RealRabbitMqPubSubOutboxIT {
 
     @Autowired JdbcTemplate jdbc;
@@ -104,6 +108,12 @@ class RealRabbitMqPubSubOutboxIT {
                 new BigDecimal("7000000.00"), 50, ProductStatus.ACTIVE, null
         ));
         assertThat(coordinator.tryEnsureTopologyDeclared()).isTrue();
+        coordinator.getRabbitTemplate().execute(ch -> {
+            for (String dq : RabbitTopologyConstants.DLQ_QUEUES) {
+                ch.queuePurge(dq);
+            }
+            return null;
+        });
     }
 
     @Test
