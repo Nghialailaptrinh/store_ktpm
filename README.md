@@ -1,7 +1,7 @@
 # Store KTPM — Hệ Thống Thương Mại Điện Tử (Clean Architecture & Distributed Patterns)
 
 > **Tài liệu bàn giao nhóm, sơ đồ kiến trúc & nghiệm thu**:
-> - **Điểm bắt đầu cho toàn nhóm & Phân công công việc**: [`docs/handover/00_TONG_QUAN_VA_TIEN_DO.md`](docs/handover/00_TONG_QUAN_VA_TIEN_DO.md) · [`docs/handover/01_PHAN_CONG_CONG_VIEC.md`](docs/handover/01_PHAN_CONG_CONG_VIEC.md)
+> - **Điểm bắt đầu cho toàn nhóm & Phân công công việc**: [`docs/handover/00_TONG_QUAN_VA_TIEN_DO.md`](docs/handover/00_TONG_QUAN_VA_TIEN_DO.md) · [`docs/handover/01_PHAN_CONG_CONG_VIEC.md`](docs/handover/01_PHAN_CONG_CONG_VIEC.md) · 3 bản giao việc độc lập: [`TV1`](docs/phan-cong/TV1_README_NOI_DUNG_SLIDE.md) · [`TV2`](docs/phan-cong/TV2_DO_LUONG_SO_SANH.md) · [`TV3`](docs/phan-cong/TV3_THUYET_TRINH_DEMO.md)
 > - **Bộ 15 sơ đồ kiến trúc & sequence chuẩn hóa (`D01`–`D15`)**: [`docs/diagrams/README.md`](docs/diagrams/README.md)
 > - Biên bản nghiệm thu tổng hợp & trạng thái phát hành: [`docs/phase3/release-acceptance.md`](docs/phase3/release-acceptance.md)
 > - Biên bản nghiệm thu độc lập Baseline Pha 2 (16 yêu cầu gốc): [`docs/phase2/phase2-acceptance.md`](docs/phase2/phase2-acceptance.md)
@@ -66,7 +66,7 @@ python scripts/init_local_env.py
 docker compose -f compose.yaml up --build -d --wait --wait-timeout 300
 
 # (Tùy chọn) Nạp bộ dữ liệu demo tái lập (3 khách hàng, 25 sản phẩm / 5 danh mục, 10 đơn hàng mẫu)
-python scripts/prepare_demo_dataset.py seed --base-url http://localhost:8080
+python scripts/prepare_demo_dataset.py seed --gateway-url http://localhost:8080
 ```
 - Truy cập giao diện Khách hàng & Quản trị hợp nhất tại: **http://localhost:8080** (`/admin` dành cho quản trị viên).
 
