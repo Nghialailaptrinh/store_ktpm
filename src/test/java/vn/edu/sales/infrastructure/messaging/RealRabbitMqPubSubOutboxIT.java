@@ -60,7 +60,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
         "app.messaging.host=${rabbit.it.host:127.0.0.1}",
         "app.messaging.port=${rabbit.it.port:15679}",
         "app.messaging.username=${rabbit.it.user:guest}",
-        "app.messaging.password=${rabbit.it.pass:guest}"
+        "app.messaging.password=${rabbit.it.pass:${RABBIT_IT_PASS:guest}}"
 })
 class RealRabbitMqPubSubOutboxIT {
 

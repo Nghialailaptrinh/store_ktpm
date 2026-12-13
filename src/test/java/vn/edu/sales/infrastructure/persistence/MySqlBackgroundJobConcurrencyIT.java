@@ -49,9 +49,11 @@ class MySqlBackgroundJobConcurrencyIT {
 
     @BeforeEach
     void setUp() {
-        String url = System.getProperty("mysql.it.url");
-        String user = System.getProperty("mysql.it.user", "sales");
-        String pass = System.getProperty("mysql.it.password", "sales");
+        String url = System.getProperty("mysql.it.url", System.getenv("DB_URL"));
+        String user = System.getProperty("mysql.it.user",
+                System.getenv("DB_USERNAME") != null ? System.getenv("DB_USERNAME") : "sales");
+        String pass = System.getProperty("mysql.it.password",
+                System.getenv("DB_PASSWORD") != null ? System.getenv("DB_PASSWORD") : "sales");
 
         Flyway.configure().dataSource(url, user, pass).load().migrate();
 

@@ -56,13 +56,13 @@ import static org.assertj.core.api.Assertions.assertThat;
         "app.messaging.host=${rabbit.it.host:127.0.0.1}",
         "app.messaging.port=${rabbit.it.port:15680}",
         "app.messaging.username=${rabbit.it.user:guest}",
-        "app.messaging.password=${rabbit.it.pass:guest}",
+        "app.messaging.password=${rabbit.it.pass:${RABBIT_IT_PASS:guest}}",
         "app.jobs.worker-enabled=false",
         "app.storage.mode=s3",
         "app.storage.internal-endpoint=${s3.it.endpoint:http://127.0.0.1:19099}",
         "app.storage.public-endpoint=${s3.it.endpoint:http://127.0.0.1:19099}",
         "app.storage.access-key=${s3.it.accessKey:storeadmin}",
-        "app.storage.secret-key=${s3.it.secretKey:storesecret123}"
+        "app.storage.secret-key=${s3.it.secretKey:${S3_IT_SECRET_KEY:storesecret123}}"
 })
 class RealRabbitMqJobsAndPipelineIT {
 
@@ -98,7 +98,8 @@ class RealRabbitMqJobsAndPipelineIT {
         String host = System.getProperty("rabbit.it.host", "127.0.0.1");
         int port = Integer.parseInt(System.getProperty("rabbit.it.port", "15680"));
         String user = System.getProperty("rabbit.it.user", "guest");
-        String pass = System.getProperty("rabbit.it.pass", "guest");
+        String pass = System.getProperty("rabbit.it.pass",
+                System.getenv("RABBIT_IT_PASS") != null ? System.getenv("RABBIT_IT_PASS") : "guest");
 
         workerFactoryA = newFactory(host, port, user, pass);
         workerFactoryB = newFactory(host, port, user, pass);
@@ -265,15 +266,19 @@ class RealRabbitMqJobsAndPipelineIT {
         );
         jobService.cancelQueuedJob(admin.email(), cancelledBeforeDispatchId);
 
-        // Also seed a job that gets dispatched to RabbitMQ first, and then CANCELLED before any worker consumes it!
+        // Trigger outbox recovery sweep -> dispatches recoverImportId, settles cancelledBeforeDispatchId without publishing!
+        int published = messagingOps.triggerOutboxPublishNow();
+        assertThat(published).isEqualTo(2);
+
+        // cancelledBeforeDispatchId produced ZERO messages in QUEUE_LOW!
+        try (Connection conn = workerFactoryA.createConnection();
+             Channel ch = conn.createChannel(false)) {
+            assertThat(ch.queueDeclarePassive(RabbitJobWorkerCoordinator.QUEUE_LOW).getMessageCount()).isZero();
+        }
+
+        // Now submit a job that gets eagerly dispatched to RabbitMQ QUEUE_LOW first, and then CANCELLED before any worker consumes it!
         String cancelledAfterDispatchId = jobService.submitReportExportJob(admin.email(), "INVENTORY", JobPriority.LOW).jobId();
         jobService.cancelQueuedJob(admin.email(), cancelledAfterDispatchId);
-
-        // Trigger outbox recovery sweep -> dispatches recoverImportId, skips cancelledBeforeDispatchId cleanly!
-        int published = messagingOps.triggerOutboxPublishNow();
-        assertThat(published).isGreaterThanOrEqualTo(2);
-
-        // cancelledBeforeDispatchId never even produced an extra message in QUEUE_LOW (only cancelledAfterDispatchId is in QUEUE_LOW)
         try (Connection conn = workerFactoryA.createConnection();
              Channel ch = conn.createChannel(false)) {
             assertThat(ch.queueDeclarePassive(RabbitJobWorkerCoordinator.QUEUE_LOW).getMessageCount()).isEqualTo(1);

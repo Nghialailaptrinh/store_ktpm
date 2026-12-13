@@ -2,6 +2,11 @@ name: Release integration
 on:
   workflow_dispatch:
   pull_request:
+  push:
+    branches:
+      - 'feature/phase3-*'
+      - 'fix/phase2-*'
+      - 'release/**'
 permissions:
   contents: read
 
@@ -19,6 +24,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+          cache: pip
+          cache-dependency-path: performance/requirements.txt
+      - name: Install Python test dependencies
+        run: python -m pip install -r performance/requirements.txt
       - name: Run regression with MySQL, RabbitMQ and S3
         shell: pwsh
         run: ./scripts/verify_release_dependencies.ps1

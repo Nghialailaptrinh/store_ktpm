@@ -35,7 +35,8 @@ class RealS3ValetKeyIT {
     void setUp() {
         endpoint = System.getProperty("s3.it.endpoint", "http://127.0.0.1:19098");
         String accessKey = System.getProperty("s3.it.accessKey", "storeadmin");
-        String secretKey = System.getProperty("s3.it.secretKey", "storesecret123");
+        String secretKey = System.getProperty("s3.it.secretKey",
+                System.getenv("S3_IT_SECRET_KEY") != null ? System.getenv("S3_IT_SECRET_KEY") : "storesecret123");
         adapter = new MinioObjectStorageAdapter(
                 endpoint,
                 endpoint,
