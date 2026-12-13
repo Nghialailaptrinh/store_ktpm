@@ -215,7 +215,12 @@ public class ProductImageService {
 
         String verifiedKey = "products/" + productId + "/" + session.id() + "/" + UUID.randomUUID()
                 + "." + ImageSignatureValidator.extensionFor(session.contentType());
-        var meta = copyVerifiedCandidate(session, verifiedKey);
+        var candidate = copyVerifiedCandidate(session, verifiedKey);
+        if (candidate.isEmpty()) {
+            return toProductImageView(imageStore.findProductImage(productId, imageId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy ảnh: " + imageId)));
+        }
+        var meta = candidate.get();
         ProductImage saved;
         try {
             saved = transactions.execute(() -> {
@@ -498,7 +503,9 @@ public class ProductImageService {
 
         String verifiedKey = "avatars/" + user.id() + "/" + session.id() + "/" + UUID.randomUUID()
                 + "." + ImageSignatureValidator.extensionFor(session.contentType());
-        var meta = copyVerifiedCandidate(session, verifiedKey);
+        var candidate = copyVerifiedCandidate(session, verifiedKey);
+        if (candidate.isEmpty()) return getMyAvatar(actorEmail);
+        var meta = candidate.get();
         Optional<UserAvatar> previousAvatar = imageStore.findUserAvatar(user.id());
         Instant completedAt = Instant.now(clock);
         UserAvatar nextAvatar = new UserAvatar(user.id(), verifiedKey, session.contentType(), meta.sizeBytes(), completedAt);
@@ -709,18 +716,29 @@ public class ProductImageService {
         }
     }
 
-    private ObjectStoragePort.StoredObjectMeta copyVerifiedCandidate(UploadSession session, String candidateKey) {
-        storage.headObject(stagingBucket, session.stagingObjectKey())
-                .orElseThrow(() -> new BusinessConflictException("Tệp ảnh chưa được tải lên kho lưu trữ"));
+    /** Empty only when a concurrent completion already committed and cleaned up staging. */
+    private Optional<ObjectStoragePort.StoredObjectMeta> copyVerifiedCandidate(UploadSession session, String candidateKey) {
         try {
+            storage.headObject(stagingBucket, session.stagingObjectKey())
+                    .orElseThrow(() -> new BusinessConflictException("Tệp ảnh chưa được tải lên kho lưu trữ"));
             storage.copyObject(stagingBucket, session.stagingObjectKey(), verifiedBucket, candidateKey);
+        } catch (RuntimeException copyFailure) {
+            safeDeleteObject(verifiedBucket, candidateKey);
+            // Staging can disappear before HEAD or between HEAD and COPY. Re-read from primary.
+            if (imageStore.findUploadSession(session.id())
+                    .filter(current -> current.status() == UploadSessionStatus.VERIFIED).isPresent()) {
+                return Optional.empty();
+            }
+            throw copyFailure;
+        }
+        try {
             var meta = storage.headObject(verifiedBucket, candidateKey).orElseThrow();
             if (meta.sizeBytes() <= 0 || meta.sizeBytes() > Math.min(maxImageBytes, session.declaredSizeBytes())) {
                 throw new IllegalArgumentException("Kích thước ảnh vượt giới hạn hoặc không hợp lệ");
             }
             byte[] prefix = storage.readObjectPrefix(verifiedBucket, candidateKey, SIGNATURE_PROBE_BYTES);
             ImageSignatureValidator.verifyHeaderMatchesDeclaredMime(prefix, session.contentType());
-            return meta;
+            return Optional.of(meta);
         } catch (IllegalArgumentException invalid) {
             safeDeleteObject(verifiedBucket, candidateKey);
             markSessionTerminal(session.id(), UploadSessionStatus.FAILED, null, invalid.getMessage(), Instant.now(clock));

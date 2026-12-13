@@ -286,6 +286,36 @@ class ProductionProfileSecurityAndCrossPatternIT {
         }
     }
 
+    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+    private vn.edu.sales.application.port.out.ProductImageStore imageStore;
+
+    @Test
+    void delayedCompletionReadsCommittedWinnerAfterStagingCleanup() {
+        var admin = ensureUser("late-owner@example.test", Role.ADMIN);
+        var product = ensureProduct("LATE-COMPLETE");
+        var intent = productImageService.createProductUploadIntent(
+                admin.email(), product.id(), "photo.png", "image/png", VALID_1X1_PNG.length);
+        objectStorage.putObject("store-staging", intent.objectKey(), "image/png", VALID_1X1_PNG);
+        var pending = imageStore.findUploadSession(intent.imageId());
+        var winner = productImageService.completeProductUpload(admin.email(), product.id(), intent.imageId(), true, 0);
+        assertThat(objectStorage.headObject("store-staging", intent.objectKey())).isEmpty();
+        // First read happened before the winning commit. All later reads go to the real store.
+        org.mockito.Mockito.doReturn(pending).doCallRealMethod().when(imageStore).findUploadSession(intent.imageId());
+        assertThat(productImageService.completeProductUpload(admin.email(), product.id(), intent.imageId(), true, 0)
+                .objectKey()).isEqualTo(winner.objectKey());
+        assertThat(productImageService.listPublicProductImages(product.id())).hasSize(1);
+
+        var avatar = productImageService.createAvatarUploadIntent(
+                admin.email(), "avatar.png", "image/png", VALID_1X1_PNG.length);
+        objectStorage.putObject("store-staging", avatar.objectKey(), "image/png", VALID_1X1_PNG);
+        var avatarPending = imageStore.findUploadSession(avatar.imageId());
+        var saved = productImageService.completeAvatarUpload(admin.email(), avatar.imageId());
+        assertThat(objectStorage.headObject("store-staging", avatar.objectKey())).isEmpty();
+        org.mockito.Mockito.doReturn(avatarPending).doCallRealMethod().when(imageStore).findUploadSession(avatar.imageId());
+        assertThat(productImageService.completeAvatarUpload(admin.email(), avatar.imageId()).objectKey())
+                .isEqualTo(saved.objectKey());
+    }
+
     private User ensureUser(String email, Role role) {
         return users.findByEmail(email)
                 .orElseGet(() -> users.save(new User(null, email, "hash", "Test " + role, role, UserStatus.ACTIVE, null)));
