@@ -249,10 +249,12 @@ try {
         $options += @("-o", "-Dmaven.repo.local=$m2Repo")
     } else {
         $options += @(
-            "-Dhttp.keepAlive=false",
-            "-Daether.connector.http.retryHandler.count=6",
-            "-Daether.connector.http.retryHandler.interval=2000",
-            "-Daether.connector.http.retryHandler.intervalMax=15000"
+            "-Dmaven.artifact.threads=2",
+            "-Daether.connector.http.reuseConnections=true",
+            "-Daether.connector.http.retryHandler.count=8",
+            "-Daether.connector.http.retryHandler.interval=4000",
+            "-Daether.connector.http.retryHandler.intervalMax=180000",
+            "-Daether.connector.http.retryHandler.serviceUnavailable=429,502,503,504"
         )
     }
     $options += @(

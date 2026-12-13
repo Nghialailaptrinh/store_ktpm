@@ -21,8 +21,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-          cache: maven
       - uses: ./.github/actions/bootstrap-maven
+      - name: Prefetch Maven dependencies and lifecycle plugins
+        run: bash scripts/resolve-maven-dependencies.sh
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'

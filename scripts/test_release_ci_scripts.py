@@ -101,6 +101,66 @@ class ReleaseCiScriptContractTests(unittest.TestCase):
             "release-jar upload-artifact must keep if-no-files-found: error",
         )
 
+    def test_maven_plugin_prefetch_script_and_http_429_cache_recovery_contract(self):
+        bash = "bash"
+        if os.name == "nt":
+            git = subprocess.check_output(["where.exe", "git"], text=True).splitlines()[0]
+            bash = str(Path(git).parents[1] / "bin" / "bash.exe")
+
+        prefetch_path = REPO_ROOT / "scripts" / "resolve-maven-dependencies.sh"
+        raw = prefetch_path.read_bytes()
+        self.assertNotIn(b"\r", raw, "resolve-maven-dependencies.sh must strictly use LF line endings")
+        script = raw.decode("utf-8")
+
+        err_429 = (
+            "Plugin org.apache.maven.plugins:maven-clean-plugin:3.4.1 or one of its dependencies "
+            "could not be resolved: Could not transfer artifact org.apache.maven.plugins:maven-clean-plugin:pom:3.4.1 "
+            "from/to central (https://repo.maven.apache.org/maven2): status code: 429, reason phrase: Too Many Requests (429)"
+        )
+        cases = [
+            ("mkdir -p target && touch target/stale.jar && echo 'BUILD SUCCESS'", 1, True),
+            (f"if [ $(wc -l < calls) = 1 ]; then echo '{err_429}'; exit 1; fi; echo 'BUILD SUCCESS'", 2, True),
+            (f"echo '{err_429}'; exit 1", 3, False),
+            ("echo '[ERROR] COMPILATION ERROR : bad syntax'; exit 1", 1, False),
+        ]
+        for wrapper_body, expected_calls, expected_ok in cases:
+            with self.subTest(wrapper_body=wrapper_body), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                m2_home = root / "m2"
+                poison = m2_home / "repository" / "org" / "apache" / "maven" / "plugins" / "clean.pom.lastUpdated"
+                poison.parent.mkdir(parents=True, exist_ok=True)
+                poison.write_text("429-cached", encoding="utf-8")
+                (root / "mvnw").write_bytes(('echo "$@" >> calls\n' + wrapper_body + "\n").encode("utf-8"))
+
+                env = {**os.environ, "MAVEN_USER_HOME": m2_home.as_posix()}
+                result = subprocess.run(
+                    [bash, "-c", "sleep() { :; }\n" + script],
+                    cwd=root,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    timeout=15,
+                )
+                self.assertEqual(result.returncode == 0, expected_ok, result.stderr)
+                calls = (root / "calls").read_text(encoding="utf-8").splitlines()
+                self.assertEqual(len(calls), expected_calls)
+                self.assertIn("clean verify", calls[0])
+                self.assertIn("-Dtest=__PrefetchOnlyNoTest__", calls[0])
+                self.assertFalse(poison.exists(), "Stale .lastUpdated negative-cache markers must be purged")
+                if expected_ok:
+                    self.assertFalse((root / "target").exists(), "Prefetch must clean target/ before real test step")
+
+        action_yml = (REPO_ROOT / ".github" / "actions" / "bootstrap-maven" / "action.yml").read_text(encoding="utf-8")
+        self.assertIn("m2-repo-clean-verify-v2-", action_yml)
+        self.assertIn("!~/.m2/repository/**/*.lastUpdated", action_yml)
+
+        for cfg_rel in (".github/workflows/ci.yml", "scripts/verify_release_dependencies.ps1"):
+            cfg_text = (REPO_ROOT / cfg_rel).read_text(encoding="utf-8")
+            self.assertNotIn("http.keepAlive=false", cfg_text)
+            self.assertNotIn("intervalMax=15000", cfg_text)
+            self.assertIn("aether.connector.http.retryHandler.intervalMax=180000", cfg_text)
+            self.assertIn("aether.connector.http.retryHandler.serviceUnavailable=429,502,503,504", cfg_text)
+
 
 if __name__ == "__main__":
     unittest.main()

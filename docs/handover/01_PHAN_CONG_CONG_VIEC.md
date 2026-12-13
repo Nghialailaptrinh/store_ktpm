@@ -6,12 +6,17 @@ Tài liệu này quy định phạm vi trách nhiệm, đầu vào, sản phẩm
 
 ## 1. Bảng Phân Công Tổng Thể (Trưởng Nhóm Điền Tên Thành Viên)
 
-| Vai trò | Họ và tên phụ trách | Mã SV (điền sau) | Nhiệm vụ trọng tâm | Hướng dẫn chuyên biệt |
+> **Bản giao việc độc lập gửi trực tiếp cho từng thành viên (`docs/phan-cong/`)**: Trưởng nhóm chỉ cần gửi đúng 1 tệp tương ứng cho mỗi thành viên là người đó có thể tự thực hiện trọn vẹn phần việc của mình:
+> - **Thành viên 1**: [`../phan-cong/TV1_README_NOI_DUNG_SLIDE.md`](../phan-cong/TV1_README_NOI_DUNG_SLIDE.md)
+> - **Thành viên 2**: [`../phan-cong/TV2_DO_LUONG_SO_SANH.md`](../phan-cong/TV2_DO_LUONG_SO_SANH.md)
+> - **Thành viên 3**: [`../phan-cong/TV3_THUYET_TRINH_DEMO.md`](../phan-cong/TV3_THUYET_TRINH_DEMO.md)
+
+| Vai trò | Họ và tên phụ trách | Mã SV (điền sau) | Nhiệm vụ trọng tâm | Bản giao việc độc lập & Tài liệu chi tiết |
 |---|---|---|---|---|
 | **Technical Lead** (Trưởng nhóm) | **Nguyễn Trung Nghĩa** | `24020251` | Quản lý release candidate, xác nhận CI 7/7, kiểm duyệt tính chính xác kỹ thuật của số liệu/slide/demo, phê duyệt & merge `main` | [`02_HUONG_DAN_TRUONG_NHOM.md`](02_HUONG_DAN_TRUONG_NHOM.md) |
-| **Thành viên 1 — Documentation & Presentation Designer** | *[Chờ trưởng nhóm phân công]* | *[Điền sau]* | Biên tập `README.md` bản trình bày cuối, thiết kế bộ Slide 18 trang, chuẩn hóa hình ảnh sơ đồ `D01`–`D15` và soạn lời dẫn từng slide | [`03_HUONG_DAN_README_SLIDE.md`](03_HUONG_DAN_README_SLIDE.md) |
-| **Thành viên 2 — Performance & Evaluation Engineer** | *[Chờ trưởng nhóm phân công]* | *[Điền sau]* | Thực thi benchmark đối chứng Pha 2 trên **Kaggle CPU (`K01`–`K10`)**, tổng hợp dữ liệu Pha 2 & Pha 3, vẽ 8 bộ biểu đồ và viết phân tích đánh đổi | [`04_HUONG_DAN_DO_LUONG.md`](04_HUONG_DAN_DO_LUONG.md) |
-| **Thành viên 3 — Presenter & Demo Operator** | *[Chờ trưởng nhóm phân công]* | *[Điền sau]* | Nắm vững mạch kiến trúc toàn hệ thống, vận hành trực tiếp các kịch bản Demo sống, quay video demo dự phòng và chủ trì thuyết trình/phản biện | [`05_HUONG_DAN_THUYET_TRINH.md`](05_HUONG_DAN_THUYET_TRINH.md) · [`06_HUONG_DAN_DEMO.md`](06_HUONG_DAN_DEMO.md) |
+| **Thành viên 1 — Documentation & Presentation Designer** | *[Chờ trưởng nhóm phân công]* | *[Điền sau]* | Biên tập `README.md` bản trình bày cuối, thiết kế bộ Slide 18 trang, chuẩn hóa hình ảnh sơ đồ `D01`–`D15` và soạn lời dẫn từng slide | **[`../phan-cong/TV1_README_NOI_DUNG_SLIDE.md`](../phan-cong/TV1_README_NOI_DUNG_SLIDE.md)** · [`03_HUONG_DAN_README_SLIDE.md`](03_HUONG_DAN_README_SLIDE.md) |
+| **Thành viên 2 — Performance & Evaluation Engineer** | *[Chờ trưởng nhóm phân công]* | *[Điền sau]* | Thực thi benchmark đối chứng Pha 2 trên **Kaggle CPU (`K01`–`K10`)**, tổng hợp dữ liệu Pha 2 & Pha 3, vẽ 8 bộ biểu đồ và viết phân tích đánh đổi | **[`../phan-cong/TV2_DO_LUONG_SO_SANH.md`](../phan-cong/TV2_DO_LUONG_SO_SANH.md)** · [`04_HUONG_DAN_DO_LUONG.md`](04_HUONG_DAN_DO_LUONG.md) |
+| **Thành viên 3 — Presenter & Demo Operator** | *[Chờ trưởng nhóm phân công]* | *[Điền sau]* | Nắm vững mạch kiến trúc toàn hệ thống, vận hành trực tiếp các kịch bản Demo sống, quay video demo dự phòng và chủ trì thuyết trình/phản biện | **[`../phan-cong/TV3_THUYET_TRINH_DEMO.md`](../phan-cong/TV3_THUYET_TRINH_DEMO.md)** · [`05_HUONG_DAN_THUYET_TRINH.md`](05_HUONG_DAN_THUYET_TRINH.md) · [`06_HUONG_DAN_DEMO.md`](06_HUONG_DAN_DEMO.md) |
 
 ---
 
