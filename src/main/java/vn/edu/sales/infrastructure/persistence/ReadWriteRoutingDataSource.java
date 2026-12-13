@@ -3,6 +3,8 @@ package vn.edu.sales.infrastructure.persistence;
 import org.springframework.jdbc.datasource.lookup.AbstractRoutingDataSource;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.util.Objects;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
 /**
@@ -29,10 +31,10 @@ public class ReadWriteRoutingDataSource extends AbstractRoutingDataSource {
     private static final ThreadLocal<Consistency> CONSISTENCY_SCOPE =
             ThreadLocal.withInitial(() -> Consistency.STRONG);
 
-    private final ReplicaHealthMonitor healthMonitor;
+    private final BooleanSupplier replicaHealthy;
 
-    public ReadWriteRoutingDataSource(ReplicaHealthMonitor healthMonitor) {
-        this.healthMonitor = healthMonitor;
+    public ReadWriteRoutingDataSource(BooleanSupplier replicaHealthy) {
+        this.replicaHealthy = Objects.requireNonNull(replicaHealthy);
     }
 
     public static Consistency currentConsistency() {
@@ -80,8 +82,7 @@ public class ReadWriteRoutingDataSource extends AbstractRoutingDataSource {
             return Role.PRIMARY;
         }
         if (CONSISTENCY_SCOPE.get() == Consistency.EVENTUAL
-                && healthMonitor != null
-                && healthMonitor.isReplicaHealthy()) {
+                && replicaHealthy.getAsBoolean()) {
             return Role.REPLICA;
         }
         return Role.PRIMARY;

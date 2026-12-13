@@ -104,7 +104,7 @@ public class DataSourceClusterConfig {
                     ? telemetryRecorder.wrapReplica(replica)
                     : replica;
 
-            ReadWriteRoutingDataSource routing = new ReadWriteRoutingDataSource(replicaHealthMonitor);
+            ReadWriteRoutingDataSource routing = new ReadWriteRoutingDataSource(replicaHealthMonitor::isReplicaHealthy);
             routing.setDefaultTargetDataSource(instrumentedPrimary);
             routing.setTargetDataSources(Map.of(
                     ReadWriteRoutingDataSource.Role.PRIMARY, instrumentedPrimary,
