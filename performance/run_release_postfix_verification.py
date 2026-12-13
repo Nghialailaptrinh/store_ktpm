@@ -190,6 +190,15 @@ def sample_processes(api_pid: int, worker_pids: list[int], stop_evt: threading.E
     })
 
 
+def database_sample(response: dict | None) -> tuple[int | None, int | None]:
+    """HealthController.InternalTelemetryResponse, including disabled monitoring."""
+    database = response.get("database") if isinstance(response, dict) else None
+    if not isinstance(database, dict):
+        return None, None
+    primary = database.get("primary") or {}
+    return database.get("totalSqlExecutions"), primary.get("waitingThreads")
+
+
 def run_http_workload(
     fn,
     total_requests: int,
@@ -226,12 +235,11 @@ def run_http_workload(
 
     tel_after = http_json("GET", f"{api_url}/api/internal/telemetry", headers={"Authorization": f"Bearer {admin_token}"})[1]
     lat_sorted = sorted(latencies_ms)
+    before_sql, _ = database_sample(tel_before)
+    after_sql, pool_waiting = database_sample(tel_after)
     sql_delta = None
-    pool_waiting = None
-    if isinstance(tel_before, dict) and isinstance(tel_after, dict):
-        if tel_before.get("sqlQueries") is not None and tel_after.get("sqlQueries") is not None:
-            sql_delta = int(tel_after["sqlQueries"]) - int(tel_before["sqlQueries"])
-        pool_waiting = tel_after.get("poolWaiting")
+    if before_sql is not None and after_sql is not None and after_sql >= before_sql:
+        sql_delta = after_sql - before_sql
 
     return {
         "requests": total_requests,
@@ -292,6 +300,7 @@ def format_markdown(data: dict) -> str:
         )
 
     js = j["summary"]
+    waiting = js.get("db_pool_waiting_max", {})
     lines.extend([
         "",
         "## 3. Background Job Submission vs Multi-Worker Completion (`PF-07` — Post F01/F02 Hardening)",
@@ -307,10 +316,11 @@ def format_markdown(data: dict) -> str:
         f"| **End-to-End Job Completion P95 (ms)** | **{js['completion_p95_ms']['median']:.2f}** | {js['completion_p95_ms']['min']:.2f} | {js['completion_p95_ms']['max']:.2f} | Includes queue wait + leased execution + S3 upload |",
         f"| **Backlog Drain Time (ms)** | **{js['backlog_drain_ms']['median']:.2f}** | {js['backlog_drain_ms']['min']:.2f} | {js['backlog_drain_ms']['max']:.2f} | Wall-clock time to drain 20-job mixed burst to `0` queued/running |",
         f"| **Peak Queue Depth in DB** | **{js['peak_active_jobs_in_db']['median']:.0f}** | {js['peak_active_jobs_in_db']['min']:.0f} | {js['peak_active_jobs_in_db']['max']:.0f} | Observed concurrent `QUEUED + RUNNING` jobs |",
-        f"| **Duplicate Broker Deliveries Injected** | **{int(js['duplicate_deliveries_injected']['median'])}** | {int(js['duplicate_deliveries_injected']['min'])} | {int(js['duplicate_deliveries_injected']['max'])} | Extra `JobClaimCheckMessage` deliveries published mid-execution |",
-        f"| **Duplicate Side Effects / Failed Jobs** | **`0 / 0`** | `0` | `0` | Leased `claim_token` fencing prevented all duplicate executions |",
+        f"| **Duplicate Outbox Intents Inserted** | **{int(js['duplicate_intents_inserted']['median'])}** | {int(js['duplicate_intents_inserted']['min'])} | {int(js['duplicate_intents_inserted']['max'])} | Counts SQL inserts, not broker deliveries |",
+        f"| **Additional execution attempts** | {js['additional_attempts']['median']} | {js['additional_attempts']['min']} | {js['additional_attempts']['max']} | Attempts beyond the first, including retries |",
+        f"| **Failed jobs** | {js['failed_jobs']['median']} | {js['failed_jobs']['min']} | {js['failed_jobs']['max']} | Successful runs require 250 imported SKUs and 250 opening movements per burst |",
         f"| **Workers CPU Avg % / RSS Peak (MiB)** | **{js['workers_cpu_host_avg_pct']['median']:.2f}% / {js['workers_rss_peak_mib']['max']:.1f}** | - | - | Sum across `worker-1` + `worker-2` JVMs |",
-        f"| **Max HikariCP Pool Waiting Threads** | **{int(js['db_pool_waiting_max']['max'])}** | `0` | {int(js['db_pool_waiting_max']['max'])} | Zero connection starvation under 20-connection budget |",
+        f"| **Sampled primary pool waiting threads** | {waiting.get('median', 'N/A')} | {waiting.get('min', 'N/A')} | {waiting.get('max', 'N/A')} | Per-run peak from available API samples |",
         "",
         "## 4. Database Correctness & Conservation Invariants",
         "",
@@ -743,17 +753,19 @@ def main() -> None:
             dup_injected = 0
             for dup_jid in job_ids[:4]:
                 dup_eid = str(uuid.uuid4())
-                docker_mysql_exec(
+                inserted = docker_mysql_exec(
                     mysql_c,
                     db_pw,
                     "INSERT INTO outbox_events (event_id, event_type, routing_key, schema_version, aggregate_type, aggregate_id, aggregate_version, payload, status, attempt_count) "
                     f"SELECT '{dup_eid}', event_type, routing_key, schema_version, aggregate_type, aggregate_id, 99, payload, 'PENDING', 0 "
-                    f"FROM outbox_events WHERE aggregate_type='BACKGROUND_JOB' AND aggregate_id='{dup_jid}' LIMIT 1;",
+                    f"FROM outbox_events WHERE aggregate_type='BACKGROUND_JOB' AND aggregate_id='{dup_jid}' LIMIT 1; SELECT ROW_COUNT();",
                 )
+                if inserted != "1":
+                    raise RuntimeError("Duplicate dispatch intent was not inserted")
                 dup_injected += 1
 
             peak_active_db = 0
-            pool_wait_max = 0
+            pool_wait_max = None
             quoted_ids = ",".join(f"'{jid}'" for jid in job_ids)
             while True:
                 counts_raw = docker_mysql_exec(
@@ -767,8 +779,9 @@ def main() -> None:
                 active_n, succ_n, fail_n = [int(x or 0) for x in counts_raw.split("\t")]
                 peak_active_db = max(peak_active_db, active_n)
                 _, tel_now = http_json("GET", f"{api_url}/api/internal/telemetry", headers=admin_hdr)
-                if isinstance(tel_now, dict) and tel_now.get("poolWaiting") is not None:
-                    pool_wait_max = max(pool_wait_max, int(tel_now["poolWaiting"]))
+                _, waiting = database_sample(tel_now)
+                if waiting is not None:
+                    pool_wait_max = waiting if pool_wait_max is None else max(pool_wait_max, waiting)
                 if fail_n > 0:
                     raise RuntimeError(f"Background job failed during PF-07 rep {rep}")
                 if succ_n == len(job_ids):
@@ -818,8 +831,8 @@ def main() -> None:
             job_reps.append({
                 "repetition": rep,
                 "jobs_submitted": len(job_ids),
-                "jobs_succeeded": len(job_ids),
-                "failed_jobs": 0,
+                "jobs_succeeded": succ_n,
+                "failed_jobs": fail_n,
                 "accepted_jobs_per_sec": round(len(job_ids) / submit_wall_sec, 2),
                 "submit_p50_ms": percentile(sub_sorted, 50),
                 "submit_p95_ms": percentile(sub_sorted, 95),
@@ -828,10 +841,10 @@ def main() -> None:
                 "completion_p95_ms": percentile(comp_sorted, 95),
                 "backlog_drain_ms": round(drain_wall_sec * 1000.0, 2),
                 "peak_active_jobs_in_db": peak_active_db,
-                "duplicate_deliveries_injected": dup_injected,
-                "duplicate_executions_observed": 0,
-                "reclaim_count": total_retries,
-                "retry_count": total_retries,
+                "duplicate_intents_inserted": dup_injected,
+                "additional_attempts": total_retries,
+                "imported_products": imported_prods,
+                "opening_movements": imported_movs,
                 "db_pool_waiting_max": pool_wait_max,
                 **res_box,
             })
@@ -880,7 +893,7 @@ def main() -> None:
             },
             "workloads": workloads_out,
             "background_jobs_f12": {
-                "description": "20-job mixed burst per repetition (10 Claim-Check CSV Imports x 25 rows + 10 Sales Reports) + 4 injected duplicate deliveries",
+                "description": "20-job mixed burst per repetition (10 Claim-Check CSV Imports x 25 rows + 10 Sales Reports) + 4 extra outbox intents",
                 "repetitions": job_reps,
                 "summary": summarize_reps(
                     job_reps,
@@ -893,7 +906,9 @@ def main() -> None:
                         "completion_p95_ms",
                         "backlog_drain_ms",
                         "peak_active_jobs_in_db",
-                        "duplicate_deliveries_injected",
+                        "duplicate_intents_inserted",
+                        "additional_attempts",
+                        "failed_jobs",
                         "workers_cpu_host_avg_pct",
                         "workers_rss_peak_mib",
                         "db_pool_waiting_max",
