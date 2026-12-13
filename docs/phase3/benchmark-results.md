@@ -44,3 +44,25 @@ Mọi tệp JSON trong `performance/results/phase3/` đều nhúng tự động 
 - Batch 5 (`Phase 3.7–3.10` — Ambassador, Hysteresis Throttling, Outbound Rate Limit, Health/Sidecar, WAF & BFF): `bd5712594a4d04d563300eb1f4240b65bc4b3709`
 - Batch 6 (`Phase 3.11` — 3-Instance Stateless Load Balancing & Cross-Instance Cache Invalidation): `26862593757093ebb7570cddf7998e135abd2075`
 - Batch 7 (`Phase 3.12` — CQRS Read Model Projection & Atomic Reconciliation): `62f73b122d4693b30d11e4e052e5473c8203c293`
+
+---
+
+## 4. Kiểm Chứng Hậu Kỳ Sau Hardening (`BM-RELEASE-POSTFIX-F12`) & Evidence Manifest
+
+Sau khi hoàn thiện giao thức khóa thuê bao `claim_token` + `lease_expires_at` + heartbeat fencing (`F01`), điều phối tác vụ bền vững qua `outbox_events` (`F02`), phục hồi crash Payment/Shipping/Email (`F04`) và phân bổ hạn ngạch competing consumers (`F09.3`), bộ thực nghiệm hậu kỳ [`performance/run_release_postfix_verification.py`](../../performance/run_release_postfix_verification.py) đã được chạy trên mã nguồn sạch commit `a6b370eede934235d82b42ae2f5a8303a40e7909` với **MySQL 8.4.13 + RabbitMQ 4 + Silo S3 thật** và **3 JVM độc lập** (`1` API `Pool=12` + `2` Competing Job Workers `Pool=4×2`, tổng ngân sách `20` kết nối, `3` lần lặp sau warm-up):
+
+- **Báo cáo chi tiết & Raw JSON (theo dõi trực tiếp trong Git)**:
+  - [`performance/results/release/POSTFIX_REGRESSION_REPORT.md`](../../performance/results/release/POSTFIX_REGRESSION_REPORT.md)
+  - [`performance/results/release/postfix-regression.json`](../../performance/results/release/postfix-regression.json) (`SHA-256 LF: 42cf4d4316263a6162a17c7f66a402c1fa047a8aa28471109ec2cbaea51c77aa`)
+  - Danh mục truy vết toàn bộ bằng chứng thực nghiệm (full 40-char SHA & SHA-256): [`docs/phase3/evidence-manifest.json`](evidence-manifest.json)
+- **Tóm tắt kết quả Median (`3` lần lặp, `0` lỗi hệ thống)**:
+  - `PF-01` Catalog (warm cache): **`735.15 RPS`** (`P50 = 17.30 ms`, `P95 = 35.07 ms`)
+  - `PF-02` Deep Pagination (page 18): **`433.96 RPS`** (`P50 = 29.57 ms`, `P95 = 55.73 ms`)
+  - `PF-03` Concurrent Checkout (`Idempotency-Key`): **`165.04 RPS`** (`P50 = 65.68 ms`, `P95 = 122.93 ms`)
+  - `PF-04` Idempotency Replay: **`262.70 RPS`** (`P50 = 41.64 ms`, `P95 = 64.06 ms`, `0` đơn trùng)
+  - `PF-05` Mixed Read/Write (80/20): **`639.85 RPS`** (`P50 = 15.26 ms`, `P95 = 71.47 ms`)
+  - `PF-06` Paginated Inventory History (`LIMIT/OFFSET` + lọc `ADJUSTMENT_IN`): **`487.27 RPS`** (`P50 = 23.10 ms`, `P95 = 29.13 ms`)
+  - `PF-07` Background Job (tách riêng nộp `HTTP 202` với hoàn tất thực tế qua `2` workers, kèm tiêm `4` thông điệp trùng/lượt):
+    - **Accepted Jobs/s (`HTTP 202` + Outbox commit)**: **`88.51 jobs/s`** (`P95 = 171.05 ms`)
+    - **Completed Jobs/s (`2` Competing Workers)**: **`20.61 jobs/s`** (`Completion P50 = 212.06 ms`, `P95 = 316.81 ms`, xả hết burst 20 jobs trong **`970.29 ms`**)
+    - **An toàn dữ liệu**: **`0` thực thi trùng**, **`0` sản phẩm/bút toán `OPENING_BALANCE` trùng** (`250/250` sản phẩm mỗi lượt), **`0` job thất bại**, **`0` luồng chờ HikariCP pool**.
