@@ -1,7 +1,7 @@
 param([switch]$LocalImages)
 $ErrorActionPreference = "Stop"
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
-$mvnw = if ($env:OS -eq "Windows_NT") { Join-Path $repoRoot "mvnw.cmd" } else { Join-Path $repoRoot "mvnw" }
+$isWinHost = ($IsWindows -eq $true) -or ($env:OS -eq "Windows_NT")
 
 function Get-FreeLoopbackPort {
     $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
@@ -60,40 +60,66 @@ $build = "--build"
 Push-Location $repoRoot
 try {
     if ($LocalImages) {
-        if ($env:OS -eq "Windows_NT" -and -not $env:PLAYWRIGHT_CHANNEL) {
+        if ($isWinHost -and -not $env:PLAYWRIGHT_CHANNEL) {
             $env:PLAYWRIGHT_CHANNEL = "msedge"
         }
-        Remove-Item -Recurse -Force (Join-Path $repoRoot "target\maven-status") -ErrorAction SilentlyContinue
+        $mavenStatusDir = Join-Path (Join-Path $repoRoot "target") "maven-status"
+        Remove-Item -Recurse -Force $mavenStatusDir -ErrorAction SilentlyContinue
         $m2Repo = if ($env:USERPROFILE) { "$env:USERPROFILE/.m2/repository" } else { "$HOME/.m2/repository" }
+        $pkgOptions = @("-B", "--no-transfer-progress", "-o", "-Dmaven.repo.local=$m2Repo", "-DskipTests", "package")
+
+        $prevEap = $ErrorActionPreference
         $ErrorActionPreference = "Continue"
-        & $mvnw -B --no-transfer-progress -o "-Dmaven.repo.local=$m2Repo" -DskipTests package
-        if ($LASTEXITCODE) { throw "Backend JAR build failed" }
+        $global:LASTEXITCODE = $null
+        if ($isWinHost) {
+            & (Join-Path $repoRoot "mvnw.cmd") @pkgOptions
+        } else {
+            & bash (Join-Path $repoRoot "mvnw") @pkgOptions
+        }
+        $pkgExit = $LASTEXITCODE
+        if ($null -eq $pkgExit -or $pkgExit -ne 0) {
+            $ErrorActionPreference = $prevEap
+            throw "Backend JAR build failed with exit code $pkgExit"
+        }
 
         docker image inspect single-store-team-api:latest *> $null
         if ($LASTEXITCODE -ne 0) {
             docker build --build-arg APP_BUILD_STAGE=prebuilt-jar -t single-store-team-api:latest .
-            if ($LASTEXITCODE) { throw "Base API image build failed" }
+            if ($null -eq $LASTEXITCODE -or $LASTEXITCODE -ne 0) { throw "Base API image build failed" }
         }
         docker image inspect store-p3-e2e-accept-provider-simulator:latest *> $null
         if ($LASTEXITCODE -ne 0) {
             docker build -t store-p3-e2e-accept-provider-simulator:latest ./deploy/simulator
-            if ($LASTEXITCODE) { throw "Provider simulator image build failed" }
+            if ($null -eq $LASTEXITCODE -or $LASTEXITCODE -ne 0) { throw "Provider simulator image build failed" }
         }
         docker build -t store-audit-inventory-ui:local ./frontend
-        if ($LASTEXITCODE) { throw "Frontend build failed" }
-        $ErrorActionPreference = "Stop"
+        if ($null -eq $LASTEXITCODE -or $LASTEXITCODE -ne 0) { throw "Frontend build failed" }
+        $ErrorActionPreference = $prevEap
 
         $stack += @("-f", "scripts/compose.acceptance-local.yaml")
         $build = "--no-build"
+    } else {
+        $targetDir = Join-Path $repoRoot "target"
+        $prebuiltJars = @(
+            Get-ChildItem -Path $targetDir -Filter "single-store-service-*.jar" -File -ErrorAction SilentlyContinue |
+                Where-Object { -not $_.Name.EndsWith(".original") }
+        )
+        if ($prebuiltJars.Count -ne 1 -or $prebuiltJars[0].Length -lt 10MB) {
+            throw "Missing valid prebuilt Spring Boot JAR in $targetDir (found $($prebuiltJars.Count)); build or download release-jar artifact first"
+        }
     }
 
     $second = $null
     try {
         $ErrorActionPreference = "Continue"
+        $global:LASTEXITCODE = $null
         docker @stack up $build -d --wait --wait-timeout 300
-        if ($LASTEXITCODE) { throw "Gateway stack failed to start" }
+        if ($null -eq $LASTEXITCODE -or $LASTEXITCODE -ne 0) { throw "Gateway stack failed to start" }
+
+        $global:LASTEXITCODE = $null
         $second = docker @stack run --no-deps -d --name "$run-second" -p 127.0.0.1::8080 -e APP_INSTANCE_ID=second api
-        if ($LASTEXITCODE) { throw "Second API failed to start" }
+        if ($null -eq $LASTEXITCODE -or $LASTEXITCODE -ne 0) { throw "Second API failed to start" }
+
         $port = ((docker port "$run-second" 8080/tcp) -split "\r?\n")[0].Trim().Split(":")[-1]
         $env:E2E_SECOND_API = "http://127.0.0.1:" + $port
         $deadline = (Get-Date).AddSeconds(120)
@@ -102,15 +128,24 @@ try {
             if ((Get-Date) -gt $deadline) { throw "Second API is unavailable" }
             Start-Sleep -Seconds 2
         } while ($true)
+
         $env:E2E_MYSQL_CONTAINER = (docker @stack ps -q mysql).Trim()
         $env:E2E_PROVIDER_CONTAINER = (docker @stack ps -q provider-simulator).Trim()
+
+        $global:LASTEXITCODE = $null
         node scripts/verify_two_instance_payment.mjs
-        if ($LASTEXITCODE) { throw "Payment acceptance failed" }
+        if ($null -eq $LASTEXITCODE -or $LASTEXITCODE -ne 0) { throw "Payment acceptance failed" }
+
+        $global:LASTEXITCODE = $null
         npm --prefix frontend run test:e2e
-        if ($LASTEXITCODE) { throw "Full browser suite failed" }
+        if ($null -eq $LASTEXITCODE -or $LASTEXITCODE -ne 0) { throw "Full browser suite failed" }
+    } catch {
+        docker @stack ps -a
+        docker @stack logs --no-color --tail=120 gatekeeper frontend api job-worker ambassador provider-simulator mysql rabbitmq object-storage
+        throw
     } finally {
         if ($second) { docker rm -f "$run-second" *> $null }
-        docker @stack down --volumes *> $null
+        docker @stack down --volumes --remove-orphans *> $null
     }
 } finally {
     Pop-Location
