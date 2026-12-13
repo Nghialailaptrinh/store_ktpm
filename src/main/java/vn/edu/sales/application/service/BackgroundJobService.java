@@ -12,6 +12,7 @@ import vn.edu.sales.application.port.out.TransactionRunner;
 import vn.edu.sales.application.port.out.UserRepository;
 import vn.edu.sales.domain.exception.BusinessConflictException;
 import vn.edu.sales.domain.exception.ForbiddenOperationException;
+import vn.edu.sales.domain.exception.LostJobOwnershipException;
 import vn.edu.sales.domain.exception.QueueBackpressureException;
 import vn.edu.sales.domain.exception.ResourceNotFoundException;
 import vn.edu.sales.domain.model.BackgroundJob;
@@ -23,23 +24,43 @@ import vn.edu.sales.domain.model.Role;
 import vn.edu.sales.domain.model.User;
 import vn.edu.sales.domain.model.UserStatus;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
-import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.IntConsumer;
 
-public class BackgroundJobService {
+public class BackgroundJobService implements AutoCloseable {
     private static final Set<String> VALID_REPORT_TYPES = Set.of("REVENUE", "ORDERS", "INVENTORY", "TOP_PRODUCTS");
+    private static final Duration DEFAULT_LEASE_DURATION = Duration.ofSeconds(30);
+    private static final Duration DEFAULT_HEARTBEAT_INTERVAL = Duration.ofSeconds(8);
+    private static final long DEFAULT_RETRY_BACKOFF_MS = 100L;
+
+    public enum ExecutionOutcome {
+        COMPLETED,
+        SKIPPED_ACTIVE_LEASE_HELD,
+        SKIPPED_RETRY_NOT_DUE,
+        SKIPPED_ALREADY_TERMINAL,
+        SKIPPED_MAX_ATTEMPTS_EXHAUSTED,
+        SKIPPED_NOT_FOUND,
+        LOST_OWNERSHIP_FENCED
+    }
 
     private final BackgroundJobStore jobStore;
     private final JobWorkQueuePort workQueue;
@@ -50,6 +71,7 @@ public class BackgroundJobService {
     private final UserRepository users;
     private final TransactionRunner transactions;
     private final ProductReadCache productCache;
+    private final DomainEventOutboxPort outbox;
     private final String stagingBucket;
     private final String verifiedBucket;
     private final Duration uploadTtl;
@@ -57,8 +79,12 @@ public class BackgroundJobService {
     private final long maxCsvBytes;
     private final int maxActiveJobs;
     private final int importBatchSize;
+    private final Duration leaseDuration;
+    private final Duration heartbeatInterval;
+    private final int defaultMaxAttempts;
+    private final long retryBackoffBaseMs;
     private final Clock clock;
-    private volatile DomainEventOutboxPort outbox;
+    private final ScheduledExecutorService heartbeatScheduler;
 
     public BackgroundJobService(
             BackgroundJobStore jobStore,
@@ -88,6 +114,7 @@ public class BackgroundJobService {
                 users,
                 transactions,
                 productCache,
+                null,
                 stagingBucket,
                 verifiedBucket,
                 uploadTtl,
@@ -95,6 +122,10 @@ public class BackgroundJobService {
                 maxCsvBytes,
                 maxActiveJobs,
                 importBatchSize,
+                DEFAULT_LEASE_DURATION,
+                DEFAULT_HEARTBEAT_INTERVAL,
+                BackgroundJob.DEFAULT_MAX_ATTEMPTS,
+                DEFAULT_RETRY_BACKOFF_MS,
                 Clock.systemUTC()
         );
     }
@@ -118,6 +149,56 @@ public class BackgroundJobService {
             int importBatchSize,
             Clock clock
     ) {
+        this(
+                jobStore,
+                workQueue,
+                storage,
+                importBatchPort,
+                reportReadPort,
+                notifications,
+                users,
+                transactions,
+                productCache,
+                null,
+                stagingBucket,
+                verifiedBucket,
+                uploadTtl,
+                downloadTtl,
+                maxCsvBytes,
+                maxActiveJobs,
+                importBatchSize,
+                DEFAULT_LEASE_DURATION,
+                DEFAULT_HEARTBEAT_INTERVAL,
+                BackgroundJob.DEFAULT_MAX_ATTEMPTS,
+                DEFAULT_RETRY_BACKOFF_MS,
+                clock
+        );
+    }
+
+    public BackgroundJobService(
+            BackgroundJobStore jobStore,
+            JobWorkQueuePort workQueue,
+            ObjectStoragePort storage,
+            ProductImportBatchPort importBatchPort,
+            ReportDataReadPort reportReadPort,
+            NotificationService notifications,
+            UserRepository users,
+            TransactionRunner transactions,
+            ProductReadCache productCache,
+            DomainEventOutboxPort outbox,
+            String stagingBucket,
+            String verifiedBucket,
+            Duration uploadTtl,
+            Duration downloadTtl,
+            long maxCsvBytes,
+            int maxActiveJobs,
+            int importBatchSize,
+            Duration leaseDuration,
+            Duration heartbeatInterval,
+            int defaultMaxAttempts,
+            long retryBackoffBaseMs,
+            Clock clock
+    ) {
         this.jobStore = jobStore;
         this.workQueue = workQueue;
         this.storage = storage;
@@ -127,6 +208,7 @@ public class BackgroundJobService {
         this.users = users;
         this.transactions = transactions;
         this.productCache = productCache;
+        this.outbox = outbox;
         this.stagingBucket = stagingBucket;
         this.verifiedBucket = verifiedBucket;
         this.uploadTtl = uploadTtl;
@@ -134,7 +216,25 @@ public class BackgroundJobService {
         this.maxCsvBytes = maxCsvBytes;
         this.maxActiveJobs = Math.max(1, maxActiveJobs);
         this.importBatchSize = Math.max(1, importBatchSize);
-        this.clock = clock;
+        this.leaseDuration = (leaseDuration != null && !leaseDuration.isZero() && !leaseDuration.isNegative())
+                ? leaseDuration
+                : DEFAULT_LEASE_DURATION;
+        this.heartbeatInterval = (heartbeatInterval != null && !heartbeatInterval.isZero() && !heartbeatInterval.isNegative())
+                ? heartbeatInterval
+                : DEFAULT_HEARTBEAT_INTERVAL;
+        this.defaultMaxAttempts = Math.max(1, defaultMaxAttempts);
+        this.retryBackoffBaseMs = Math.max(0L, retryBackoffBaseMs);
+        this.clock = clock != null ? clock : Clock.systemUTC();
+        this.heartbeatScheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "bg-job-lease-heartbeat");
+            t.setDaemon(true);
+            return t;
+        });
+    }
+
+    @Override
+    public void close() {
+        heartbeatScheduler.shutdownNow();
     }
 
     public CsvUploadIntent createCsvImportUploadIntent(String actorEmail, String fileName, long sizeBytes) {
@@ -164,7 +264,8 @@ public class BackgroundJobService {
             JobPriority requestedPriority
     ) {
         User admin = requireActiveAdmin(actorEmail);
-        enforceAdmissionBackpressure(JobPriority.NORMAL);
+        JobPriority priority = requestedPriority != null ? requestedPriority : JobPriority.NORMAL;
+        enforceAdmissionBackpressure(priority);
 
         String jobId = UUID.randomUUID().toString();
         String claimObjectKey;
@@ -200,7 +301,6 @@ public class BackgroundJobService {
             throw new IllegalArgumentException("Cần cung cấp objectKey (Claim Check) hoặc csvContent");
         }
 
-        JobPriority priority = requestedPriority != null ? requestedPriority : JobPriority.NORMAL;
         Instant now = Instant.now(clock);
         BackgroundJob job = new BackgroundJob(
                 jobId,
@@ -216,7 +316,12 @@ public class BackgroundJobService {
                 null,
                 null,
                 null,
+                null,
+                null,
+                null,
                 0,
+                defaultMaxAttempts,
+                null,
                 now,
                 null,
                 null
@@ -269,7 +374,12 @@ public class BackgroundJobService {
                 null,
                 null,
                 null,
+                null,
+                null,
+                null,
                 0,
+                defaultMaxAttempts,
+                null,
                 now,
                 null,
                 null
@@ -326,7 +436,12 @@ public class BackgroundJobService {
                 null,
                 null,
                 null,
+                null,
+                null,
+                null,
                 0,
+                defaultMaxAttempts,
+                null,
                 now,
                 null,
                 null
@@ -484,7 +599,9 @@ public class BackgroundJobService {
                 params,
                 jobType == BackgroundJobType.EXPORT_SALES_REPORT ? 1 : 0,
                 0, 0, 0,
-                null, null, null, 0,
+                null, null, null,
+                null, null, null,
+                0, 1, null,
                 now, null, null
         );
         transactions.execute(() -> {
@@ -510,58 +627,168 @@ public class BackgroundJobService {
         return getJobDetail(actorEmail, jobId);
     }
 
+    public boolean isTerminalJob(String jobId) {
+        return jobStore.findById(jobId)
+                .map(j -> j.status() == BackgroundJobStatus.SUCCEEDED
+                        || j.status() == BackgroundJobStatus.CANCELLED
+                        || (j.status() == BackgroundJobStatus.FAILED
+                            && (j.nextAttemptAt() == null || j.attemptCount() >= j.maxAttempts())))
+                .orElse(true);
+    }
+
+    public boolean renewJobLeaseOnce(String jobId, String claimToken) {
+        Instant now = Instant.now(clock);
+        return transactions.execute(() ->
+                jobStore.renewLease(jobId, claimToken, now, now.plus(leaseDuration))
+        );
+    }
+
     /**
-     * Worker execution entry point invoked by Competing Consumers (`RabbitJobWorkerCoordinator`)
-     * or isolated synchronous benchmark paths (`BM-P3-03`, `BM-P3-06`).
+     * Independent recovery sweep for {@code RUNNING} jobs whose worker crashed after claiming ownership.
+     * Re-queues jobs that still have remaining retry budget and marks exhausted jobs terminal {@code FAILED}.
      */
-    public void executeClaimedJob(
+    public int recoverExpiredRunningJobs(int batchLimit) {
+        Instant now = Instant.now(clock);
+        List<JobWorkQueuePort.JobClaimCheckMessage> toRedispatch = transactions.execute(() -> {
+            List<BackgroundJob> expired = jobStore.findExpiredRunningJobsForUpdate(now, Math.max(1, batchLimit));
+            if (expired.isEmpty()) {
+                return List.of();
+            }
+            List<JobWorkQueuePort.JobClaimCheckMessage> recovered = new ArrayList<>();
+            for (BackgroundJob stale : expired) {
+                if (stale.attemptCount() >= stale.maxAttempts()) {
+                    jobStore.failExpiredRunningJobExhausted(
+                            stale.jobId(),
+                            stale.claimToken(),
+                            "Worker lease hết hạn sau tối đa " + stale.maxAttempts() + " lần thực thi",
+                            now
+                    );
+                } else {
+                    boolean moved = jobStore.recoverExpiredRunningJobToQueued(
+                            stale.jobId(),
+                            stale.claimToken(),
+                            "Phục hồi job sau khi worker cũ hết hạn lease (attempt " + stale.attemptCount() + ")",
+                            now
+                    );
+                    if (moved) {
+                        recovered.add(toClaimCheckMessage(stale));
+                    }
+                }
+            }
+            return recovered;
+        });
+
+        for (JobWorkQueuePort.JobClaimCheckMessage msg : toRedispatch) {
+            workQueue.enqueueClaimCheck(msg);
+        }
+        return toRedispatch.size();
+    }
+
+    /**
+     * Worker execution entry point invoked by Competing Consumers ({@code RabbitJobWorkerCoordinator})
+     * or isolated synchronous benchmark paths ({@code BM-P3-03}, {@code BM-P3-06}).
+     */
+    public ExecutionOutcome executeClaimedJob(
             JobWorkQueuePort.JobClaimCheckMessage claim,
             String workerId,
             boolean rowByRowImportBenchmarkMode
     ) {
-        Instant startedAt = Instant.now(clock);
-        boolean claimed = transactions.execute(() -> jobStore.tryClaimForExecution(claim.jobId(), workerId, startedAt));
-        if (!claimed) {
-            // Already SUCCEEDED or CANCELLED -> idempotent no-op!
-            return;
+        return executeClaimedJob(claim, workerId, rowByRowImportBenchmarkMode, null);
+    }
+
+    public ExecutionOutcome executeClaimedJob(
+            JobWorkQueuePort.JobClaimCheckMessage claim,
+            String workerId,
+            boolean rowByRowImportBenchmarkMode,
+            IntConsumer afterImportChunkObserver
+    ) {
+        Instant claimNow = Instant.now(clock);
+        BackgroundJobStore.ClaimAttemptResult claimRes = transactions.execute(() ->
+                jobStore.tryClaimForExecution(claim.jobId(), workerId, claimNow, leaseDuration)
+        );
+        if (!claimRes.isClaimed()) {
+            return switch (claimRes.status()) {
+                case ACTIVE_LEASE_HELD -> ExecutionOutcome.SKIPPED_ACTIVE_LEASE_HELD;
+                case RETRY_NOT_DUE -> ExecutionOutcome.SKIPPED_RETRY_NOT_DUE;
+                case ALREADY_TERMINAL -> ExecutionOutcome.SKIPPED_ALREADY_TERMINAL;
+                case MAX_ATTEMPTS_EXHAUSTED -> ExecutionOutcome.SKIPPED_MAX_ATTEMPTS_EXHAUSTED;
+                case NOT_FOUND -> ExecutionOutcome.SKIPPED_NOT_FOUND;
+                case CLAIMED -> throw new IllegalStateException("Unexpected CLAIMED state without token");
+            };
         }
 
-        BackgroundJob job = jobStore.findById(claim.jobId())
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy job: " + claim.jobId()));
+        String claimToken = claimRes.claimToken();
+        BackgroundJob job = claimRes.job();
+        AtomicBoolean ownershipLost = new AtomicBoolean(false);
+        ScheduledFuture<?> heartbeatTask = startLeaseHeartbeat(job.jobId(), claimToken, ownershipLost);
 
         try {
             switch (job.jobType()) {
-                case IMPORT_PRODUCTS -> runImportJob(job, claim, rowByRowImportBenchmarkMode);
-                case EXPORT_SALES_REPORT -> runReportExportJob(job);
-                case GENERATE_ORDER_INVOICE -> runInvoiceJob(job);
-                case SEND_NOTIFICATION -> runHighPriorityNotificationJob(job);
-                case PROCESS_PRODUCT_IMAGE -> throw new IllegalArgumentException("Unsupported standalone image job");
+                case IMPORT_PRODUCTS -> runImportJob(
+                        job, claim, claimToken, ownershipLost, rowByRowImportBenchmarkMode, afterImportChunkObserver
+                );
+                case EXPORT_SALES_REPORT -> runReportExportJob(job, claimToken, ownershipLost);
+                case GENERATE_ORDER_INVOICE -> runInvoiceJob(job, claimToken, ownershipLost);
+                case SEND_NOTIFICATION -> runHighPriorityNotificationJob(job, claimToken, ownershipLost);
+                case PROCESS_PRODUCT_IMAGE -> throw new PermanentJobValidationException("Unsupported standalone image job");
             }
+            return ExecutionOutcome.COMPLETED;
+        } catch (LostJobOwnershipException fenced) {
+            return ExecutionOutcome.LOST_OWNERSHIP_FENCED;
         } catch (Exception ex) {
             String msg = ex.getMessage() != null ? ex.getMessage() : ex.getClass().getSimpleName();
+            Instant failNow = Instant.now(clock);
+            boolean terminalFailure = isPermanentValidationError(ex) || job.attemptCount() >= job.maxAttempts();
             transactions.execute(() -> {
-                jobStore.markFailed(job.jobId(), msg, Instant.now(clock));
+                if (terminalFailure) {
+                    jobStore.markFailed(job.jobId(), claimToken, msg, failNow);
+                } else {
+                    Instant nextAttemptAt = failNow.plusMillis(retryBackoffBaseMs * Math.max(1, job.attemptCount()));
+                    jobStore.releaseForRetry(job.jobId(), claimToken, msg, nextAttemptAt);
+                }
                 return null;
             });
             throw (ex instanceof RuntimeException re) ? re : new IllegalStateException(msg, ex);
+        } finally {
+            heartbeatTask.cancel(false);
         }
     }
 
-    public void setOutbox(DomainEventOutboxPort outbox) {
-        this.outbox = outbox;
+    private ScheduledFuture<?> startLeaseHeartbeat(
+            String jobId,
+            String claimToken,
+            AtomicBoolean ownershipLost
+    ) {
+        long intervalMs = Math.max(25L, heartbeatInterval.toMillis());
+        return heartbeatScheduler.scheduleAtFixedRate(() -> {
+            if (ownershipLost.get()) {
+                return;
+            }
+            try {
+                boolean renewed = renewJobLeaseOnce(jobId, claimToken);
+                if (!renewed) {
+                    ownershipLost.set(true);
+                }
+            } catch (RuntimeException ignored) {
+                // Transient DB hiccup; fenced writes remain authoritative
+            }
+        }, intervalMs, intervalMs, TimeUnit.MILLISECONDS);
     }
 
     private void runImportJob(
             BackgroundJob job,
             JobWorkQueuePort.JobClaimCheckMessage claim,
-            boolean rowByRowMode
+            String claimToken,
+            AtomicBoolean ownershipLost,
+            boolean rowByRowMode,
+            IntConsumer afterChunkObserver
     ) throws Exception {
         String key = claim.objectKey() != null ? claim.objectKey() : job.inputObjectKey();
         if (key == null || key.isBlank()) {
-            throw new IllegalArgumentException("Import job thiếu Claim Check objectKey");
+            throw new PermanentJobValidationException("Import job thiếu Claim Check objectKey");
         }
 
-        // Verify SHA-256 checksum if provided before running pipeline
+        checkOwnershipNotLost(job.jobId(), ownershipLost);
         String expectedSha = claim.checksum() != null ? claim.checksum() : job.inputChecksum();
         byte[] allBytes;
         try (InputStream checkStream = storage.openObjectStream(stagingBucket, key)) {
@@ -570,113 +797,203 @@ public class BackgroundJobService {
         if (expectedSha != null && !expectedSha.isBlank()) {
             String actualSha = sha256Hex(allBytes);
             if (!expectedSha.equalsIgnoreCase(actualSha)) {
-                throw new IllegalArgumentException("Checksum SHA-256 tệp CSV không khớp trên Object Storage");
+                throw new PermanentJobValidationException("Checksum SHA-256 tệp CSV không khớp trên Object Storage");
             }
         }
 
-        // Clear any leftover row errors from a prior aborted worker attempt so retry diagnostics stay exact
-        jobStore.deleteRowErrorsByJobId(job.jobId());
+        checkOwnershipNotLost(job.jobId(), ownershipLost);
+        IntConsumer guardedObserver = chunkIdx -> {
+            checkOwnershipNotLost(job.jobId(), ownershipLost);
+            if (afterChunkObserver != null) {
+                afterChunkObserver.accept(chunkIdx);
+            }
+        };
 
         ProductImportPipeline pipeline = new ProductImportPipeline(
-                importBatchPort, jobStore, productCache, importBatchSize
+                importBatchPort,
+                jobStore,
+                productCache,
+                transactions,
+                clock,
+                leaseDuration,
+                importBatchSize,
+                guardedObserver
         );
         ProductImportPipeline.PipelineExecutionResult res;
         try (InputStream stream = new ByteArrayInputStream(allBytes)) {
-            res = pipeline.execute(job.jobId(), job.ownerUserId(), stream, rowByRowMode);
+            res = pipeline.execute(job.jobId(), claimToken, job.ownerUserId(), stream, rowByRowMode);
         }
 
-        String reportKey = "imports/results/" + job.jobId() + "-report.csv";
-        storage.putObject(verifiedBucket, reportKey, "text/csv", res.reportCsv().getBytes(StandardCharsets.UTF_8));
+        checkOwnershipNotLost(job.jobId(), ownershipLost);
+        String candidateReportKey = "imports/results/" + job.jobId()
+                + "/attempt-" + shortAttemptTag(claimToken, job.attemptCount()) + "-report.csv";
+        storage.putObject(
+                verifiedBucket,
+                candidateReportKey,
+                "text/csv",
+                res.reportCsv().getBytes(StandardCharsets.UTF_8)
+        );
 
-        Instant completedAt = Instant.now(clock);
-        transactions.execute(() -> {
-            jobStore.markSucceeded(
-                    job.jobId(),
-                    res.totalRows(),
-                    res.totalRows(),
-                    res.succeededRows(),
-                    res.failedRows(),
-                    reportKey,
-                    completedAt
-            );
-            notifications.notifyUser(
-                    job.ownerUserId(),
-                    "IMPORT_COMPLETED",
-                    "Import CSV hoàn tất (" + res.succeededRows() + "/" + res.totalRows() + " thành công)",
-                    "Tác vụ import #" + job.jobId().substring(0, 8) + ": "
-                            + res.succeededRows() + " sản phẩm thành công, " + res.failedRows() + " dòng lỗi.",
-                    "JOB",
-                    job.jobId(),
-                    job.jobId(),
-                    "JOB-DONE"
-            );
-            DomainEventOutboxPort sink = this.outbox;
-            if (sink != null && res.succeededRows() > 0) {
-                sink.enqueue(
-                        "ProductsBatchImported",
-                        "product.batch-imported",
-                        "PRODUCT",
-                        "BATCH",
-                        completedAt.toEpochMilli(),
-                        Map.of(
-                                "jobId", job.jobId(),
-                                "succeededRows", res.succeededRows()
-                        )
+        boolean linked = false;
+        try {
+            Instant completedAt = Instant.now(clock);
+            Boolean won = transactions.execute(() -> {
+                boolean updated = jobStore.markSucceeded(
+                        job.jobId(),
+                        claimToken,
+                        res.totalRows(),
+                        res.totalRows(),
+                        res.succeededRows(),
+                        res.failedRows(),
+                        candidateReportKey,
+                        completedAt
                 );
+                if (!updated) {
+                    return Boolean.FALSE;
+                }
+                notifications.notifyUser(
+                        job.ownerUserId(),
+                        "IMPORT_COMPLETED",
+                        "Import CSV hoàn tất (" + res.succeededRows() + "/" + res.totalRows() + " thành công)",
+                        "Tác vụ import #" + shortJobId(job.jobId()) + ": "
+                                + res.succeededRows() + " sản phẩm thành công, " + res.failedRows() + " dòng lỗi.",
+                        "JOB",
+                        job.jobId(),
+                        job.jobId(),
+                        "JOB-DONE"
+                );
+                if (outbox != null && res.succeededRows() > 0) {
+                    outbox.enqueue(
+                            "ProductsBatchImported",
+                            "product.batch-imported",
+                            "PRODUCT",
+                            "BATCH",
+                            completedAt.toEpochMilli(),
+                            Map.of(
+                                    "jobId", job.jobId(),
+                                    "succeededRows", res.succeededRows()
+                            )
+                    );
+                }
+                return Boolean.TRUE;
+            });
+            linked = Boolean.TRUE.equals(won);
+            if (!linked) {
+                throw new LostJobOwnershipException("Worker mất quyền sở hữu trước khi công bố báo cáo import " + job.jobId());
             }
-            return null;
-        });
+        } finally {
+            if (!linked) {
+                cleanupUnlinkedCandidateObject(job.jobId(), candidateReportKey);
+            }
+        }
     }
 
-    private void runReportExportJob(BackgroundJob job) {
+    private void runReportExportJob(
+            BackgroundJob job,
+            String claimToken,
+            AtomicBoolean ownershipLost
+    ) {
+        checkOwnershipNotLost(job.jobId(), ownershipLost);
         String reportType = job.parametersJson() == null ? "REVENUE" : job.parametersJson().trim().toUpperCase(Locale.ROOT);
         String csv = switch (reportType) {
             case "REVENUE" -> reportReadPort.buildRevenueReportCsv();
             case "ORDERS" -> reportReadPort.buildOrdersReportCsv(5000);
             case "INVENTORY" -> reportReadPort.buildInventoryReportCsv();
             case "TOP_PRODUCTS" -> reportReadPort.buildTopProductsReportCsv(200);
-            default -> throw new IllegalArgumentException("Loại báo cáo không hợp lệ: " + reportType);
+            default -> throw new PermanentJobValidationException("Loại báo cáo không hợp lệ: " + reportType);
         };
-        byte[] csvBytes = csv.getBytes(StandardCharsets.UTF_8);
-        String resultKey = "reports/" + job.jobId() + "-" + reportType.toLowerCase(Locale.ROOT) + ".csv";
-        storage.putObject(verifiedBucket, resultKey, "text/csv", csvBytes);
+        checkOwnershipNotLost(job.jobId(), ownershipLost);
 
-        Instant completedAt = Instant.now(clock);
-        transactions.execute(() -> {
-            jobStore.markSucceeded(job.jobId(), 1, 1, 1, 0, resultKey, completedAt);
-            notifications.notifyUser(
-                    job.ownerUserId(),
-                    "REPORT_READY",
-                    "Báo cáo " + reportType + " đã sẵn sàng tải xuống",
-                    "Báo cáo " + reportType + " (#" + job.jobId().substring(0, 8) + ") đã được xuất lên Object Storage.",
-                    "JOB",
-                    job.jobId(),
-                    job.jobId(),
-                    "JOB-DONE"
-            );
-            return null;
-        });
+        byte[] csvBytes = csv.getBytes(StandardCharsets.UTF_8);
+        String candidateResultKey = "reports/" + job.jobId()
+                + "/attempt-" + shortAttemptTag(claimToken, job.attemptCount())
+                + "-" + reportType.toLowerCase(Locale.ROOT) + ".csv";
+        storage.putObject(verifiedBucket, candidateResultKey, "text/csv", csvBytes);
+
+        boolean linked = false;
+        try {
+            Instant completedAt = Instant.now(clock);
+            Boolean won = transactions.execute(() -> {
+                boolean updated = jobStore.markSucceeded(
+                        job.jobId(), claimToken, 1, 1, 1, 0, candidateResultKey, completedAt
+                );
+                if (!updated) {
+                    return Boolean.FALSE;
+                }
+                notifications.notifyUser(
+                        job.ownerUserId(),
+                        "REPORT_READY",
+                        "Báo cáo " + reportType + " đã sẵn sàng tải xuống",
+                        "Báo cáo " + reportType + " (#" + shortJobId(job.jobId()) + ") đã được xuất lên Object Storage.",
+                        "JOB",
+                        job.jobId(),
+                        job.jobId(),
+                        "JOB-DONE"
+                );
+                return Boolean.TRUE;
+            });
+            linked = Boolean.TRUE.equals(won);
+            if (!linked) {
+                throw new LostJobOwnershipException("Worker mất quyền sở hữu trước khi công bố file báo cáo " + job.jobId());
+            }
+        } finally {
+            if (!linked) {
+                cleanupUnlinkedCandidateObject(job.jobId(), candidateResultKey);
+            }
+        }
     }
 
-    private void runInvoiceJob(BackgroundJob job) {
+    private void runInvoiceJob(
+            BackgroundJob job,
+            String claimToken,
+            AtomicBoolean ownershipLost
+    ) {
+        checkOwnershipNotLost(job.jobId(), ownershipLost);
         Long orderId = Long.parseLong(job.parametersJson().trim());
         String invoiceText = reportReadPort.buildOrderInvoiceText(orderId);
-        String resultKey = "invoices/order-" + orderId + "-" + job.jobId() + ".txt";
-        storage.putObject(verifiedBucket, resultKey, "text/plain;charset=UTF-8",
-                invoiceText.getBytes(StandardCharsets.UTF_8));
-        Instant completedAt = Instant.now(clock);
-        transactions.execute(() -> {
-            jobStore.markSucceeded(job.jobId(), 1, 1, 1, 0, resultKey, completedAt);
-            return null;
-        });
+        checkOwnershipNotLost(job.jobId(), ownershipLost);
+
+        String candidateResultKey = "invoices/order-" + orderId + "/"
+                + job.jobId() + "-attempt-" + shortAttemptTag(claimToken, job.attemptCount()) + ".txt";
+        storage.putObject(
+                verifiedBucket,
+                candidateResultKey,
+                "text/plain;charset=UTF-8",
+                invoiceText.getBytes(StandardCharsets.UTF_8)
+        );
+
+        boolean linked = false;
+        try {
+            Instant completedAt = Instant.now(clock);
+            Boolean won = transactions.execute(() ->
+                    jobStore.markSucceeded(job.jobId(), claimToken, 1, 1, 1, 0, candidateResultKey, completedAt)
+            );
+            linked = Boolean.TRUE.equals(won);
+            if (!linked) {
+                throw new LostJobOwnershipException("Worker mất quyền sở hữu trước khi công bố hóa đơn " + job.jobId());
+            }
+        } finally {
+            if (!linked) {
+                cleanupUnlinkedCandidateObject(job.jobId(), candidateResultKey);
+            }
+        }
     }
 
-    private void runHighPriorityNotificationJob(BackgroundJob job) {
+    private void runHighPriorityNotificationJob(
+            BackgroundJob job,
+            String claimToken,
+            AtomicBoolean ownershipLost
+    ) {
+        checkOwnershipNotLost(job.jobId(), ownershipLost);
         String text = (job.parametersJson() == null || job.parametersJson().isBlank())
                 ? "Thông báo hệ thống khẩn"
                 : job.parametersJson();
         Instant completedAt = Instant.now(clock);
-        transactions.execute(() -> {
+        Boolean won = transactions.execute(() -> {
+            boolean updated = jobStore.markSucceeded(job.jobId(), claimToken, 1, 1, 1, 0, null, completedAt);
+            if (!updated) {
+                return Boolean.FALSE;
+            }
             notifications.notifyUser(
                     job.ownerUserId(),
                     "PRIORITY_ALERT",
@@ -687,14 +1004,69 @@ public class BackgroundJobService {
                     job.jobId(),
                     "JOB-HIGH"
             );
-            jobStore.markSucceeded(job.jobId(), 1, 1, 1, 0, null, completedAt);
-            return null;
+            return Boolean.TRUE;
         });
+        if (!Boolean.TRUE.equals(won)) {
+            throw new LostJobOwnershipException("Worker mất quyền sở hữu khi xử lý thông báo ưu tiên cao " + job.jobId());
+        }
+    }
+
+    private void cleanupUnlinkedCandidateObject(String jobId, String candidateKey) {
+        try {
+            String activeKey = jobStore.findById(jobId)
+                    .map(BackgroundJob::resultObjectKey)
+                    .orElse(null);
+            if (!candidateKey.equals(activeKey)) {
+                storage.deleteObjectIfExists(verifiedBucket, candidateKey);
+            }
+        } catch (RuntimeException ignored) {
+            // Best-effort orphan candidate cleanup; active result key is never touched
+        }
+    }
+
+    private static void checkOwnershipNotLost(String jobId, AtomicBoolean ownershipLost) {
+        if (ownershipLost != null && ownershipLost.get()) {
+            throw new LostJobOwnershipException("Worker đã mất lease trong quá trình xử lý job " + jobId);
+        }
+    }
+
+    private static boolean isPermanentValidationError(Exception ex) {
+        if (ex instanceof PermanentJobValidationException) {
+            return true;
+        }
+        if (ex instanceof IllegalArgumentException iae) {
+            String m = iae.getMessage();
+            return m != null && (m.contains("Header CSV") || m.contains("vượt giới hạn") || m.contains("Checksum"));
+        }
+        return false;
+    }
+
+    private static JobWorkQueuePort.JobClaimCheckMessage toClaimCheckMessage(BackgroundJob job) {
+        return new JobWorkQueuePort.JobClaimCheckMessage(
+                job.jobId(),
+                job.jobType(),
+                job.priority(),
+                job.inputObjectKey(),
+                job.ownerUserId(),
+                job.inputChecksum()
+        );
+    }
+
+    private static String shortAttemptTag(String claimToken, int attemptCount) {
+        String clean = claimToken == null ? "0" : claimToken.replaceAll("[^A-Za-z0-9]", "");
+        String tail = clean.length() > 12 ? clean.substring(clean.length() - 12) : clean;
+        return attemptCount + "-" + tail;
+    }
+
+    private static String shortJobId(String jobId) {
+        if (jobId == null) {
+            return "unknown";
+        }
+        return jobId.length() > 8 ? jobId.substring(0, 8) : jobId;
     }
 
     private void enforceAdmissionBackpressure(JobPriority priority) {
         long active = jobStore.countActiveJobs();
-        // HIGH priority jobs get an extra 25% emergency headroom over LOW/NORMAL admission cap
         int limit = priority == JobPriority.HIGH ? (int) Math.ceil(maxActiveJobs * 1.25) : maxActiveJobs;
         if (active >= limit) {
             throw new QueueBackpressureException(
@@ -755,7 +1127,7 @@ public class BackgroundJobService {
         while ((r = in.read(buf)) != -1) {
             total += r;
             if (total > maxBytes) {
-                throw new IllegalArgumentException("Tệp CSV trên Object Storage vượt giới hạn " + maxBytes + " bytes");
+                throw new PermanentJobValidationException("Tệp CSV trên Object Storage vượt giới hạn " + maxBytes + " bytes");
             }
             out.write(buf, 0, r);
         }
@@ -770,12 +1142,18 @@ public class BackgroundJobService {
         }
     }
 
+    private static final class PermanentJobValidationException extends IllegalArgumentException {
+        PermanentJobValidationException(String message) {
+            super(message);
+        }
+    }
+
     public record CsvUploadIntent(
             String uploadId,
             String objectKey,
             String uploadUrl,
             int expiresInSeconds,
-            java.util.Map<String, String> requiredHeaders
+            Map<String, String> requiredHeaders
     ) {}
 
     public record AcceptedJob(
@@ -827,8 +1205,8 @@ public class BackgroundJobService {
             int activeWorkers,
             long activeJobsInDb,
             Long oldestQueuedJobAgeMs,
-            java.util.Map<String, Long> queueDepths,
-            java.util.Map<String, Long> dlqDepths,
+            Map<String, Long> queueDepths,
+            Map<String, Long> dlqDepths,
             long jobsCompletedCount,
             long jobsFailedCount
     ) {}

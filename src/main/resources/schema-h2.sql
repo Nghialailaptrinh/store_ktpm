@@ -186,7 +186,12 @@ CREATE TABLE IF NOT EXISTS background_jobs (
     error_summary VARCHAR(500),
     result_object_key VARCHAR(255),
     worker_id VARCHAR(80),
+    claim_token VARCHAR(96),
+    lease_expires_at TIMESTAMP,
+    last_heartbeat_at TIMESTAMP,
     attempt_count INT NOT NULL DEFAULT 0,
+    max_attempts INT NOT NULL DEFAULT 3,
+    next_attempt_at TIMESTAMP,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     started_at TIMESTAMP,
     completed_at TIMESTAMP,
@@ -205,6 +210,7 @@ CREATE TABLE IF NOT EXISTS import_job_row_errors (
 );
 
 CREATE INDEX IF NOT EXISTS idx_h2_bg_jobs_status_prio ON background_jobs (status, priority, created_at);
+CREATE INDEX IF NOT EXISTS idx_h2_bg_jobs_lease_recovery ON background_jobs (status, lease_expires_at, next_attempt_at);
 CREATE INDEX IF NOT EXISTS idx_h2_import_errors_job_line ON import_job_row_errors (job_id, line_number);
 
 CREATE TABLE IF NOT EXISTS import_job_committed_skus (

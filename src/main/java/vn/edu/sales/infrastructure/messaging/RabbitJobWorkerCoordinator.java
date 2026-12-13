@@ -262,27 +262,55 @@ public class RabbitJobWorkerCoordinator implements JobWorkQueuePort, Initializin
         }
 
         Exception lastErr = null;
+        int executedAttempts = 0;
         for (int attempt = 1; attempt <= maxJobAttempts; attempt++) {
+            executedAttempts = attempt;
             try {
                 if (simulatedJobWorkDelayMs > 0) {
                     Thread.sleep(simulatedJobWorkDelayMs);
                 }
                 String threadWorkerId = workerId + ":" + Thread.currentThread().getName();
-                jobServiceSupplier.get().executeClaimedJob(claim, threadWorkerId, false);
-                jobsCompletedCount.incrementAndGet();
-                channel.basicAck(tag, false);
-                return;
+                BackgroundJobService svc = jobServiceSupplier.get();
+                BackgroundJobService.ExecutionOutcome outcome = svc.executeClaimedJob(claim, threadWorkerId, false);
+                switch (outcome) {
+                    case COMPLETED -> {
+                        jobsCompletedCount.incrementAndGet();
+                        channel.basicAck(tag, false);
+                        return;
+                    }
+                    case SKIPPED_ALREADY_TERMINAL, LOST_OWNERSHIP_FENCED, SKIPPED_NOT_FOUND, SKIPPED_ACTIVE_LEASE_HELD -> {
+                        channel.basicAck(tag, false);
+                        return;
+                    }
+                    case SKIPPED_MAX_ATTEMPTS_EXHAUSTED -> {
+                        jobsFailedCount.incrementAndGet();
+                        publishJobToDlq(queueName, rawBody, claim.jobId(), attempt, "Max execution attempts exhausted");
+                        channel.basicAck(tag, false);
+                        return;
+                    }
+                    case SKIPPED_RETRY_NOT_DUE -> {
+                        if (attempt < maxJobAttempts) {
+                            Thread.sleep(150L * attempt);
+                            continue;
+                        }
+                        channel.basicAck(tag, false);
+                        return;
+                    }
+                }
             } catch (Exception ex) {
                 lastErr = ex;
+                if (jobServiceSupplier.get().isTerminalJob(claim.jobId())) {
+                    break;
+                }
                 if (attempt < maxJobAttempts) {
-                    Thread.sleep(120L * attempt);
+                    Thread.sleep(150L * attempt);
                 }
             }
         }
 
         jobsFailedCount.incrementAndGet();
         String reason = lastErr != null ? lastErr.getMessage() : "Job exceeded max attempts";
-        publishJobToDlq(queueName, rawBody, claim.jobId(), maxJobAttempts, reason);
+        publishJobToDlq(queueName, rawBody, claim.jobId(), Math.max(1, executedAttempts), reason);
         channel.basicAck(tag, false);
     }
 
