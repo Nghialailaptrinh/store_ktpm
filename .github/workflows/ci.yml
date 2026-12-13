@@ -11,10 +11,12 @@ concurrency:
 env:
   DOCKER_BUILDKIT: '1'
   MAVEN_RETRY_OPTS: >-
-    -Dhttp.keepAlive=false
-    -Daether.connector.http.retryHandler.count=6
-    -Daether.connector.http.retryHandler.interval=2000
-    -Daether.connector.http.retryHandler.intervalMax=15000
+    -Dmaven.artifact.threads=2
+    -Daether.connector.http.reuseConnections=true
+    -Daether.connector.http.retryHandler.count=8
+    -Daether.connector.http.retryHandler.interval=4000
+    -Daether.connector.http.retryHandler.intervalMax=180000
+    -Daether.connector.http.retryHandler.serviceUnavailable=429,502,503,504
 
 jobs:
   # Job 1 - Backend Quality (Maven verify, ArchUnit, OpenAPI & script contracts, builds commit-pinned Boot JAR)
@@ -27,8 +29,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-          cache: maven
       - uses: ./.github/actions/bootstrap-maven
+      - name: Prefetch Maven dependencies and lifecycle plugins
+        run: bash scripts/resolve-maven-dependencies.sh
       - name: Setup Python 3.12
         uses: actions/setup-python@v5
         with:
@@ -108,7 +111,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-          cache: maven
       - uses: ./.github/actions/bootstrap-maven
       - name: Download commit-pinned Spring Boot JAR
         uses: actions/download-artifact@v4

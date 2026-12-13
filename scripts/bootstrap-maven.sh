@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Only retry transport failures before Maven starts. Never retry the build.
-for delay in 0 3 10 20; do
+for delay in 0 5 20 45; do
   sleep "$delay"
   if output=$(timeout --kill-after=5s 90s bash mvnw -B -v 2>&1); then
     printf '%s\n' "$output"

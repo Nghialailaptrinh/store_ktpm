@@ -1,11 +1,24 @@
 name: Bootstrap Maven
-description: Cache the pinned wrapper distribution and check the installed Maven version
+description: Cache the pinned wrapper distribution and complete Maven local repository (dependencies + lifecycle plugins), then verify Maven 3.9.11
 runs:
   using: composite
   steps:
-    - uses: actions/cache@v4
+    - name: Cache Maven Wrapper distribution
+      uses: actions/cache@v4
       with:
         path: ~/.m2/wrapper/dists
         key: wrapper-${{ runner.os }}-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties', 'mvnw') }}
+    - name: Cache Maven local repository (dependencies and lifecycle plugins)
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/.m2/repository
+          !~/.m2/repository/vn/edu/sales
+          !~/.m2/repository/**/*.lastUpdated
+          !~/.m2/repository/**/resolver-status.properties
+        key: m2-repo-clean-verify-v2-${{ runner.os }}-${{ hashFiles('pom.xml', '.mvn/wrapper/maven-wrapper.properties') }}
+        restore-keys: |
+          m2-repo-clean-verify-v2-${{ runner.os }}-
+          setup-java-${{ runner.os }}-maven-
     - shell: bash
       run: bash scripts/bootstrap-maven.sh
