@@ -18,9 +18,11 @@ frontend/test-results/
 __pycache__/
 *.py[cod]
 
-# Generated benchmark runs. Keep tracked historical fixtures and written reports.
+# Generated benchmark runs. Keep tracked historical fixtures, written reports, and official release/Kaggle evidence.
 /performance/results/**
 !/performance/results/**/
 !/performance/results/**/*.md
+!/performance/results/release/**
+!/performance/results/kaggle_phase2/**
 /frontend/coverage/
 /frontend/blob-report/

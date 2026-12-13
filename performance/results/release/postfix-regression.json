@@ -1,0 +1,712 @@
+{
+  "benchmark_id": "BM-RELEASE-POSTFIX-F12",
+  "generated_at_utc": "2026-12-13T08:27:00.123240+00:00",
+  "source_commit_sha": "a6b370eede934235d82b42ae2f5a8303a40e7909",
+  "boot_jar": "single-store-service-0.0.1-SNAPSHOT.jar",
+  "boot_jar_sha256": "44c0f9f734b195f0bddb41bbacc0d6c6758acc6ea1ca175921450b86300e197e",
+  "repetitions": 3,
+  "environment": {
+    "os": "Windows 11 (10.0.26300)",
+    "logical_cpus": 20,
+    "ram_gib": 15.71,
+    "java_version": "openjdk version \"25.0.4.1\" 2026-08-18 LTS",
+    "mysql_version": "8.4.13",
+    "broker": "rabbitmq:4-management (real Docker container)",
+    "object_storage": "pgsty/silo:latest (real S3-compatible Docker container)",
+    "topology": "1 API JVM (-Xms512m -Xmx1024m, Pool=12) + 2 Competing Job Worker JVMs (-Xms256m -Xmx512m, Pool=4x2)"
+  },
+  "workloads": {
+    "PF-01": {
+      "description": "Catalog (GET /api/products?page=0&size=20, warm cache)",
+      "repetitions": [
+        {
+          "requests": 160,
+          "succeeded": 160,
+          "failed": 0,
+          "duration_sec": 0.218,
+          "throughput_rps": 735.15,
+          "p50_ms": 17.3,
+          "p95_ms": 34.08,
+          "p99_ms": 40.11,
+          "sql_queries_delta": null,
+          "db_pool_waiting_end": null,
+          "api_cpu_host_avg_pct": 21.52,
+          "api_rss_peak_mib": 781.82,
+          "workers_cpu_host_avg_pct": 0.0,
+          "workers_rss_peak_mib": 945.97
+        },
+        {
+          "requests": 160,
+          "succeeded": 160,
+          "failed": 0,
+          "duration_sec": 0.209,
+          "throughput_rps": 764.1,
+          "p50_ms": 17.05,
+          "p95_ms": 35.07,
+          "p99_ms": 37.69,
+          "sql_queries_delta": null,
+          "db_pool_waiting_end": null,
+          "api_cpu_host_avg_pct": 16.77,
+          "api_rss_peak_mib": 788.79,
+          "workers_cpu_host_avg_pct": 0.0,
+          "workers_rss_peak_mib": 945.93
+        },
+        {
+          "requests": 160,
+          "succeeded": 160,
+          "failed": 0,
+          "duration_sec": 0.234,
+          "throughput_rps": 683.37,
+          "p50_ms": 18.39,
+          "p95_ms": 39.67,
+          "p99_ms": 45.7,
+          "sql_queries_delta": null,
+          "db_pool_waiting_end": null,
+          "api_cpu_host_avg_pct": 18.34,
+          "api_rss_peak_mib": 790.84,
+          "workers_cpu_host_avg_pct": 0.0,
+          "workers_rss_peak_mib": 945.95
+        }
+      ],
+      "summary": {
+        "repetitions": 3,
+        "throughput_rps": {
+          "median": 735.15,
+          "min": 683.37,
+          "max": 764.1
+        },
+        "p50_ms": {
+          "median": 17.3,
+          "min": 17.05,
+          "max": 18.39
+        },
+        "p95_ms": {
+          "median": 35.07,
+          "min": 34.08,
+          "max": 39.67
+        },
+        "p99_ms": {
+          "median": 40.11,
+          "min": 37.69,
+          "max": 45.7
+        },
+        "failed": {
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "api_cpu_host_avg_pct": {
+          "median": 18.34,
+          "min": 16.77,
+          "max": 21.52
+        },
+        "api_rss_peak_mib": {
+          "median": 788.79,
+          "min": 781.82,
+          "max": 790.84
+        }
+      }
+    },
+    "PF-02": {
+      "description": "Deep Pagination (GET /api/products?page=18&size=20)",
+      "repetitions": [
+        {
+          "requests": 160,
+          "succeeded": 160,
+          "failed": 0,
+          "duration_sec": 0.413,
+          "throughput_rps": 387.57,
+          "p50_ms": 37.37,
+          "p95_ms": 65.06,
+          "p99_ms": 77.32,
+          "sql_queries_delta": null,
+          "db_pool_waiting_end": null,
+          "api_cpu_host_avg_pct": 28.56,
+          "api_rss_peak_mib": 795.46,
+          "workers_cpu_host_avg_pct": 0.0,
+          "workers_rss_peak_mib": 945.95
+        },
+        {
+          "requests": 160,
+          "succeeded": 160,
+          "failed": 0,
+          "duration_sec": 0.369,
+          "throughput_rps": 433.96,
+          "p50_ms": 29.57,
+          "p95_ms": 55.73,
+          "p99_ms": 76.87,
+          "sql_queries_delta": null,
+          "db_pool_waiting_end": null,
+          "api_cpu_host_avg_pct": 25.42,
+          "api_rss_peak_mib": 803.25,
+          "workers_cpu_host_avg_pct": 0.0,
+          "workers_rss_peak_mib": 946.02
+        },
+        {
+          "requests": 160,
+          "succeeded": 160,
+          "failed": 0,
+          "duration_sec": 0.306,
+          "throughput_rps": 522.42,
+          "p50_ms": 22.81,
+          "p95_ms": 55.53,
+          "p99_ms": 74.58,
+          "sql_queries_delta": null,
+          "db_pool_waiting_end": null,
+          "api_cpu_host_avg_pct": 22.69,
+          "api_rss_peak_mib": 804.54,
+          "workers_cpu_host_avg_pct": 0.0,
+          "workers_rss_peak_mib": 946.08
+        }
+      ],
+      "summary": {
+        "repetitions": 3,
+        "throughput_rps": {
+          "median": 433.96,
+          "min": 387.57,
+          "max": 522.42
+        },
+        "p50_ms": {
+          "median": 29.57,
+          "min": 22.81,
+          "max": 37.37
+        },
+        "p95_ms": {
+          "median": 55.73,
+          "min": 55.53,
+          "max": 65.06
+        },
+        "p99_ms": {
+          "median": 76.87,
+          "min": 74.58,
+          "max": 77.32
+        },
+        "failed": {
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "api_cpu_host_avg_pct": {
+          "median": 25.42,
+          "min": 22.69,
+          "max": 28.56
+        },
+        "api_rss_peak_mib": {
+          "median": 803.25,
+          "min": 795.46,
+          "max": 804.54
+        }
+      }
+    },
+    "PF-03": {
+      "description": "Concurrent Checkout (POST /api/orders with Idempotency-Key)",
+      "repetitions": [
+        {
+          "requests": 96,
+          "succeeded": 96,
+          "failed": 0,
+          "duration_sec": 0.582,
+          "throughput_rps": 165.04,
+          "p50_ms": 68.34,
+          "p95_ms": 99.19,
+          "p99_ms": 119.57,
+          "sql_queries_delta": null,
+          "db_pool_waiting_end": null,
+          "api_cpu_host_avg_pct": 22.08,
+          "api_rss_peak_mib": 797.23,
+          "workers_cpu_host_avg_pct": 0.0,
+          "workers_rss_peak_mib": 946.08
+        },
+        {
+          "requests": 96,
+          "succeeded": 96,
+          "failed": 0,
+          "duration_sec": 0.581,
+          "throughput_rps": 165.26,
+          "p50_ms": 57.55,
+          "p95_ms": 122.93,
+          "p99_ms": 146.57,
+          "sql_queries_delta": null,
+          "db_pool_waiting_end": null,
+          "api_cpu_host_avg_pct": 19.75,
+          "api_rss_peak_mib": 809.12,
+          "workers_cpu_host_avg_pct": 0.08,
+          "workers_rss_peak_mib": 946.09
+        },
+        {
+          "requests": 96,
+          "succeeded": 96,
+          "failed": 0,
+          "duration_sec": 0.697,
+          "throughput_rps": 137.66,
+          "p50_ms": 65.68,
+          "p95_ms": 190.42,
+          "p99_ms": 206.88,
+          "sql_queries_delta": null,
+          "db_pool_waiting_end": null,
+          "api_cpu_host_avg_pct": 24.43,
+          "api_rss_peak_mib": 821.62,
+          "workers_cpu_host_avg_pct": 0.53,
+          "workers_rss_peak_mib": 946.09
+        }
+      ],
+      "summary": {
+        "repetitions": 3,
+        "throughput_rps": {
+          "median": 165.04,
+          "min": 137.66,
+          "max": 165.26
+        },
+        "p50_ms": {
+          "median": 65.68,
+          "min": 57.55,
+          "max": 68.34
+        },
+        "p95_ms": {
+          "median": 122.93,
+          "min": 99.19,
+          "max": 190.42
+        },
+        "p99_ms": {
+          "median": 146.57,
+          "min": 119.57,
+          "max": 206.88
+        },
+        "failed": {
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "api_cpu_host_avg_pct": {
+          "median": 22.08,
+          "min": 19.75,
+          "max": 24.43
+        },
+        "api_rss_peak_mib": {
+          "median": 809.12,
+          "min": 797.23,
+          "max": 821.62
+        }
+      }
+    },
+    "PF-04": {
+      "description": "Idempotency Replay (POST /api/orders same committed key)",
+      "repetitions": [
+        {
+          "requests": 120,
+          "succeeded": 120,
+          "failed": 0,
+          "duration_sec": 0.738,
+          "throughput_rps": 162.52,
+          "p50_ms": 68.02,
+          "p95_ms": 114.45,
+          "p99_ms": 134.59,
+          "sql_queries_delta": null,
+          "db_pool_waiting_end": null,
+          "api_cpu_host_avg_pct": 29.61,
+          "api_rss_peak_mib": 851.68,
+          "workers_cpu_host_avg_pct": 0.07,
+          "workers_rss_peak_mib": 946.09
+        },
+        {
+          "requests": 120,
+          "succeeded": 120,
+          "failed": 0,
+          "duration_sec": 0.457,
+          "throughput_rps": 262.7,
+          "p50_ms": 41.64,
+          "p95_ms": 64.06,
+          "p99_ms": 85.15,
+          "sql_queries_delta": null,
+          "db_pool_waiting_end": null,
+          "api_cpu_host_avg_pct": 28.02,
+          "api_rss_peak_mib": 824.3,
+          "workers_cpu_host_avg_pct": 0.0,
+          "workers_rss_peak_mib": 946.09
+        },
+        {
+          "requests": 120,
+          "succeeded": 120,
+          "failed": 0,
+          "duration_sec": 0.273,
+          "throughput_rps": 438.92,
+          "p50_ms": 26.11,
+          "p95_ms": 33.08,
+          "p99_ms": 37.42,
+          "sql_queries_delta": null,
+          "db_pool_waiting_end": null,
+          "api_cpu_host_avg_pct": 26.28,
+          "api_rss_peak_mib": 829.61,
+          "workers_cpu_host_avg_pct": 0.29,
+          "workers_rss_peak_mib": 946.09
+        }
+      ],
+      "summary": {
+        "repetitions": 3,
+        "throughput_rps": {
+          "median": 262.7,
+          "min": 162.52,
+          "max": 438.92
+        },
+        "p50_ms": {
+          "median": 41.64,
+          "min": 26.11,
+          "max": 68.02
+        },
+        "p95_ms": {
+          "median": 64.06,
+          "min": 33.08,
+          "max": 114.45
+        },
+        "p99_ms": {
+          "median": 85.15,
+          "min": 37.42,
+          "max": 134.59
+        },
+        "failed": {
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "api_cpu_host_avg_pct": {
+          "median": 28.02,
+          "min": 26.28,
+          "max": 29.61
+        },
+        "api_rss_peak_mib": {
+          "median": 829.61,
+          "min": 824.3,
+          "max": 851.68
+        }
+      }
+    },
+    "PF-05": {
+      "description": "Mixed Read/Write (80% Catalog/Detail + 20% Checkout)",
+      "repetitions": [
+        {
+          "requests": 160,
+          "succeeded": 160,
+          "failed": 0,
+          "duration_sec": 0.297,
+          "throughput_rps": 539.33,
+          "p50_ms": 21.31,
+          "p95_ms": 77.76,
+          "p99_ms": 110.68,
+          "sql_queries_delta": null,
+          "db_pool_waiting_end": null,
+          "api_cpu_host_avg_pct": 31.85,
+          "api_rss_peak_mib": 863.36,
+          "workers_cpu_host_avg_pct": 0.0,
+          "workers_rss_peak_mib": 946.09
+        },
+        {
+          "requests": 160,
+          "succeeded": 160,
+          "failed": 0,
+          "duration_sec": 0.25,
+          "throughput_rps": 639.85,
+          "p50_ms": 15.26,
+          "p95_ms": 55.78,
+          "p99_ms": 61.22,
+          "sql_queries_delta": null,
+          "db_pool_waiting_end": null,
+          "api_cpu_host_avg_pct": 26.86,
+          "api_rss_peak_mib": 862.07,
+          "workers_cpu_host_avg_pct": 0.0,
+          "workers_rss_peak_mib": 946.09
+        },
+        {
+          "requests": 160,
+          "succeeded": 160,
+          "failed": 0,
+          "duration_sec": 0.249,
+          "throughput_rps": 642.45,
+          "p50_ms": 12.33,
+          "p95_ms": 71.47,
+          "p99_ms": 95.32,
+          "sql_queries_delta": null,
+          "db_pool_waiting_end": null,
+          "api_cpu_host_avg_pct": 24.46,
+          "api_rss_peak_mib": 863.18,
+          "workers_cpu_host_avg_pct": 0.0,
+          "workers_rss_peak_mib": 946.09
+        }
+      ],
+      "summary": {
+        "repetitions": 3,
+        "throughput_rps": {
+          "median": 639.85,
+          "min": 539.33,
+          "max": 642.45
+        },
+        "p50_ms": {
+          "median": 15.26,
+          "min": 12.33,
+          "max": 21.31
+        },
+        "p95_ms": {
+          "median": 71.47,
+          "min": 55.78,
+          "max": 77.76
+        },
+        "p99_ms": {
+          "median": 95.32,
+          "min": 61.22,
+          "max": 110.68
+        },
+        "failed": {
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "api_cpu_host_avg_pct": {
+          "median": 26.86,
+          "min": 24.46,
+          "max": 31.85
+        },
+        "api_rss_peak_mib": {
+          "median": 863.18,
+          "min": 862.07,
+          "max": 863.36
+        }
+      }
+    },
+    "PF-06": {
+      "description": "Paginated Inventory History (GET /api/admin/products/{id}/inventory?page=0&size=20&type=ADJUSTMENT_IN)",
+      "repetitions": [
+        {
+          "requests": 120,
+          "succeeded": 120,
+          "failed": 0,
+          "duration_sec": 0.261,
+          "throughput_rps": 459.46,
+          "p50_ms": 24.0,
+          "p95_ms": 38.06,
+          "p99_ms": 41.0,
+          "sql_queries_delta": null,
+          "db_pool_waiting_end": null,
+          "api_cpu_host_avg_pct": 24.52,
+          "api_rss_peak_mib": 864.03,
+          "workers_cpu_host_avg_pct": 0.0,
+          "workers_rss_peak_mib": 946.09
+        },
+        {
+          "requests": 120,
+          "succeeded": 120,
+          "failed": 0,
+          "duration_sec": 0.215,
+          "throughput_rps": 558.9,
+          "p50_ms": 20.41,
+          "p95_ms": 25.27,
+          "p99_ms": 27.98,
+          "sql_queries_delta": null,
+          "db_pool_waiting_end": null,
+          "api_cpu_host_avg_pct": 22.18,
+          "api_rss_peak_mib": 864.36,
+          "workers_cpu_host_avg_pct": 0.0,
+          "workers_rss_peak_mib": 946.09
+        },
+        {
+          "requests": 120,
+          "succeeded": 120,
+          "failed": 0,
+          "duration_sec": 0.246,
+          "throughput_rps": 487.27,
+          "p50_ms": 23.1,
+          "p95_ms": 29.13,
+          "p99_ms": 34.03,
+          "sql_queries_delta": null,
+          "db_pool_waiting_end": null,
+          "api_cpu_host_avg_pct": 17.76,
+          "api_rss_peak_mib": 864.57,
+          "workers_cpu_host_avg_pct": 0.0,
+          "workers_rss_peak_mib": 946.09
+        }
+      ],
+      "summary": {
+        "repetitions": 3,
+        "throughput_rps": {
+          "median": 487.27,
+          "min": 459.46,
+          "max": 558.9
+        },
+        "p50_ms": {
+          "median": 23.1,
+          "min": 20.41,
+          "max": 24.0
+        },
+        "p95_ms": {
+          "median": 29.13,
+          "min": 25.27,
+          "max": 38.06
+        },
+        "p99_ms": {
+          "median": 34.03,
+          "min": 27.98,
+          "max": 41.0
+        },
+        "failed": {
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "api_cpu_host_avg_pct": {
+          "median": 22.18,
+          "min": 17.76,
+          "max": 24.52
+        },
+        "api_rss_peak_mib": {
+          "median": 864.36,
+          "min": 864.03,
+          "max": 864.57
+        }
+      }
+    }
+  },
+  "background_jobs_f12": {
+    "description": "20-job mixed burst per repetition (10 Claim-Check CSV Imports x 25 rows + 10 Sales Reports) + 4 injected duplicate deliveries",
+    "repetitions": [
+      {
+        "repetition": 1,
+        "jobs_submitted": 20,
+        "jobs_succeeded": 20,
+        "failed_jobs": 0,
+        "accepted_jobs_per_sec": 54.24,
+        "submit_p50_ms": 119.93,
+        "submit_p95_ms": 216.32,
+        "completed_jobs_per_sec": 14.65,
+        "completion_p50_ms": 658.8,
+        "completion_p95_ms": 777.04,
+        "backlog_drain_ms": 1365.55,
+        "peak_active_jobs_in_db": 0,
+        "duplicate_deliveries_injected": 4,
+        "duplicate_executions_observed": 0,
+        "reclaim_count": 0,
+        "retry_count": 0,
+        "db_pool_waiting_max": 0,
+        "api_cpu_host_avg_pct": 4.67,
+        "api_rss_peak_mib": 815.76,
+        "workers_cpu_host_avg_pct": 16.0,
+        "workers_rss_peak_mib": 1018.04
+      },
+      {
+        "repetition": 2,
+        "jobs_submitted": 20,
+        "jobs_succeeded": 20,
+        "failed_jobs": 0,
+        "accepted_jobs_per_sec": 88.51,
+        "submit_p50_ms": 51.11,
+        "submit_p95_ms": 156.01,
+        "completed_jobs_per_sec": 20.61,
+        "completion_p50_ms": 212.06,
+        "completion_p95_ms": 316.81,
+        "backlog_drain_ms": 970.29,
+        "peak_active_jobs_in_db": 0,
+        "duplicate_deliveries_injected": 4,
+        "duplicate_executions_observed": 0,
+        "reclaim_count": 0,
+        "retry_count": 0,
+        "db_pool_waiting_max": 0,
+        "api_cpu_host_avg_pct": 1.33,
+        "api_rss_peak_mib": 817.07,
+        "workers_cpu_host_avg_pct": 10.8,
+        "workers_rss_peak_mib": 997.59
+      },
+      {
+        "repetition": 3,
+        "jobs_submitted": 20,
+        "jobs_succeeded": 20,
+        "failed_jobs": 0,
+        "accepted_jobs_per_sec": 93.93,
+        "submit_p50_ms": 38.7,
+        "submit_p95_ms": 171.05,
+        "completed_jobs_per_sec": 21.31,
+        "completion_p50_ms": 210.54,
+        "completion_p95_ms": 281.69,
+        "backlog_drain_ms": 938.43,
+        "peak_active_jobs_in_db": 0,
+        "duplicate_deliveries_injected": 4,
+        "duplicate_executions_observed": 0,
+        "reclaim_count": 0,
+        "retry_count": 0,
+        "db_pool_waiting_max": 0,
+        "api_cpu_host_avg_pct": 1.27,
+        "api_rss_peak_mib": 817.68,
+        "workers_cpu_host_avg_pct": 6.75,
+        "workers_rss_peak_mib": 1019.19
+      }
+    ],
+    "summary": {
+      "repetitions": 3,
+      "accepted_jobs_per_sec": {
+        "median": 88.51,
+        "min": 54.24,
+        "max": 93.93
+      },
+      "submit_p50_ms": {
+        "median": 51.11,
+        "min": 38.7,
+        "max": 119.93
+      },
+      "submit_p95_ms": {
+        "median": 171.05,
+        "min": 156.01,
+        "max": 216.32
+      },
+      "completed_jobs_per_sec": {
+        "median": 20.61,
+        "min": 14.65,
+        "max": 21.31
+      },
+      "completion_p50_ms": {
+        "median": 212.06,
+        "min": 210.54,
+        "max": 658.8
+      },
+      "completion_p95_ms": {
+        "median": 316.81,
+        "min": 281.69,
+        "max": 777.04
+      },
+      "backlog_drain_ms": {
+        "median": 970.29,
+        "min": 938.43,
+        "max": 1365.55
+      },
+      "peak_active_jobs_in_db": {
+        "median": 0.0,
+        "min": 0.0,
+        "max": 0.0
+      },
+      "duplicate_deliveries_injected": {
+        "median": 4.0,
+        "min": 4.0,
+        "max": 4.0
+      },
+      "workers_cpu_host_avg_pct": {
+        "median": 10.8,
+        "min": 6.75,
+        "max": 16.0
+      },
+      "workers_rss_peak_mib": {
+        "median": 1018.04,
+        "min": 997.59,
+        "max": 1019.19
+      },
+      "db_pool_waiting_max": {
+        "median": 0.0,
+        "min": 0.0,
+        "max": 0.0
+      }
+    }
+  },
+  "final_mysql_invariants": {
+    "total_orders": 400,
+    "negative_stock_products": 0,
+    "orphan_order_items": 0,
+    "duplicate_order_codes": 0,
+    "stock_movement_conservation_mismatches": 0,
+    "non_succeeded_background_jobs": 0,
+    "all_invariants_passed": true
+  }
+}
