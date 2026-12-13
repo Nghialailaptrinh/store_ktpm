@@ -1,0 +1,61 @@
+sku,name,description,price,stockQuantity,status
+DEMO-CSV-KB-01,Bàn phím cơ Keychron K8 Pro TKL,[Danh mục: Bàn phím] Bàn phím cơ không dây QMK/VIA khung nhôm hot-swap,2390000,25,ACTIVE
+DEMO-CSV-KB-02,Bàn phím cơ Akko 3098B Multi-modes,[Danh mục: Bàn phím] Bàn phím cơ layout 98 phím PBT Double-Shot,1890000,30,ACTIVE
+DEMO-CSV-KB-03,Bàn phím cơ Leopold FC750RBT PD,[Danh mục: Bàn phím] Bàn phím cơ chuẩn công thái học chống ồn,3150000,15,ACTIVE
+DEMO-CSV-KB-04,Bàn phím cơ MonsGeek M1W Nhôm CNC,[Danh mục: Bàn phím] Khung nhôm CNC nguyên khối gasket mount,2650000,18,ACTIVE
+DEMO-CSV-KB-05,Bàn phím cơ Filco Majestouch 3,[Danh mục: Bàn phím] Switch Cherry MX Brown bền bỉ cho lập trình viên,3490000,12,ACTIVE
+DEMO-CSV-KB-06,Bàn phím cơ NuPhy Air75 V2 Low-Profile,[Danh mục: Bàn phím] Bàn phím cơ mỏng nhẹ cho laptop và tablet,2790000,22,ACTIVE
+DEMO-CSV-KB-07,Bàn phím cơ Lofree Flow 84 Phím,[Danh mục: Bàn phím] Switch Kailh POM siêu mượt khung nhôm mỏng,3290000,14,ACTIVE
+DEMO-CSV-KB-08,Bàn phím cơ Royal Kludge RK84,[Danh mục: Bàn phím] Kết nối 3 chế độ USB-C/2.4G/Bluetooth,1150000,40,ACTIVE
+DEMO-CSV-KB-09,Bàn phím cơ DareU EK87 V2,[Danh mục: Bàn phím] Bàn phím cơ TKL phổ thông đèn nền LED,690000,50,ACTIVE
+DEMO-CSV-KB-10,Bàn phím cơ Asus ROG Azoth OLED,[Danh mục: Bàn phím] Màn hình OLED tích hợp và gasket 3 lớp,5890000,10,ACTIVE
+DEMO-CSV-KB-11,Bàn phím cơ Logitech MX Mechanical Mini,[Danh mục: Bàn phím] Tối ưu đa thiết bị văn phòng và lập trình,3190000,24,ACTIVE
+DEMO-CSV-KB-12,Bàn phím cơ Razer BlackWidow V4 75,[Danh mục: Bàn phím] Hot-swap tactile switch tần số quét cao,4490000,16,ACTIVE
+DEMO-CSV-MS-01,Chuột không dây Logitech MX Master 3S,[Danh mục: Chuột] Cuộn từ tính MagSpeed cảm biến 8000 DPI yên tĩnh,2490000,35,ACTIVE
+DEMO-CSV-MS-02,Chuột gaming Logitech G Pro X Superlight 2,[Danh mục: Chuột] Trọng lượng siêu nhẹ 60g cảm biến HERO 2,3590000,20,ACTIVE
+DEMO-CSV-MS-03,Chuột không dây Razer Viper V3 Pro,[Danh mục: Chuột] Thiết kế đối xứng esports polling rate 8000Hz,3890000,18,ACTIVE
+DEMO-CSV-MS-04,Chuột công thái học Logitech Lift Vertical,[Danh mục: Chuột] Thiết kế nghiêng 57 độ giảm mỏi cổ tay,1590000,28,ACTIVE
+DEMO-CSV-MS-05,Chuột không dây Pulsar X2V2 Mini,[Danh mục: Chuột] Cảm biến PixArt PAW3395 encoder chống bụi,2290000,22,ACTIVE
+DEMO-CSV-MS-06,Chuột gaming Lamzu Atlantis OG V2,[Danh mục: Chuột] Trọng lượng 55g switch quang học bền bỉ,2350000,19,ACTIVE
+DEMO-CSV-MS-07,Chuột không dây Logitech Signature M650,[Danh mục: Chuột] SmartWheel yên tĩnh pin 24 tháng,790000,45,ACTIVE
+DEMO-CSV-MS-08,Chuột gaming Zowie EC2-CW Wireless,[Danh mục: Chuột] Công thái học tay phải kèm đế thu phát sóng,3450000,12,ACTIVE
+DEMO-CSV-MS-09,Chuột không dây Keychron M3 Mini Metal,[Danh mục: Chuột] Hợp kim magie siêu nhẹ kết nối 2.4G/BT,2190000,16,ACTIVE
+DEMO-CSV-MS-10,Chuột không dây Asus ROG Harpe Ace,[Danh mục: Chuột] Vỏ nylon sinh học 54g độ trễ cực thấp,2890000,15,ACTIVE
+DEMO-CSV-MS-11,Chuột không dây SteelSeries Aerox 5,[Danh mục: Chuột] Chuột đa dụng 9 nút lập trình kháng nước IP54,2490000,20,ACTIVE
+DEMO-CSV-MS-12,Chuột không dây Microsoft Modern Mobile,[Danh mục: Chuột] Mỏng gọn Bluetooth cho công tác di động,850000,32,ACTIVE
+DEMO-CSV-MN-01,Màn hình Dell UltraSharp U2723QE 27 inch 4K,[Danh mục: Màn hình] Tấm nền IPS Black chuẩn màu 98% DCI-P3 USB-C 90W,13890000,14,ACTIVE
+DEMO-CSV-MN-02,Màn hình LG UltraGear 27GP850-B 27 inch 2K,[Danh mục: Màn hình] Nano IPS 180Hz 1ms tương thích G-Sync,7990000,20,ACTIVE
+DEMO-CSV-MN-03,Màn hình Asus ProArt PA279CRV 27 inch 4K,[Danh mục: Màn hình] Cân màu Calman Verified Delta E < 2 USB-C PD 96W,11490000,12,ACTIVE
+DEMO-CSV-MN-04,Màn hình ViewSonic ColorPro VP2756-4K,[Danh mục: Màn hình] Thiết kế đồ họa Pantone Validated xoay dọc 90 độ,9290000,15,ACTIVE
+DEMO-CSV-MN-05,Màn hình Gigabyte M27Q Rev 2.0 27 inch 2K,[Danh mục: Màn hình] Tích hợp KVM Switch chuyển nhanh 2 máy tính,6490000,22,ACTIVE
+DEMO-CSV-MN-06,Màn hình Samsung ViewFinity S8 32 inch 4K,[Danh mục: Màn hình] Không gian hiển thị rộng chống chói TUV Rheinland,8990000,16,ACTIVE
+DEMO-CSV-MN-07,Màn hình BenQ Programming RD280U 28 inch 4K+,[Danh mục: Màn hình] Tỷ lệ 3:2 chuyên lập trình phủ chống phản xạ MoonHalo,14500000,10,ACTIVE
+DEMO-CSV-MN-08,Màn hình MSI MAG 274QRF QD E2 27 inch 2K,[Danh mục: Màn hình] Quantum Dot IPS 180Hz cổng USB-C 65W,6890000,18,ACTIVE
+DEMO-CSV-MN-09,Màn hình AOC Q27G3XMN Mini-LED 27 inch 2K,[Danh mục: Màn hình] Local Dimming 336 vùng chuẩn HDR1000,7590000,14,ACTIVE
+DEMO-CSV-MN-10,Màn hình di động Asus ZenScreen MB16QHG 16 inch,[Danh mục: Màn hình] Màn hình phụ WQXGA 120Hz gọn nhẹ 1.2kg,8490000,12,ACTIVE
+DEMO-CSV-MN-11,Màn hình Dell P2425H 24 inch FHD IPS,[Danh mục: Màn hình] Tần số quét 100Hz ComfortView Plus giảm ánh sáng xanh,4190000,30,ACTIVE
+DEMO-CSV-MN-12,Màn hình LG DualUp 28MQ780 16:18,[Danh mục: Màn hình] Màn hình đôi xếp dọc kèm chân kẹp bàn Ergo,13990000,8,ACTIVE
+DEMO-CSV-AU-01,Tai nghe Sony WH-1000XM5 Chống ồn chủ động,[Danh mục: Âm thanh] Chống ồn đa micro đàm thoại AI rõ nét pin 30 giờ,6990000,20,ACTIVE
+DEMO-CSV-AU-02,Tai nghe Sennheiser Momentum 4 Wireless,[Danh mục: Âm thanh] Chất âm audiophile thời lượng pin 60 giờ,7490000,15,ACTIVE
+DEMO-CSV-AU-03,Tai nghe gaming HyperX Cloud III Wireless,[Danh mục: Âm thanh] Khung nhôm bền bỉ âm thanh vòm DTS pin 120 giờ,3290000,25,ACTIVE
+DEMO-CSV-AU-04,Tai nghe kiểm âm Audio-Technica ATH-M50xBT2,[Danh mục: Âm thanh] Driver 45mm chi tiết hỗ trợ cả dây và Bluetooth LDAC,4890000,18,ACTIVE
+DEMO-CSV-AU-05,Loa để bàn Edifier MR4 Studio Monitor,[Danh mục: Âm thanh] Cặp loa kiểm âm 42W đáp tuyến phẳng cho bàn làm việc,1890000,26,ACTIVE
+DEMO-CSV-AU-06,Micro thu âm Elgato Wave:3 USB-C,[Danh mục: Âm thanh] Công nghệ chống vỡ tiếng Clipguard cho họp và giảng dạy,3690000,14,ACTIVE
+DEMO-CSV-AU-07,Tai nghe SteelSeries Arctis Nova 7,[Danh mục: Âm thanh] Kết nối đồng thời 2.4GHz và Bluetooth micro khử ồn,4390000,16,ACTIVE
+DEMO-CSV-AU-08,Loa hội nghị Jabra Speak2 55,[Danh mục: Âm thanh] Micro thu âm toàn hướng 360 độ khử vọng phòng họp,3590000,20,ACTIVE
+DEMO-CSV-AU-09,Tai nghe Bose QuietComfort Ultra Headphones,[Danh mục: Âm thanh] Âm thanh không gian Immersive Audio đệm tai êm ái,8990000,10,ACTIVE
+DEMO-CSV-AU-10,Loa thanh máy tính Creative Stage Air V2,[Danh mục: Âm thanh] Gọn gàng dưới chân màn hình kết nối USB-C và BT 5.3,1190000,30,ACTIVE
+DEMO-CSV-AU-11,Micro USB Audio-Technica AT2020USB-X,[Danh mục: Âm thanh] Thu âm condenser định hướng cardioid 24-bit/96kHz,3490000,15,ACTIVE
+DEMO-CSV-AU-12,Tai nghe True Wireless Sony WF-1000XM5,[Danh mục: Âm thanh] Nhỏ gọn chống ồn cao cấp kết nối đa điểm 2 thiết bị,5490000,22,ACTIVE
+DEMO-CSV-AC-01,Arm màn hình đơn North Bayou NB-F80,[Danh mục: Phụ kiện] Tay đỡ màn hình trợ lực lò xo khí nén 17-30 inch,490000,60,ACTIVE
+DEMO-CSV-AC-02,Arm màn hình cao cấp HumanMotion T9 Pro II,[Danh mục: Phụ kiện] Chịu tải 18kg cơ chế ngàm VESA tháo lắp nhanh,1690000,25,ACTIVE
+DEMO-CSV-AC-03,Docking Station Anker 575 USB-C 13-in-1,[Danh mục: Phụ kiện] Sạc laptop 85W xuất đa màn hình cổng LAN Gigabit,4290000,18,ACTIVE
+DEMO-CSV-AC-04,Hub USB-C Ugreen Revodok Pro 9-in-1,[Danh mục: Phụ kiện] HDMI 4K60Hz PD 100W đọc thẻ SD/TF vỏ nhôm tản nhiệt,1290000,35,ACTIVE
+DEMO-CSV-AC-05,Đèn treo màn hình BenQ ScreenBar Halo,[Danh mục: Phụ kiện] Quang học bất đối xứng không chói màn kèm điều khiển xoay,3990000,16,ACTIVE
+DEMO-CSV-AC-06,Đèn treo màn hình Xiaomi Mi Computer Monitor Light,[Danh mục: Phụ kiện] Thân kim loại nam châm CRI Ra95 núm xoay không dây,890000,40,ACTIVE
+DEMO-CSV-AC-07,Webcam Logitech Brio 4K Ultra HD,[Danh mục: Phụ kiện] Quay 4K HDR RightLight 3 hỗ trợ Windows Hello,4190000,20,ACTIVE
+DEMO-CSV-AC-08,Giá đỡ laptop nhôm nguyên khối Rain Design mStand,[Danh mục: Phụ kiện] Nâng màn hình ngang tầm mắt tản nhiệt thụ động,1250000,28,ACTIVE
+DEMO-CSV-AC-09,Kê tay gỗ óc chó TKL thủ công,[Danh mục: Phụ kiện] Gỗ óc chó tự nhiên phủ dầu bảo vệ kèm chân cao su chống trượt,450000,45,ACTIVE
+DEMO-CSV-AC-10,Thảm trải bàn Deskmat Nỉ Merinos 900x400,[Danh mục: Phụ kiện] Bề mặt mịn chống xù đế cao su bám bàn chắc chắn,390000,55,ACTIVE
+DEMO-CSV-AC-11,Bộ sạc GaN Anker Prime 100W 3 cổng,[Danh mục: Phụ kiện] Công nghệ GaNPrime nhỏ gọn sạc đồng thời Laptop và điện thoại,1790000,30,ACTIVE
+DEMO-CSV-AC-12,Ổ cứng di động SSD Samsung T7 Shield 1TB,[Danh mục: Phụ kiện] Tốc độ 1050MB/s chuẩn kháng bụi nước IP65 vỏ cao su,2690000,24,ACTIVE

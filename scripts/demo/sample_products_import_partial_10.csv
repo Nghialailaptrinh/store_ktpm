@@ -1,0 +1,11 @@
+sku,name,description,price,stockQuantity,status
+DEMO-PARTIAL-01,Bàn phím cơ Demo Partial 01,[Danh mục: Bàn phím] Lô kiểm thử partial success dòng hợp lệ 01,1590000,20,ACTIVE
+DEMO-PARTIAL-02,Bàn phím cơ Demo Partial 02,[Danh mục: Bàn phím] Lô kiểm thử partial success dòng hợp lệ 02,1690000,15,ACTIVE
+DEMO-PARTIAL-03,Chuột không dây Demo Partial 03,[Danh mục: Chuột] Lô kiểm thử partial success dòng hợp lệ 03,890000,25,ACTIVE
+DEMO-PARTIAL-ERR-PRICE,Sản phẩm giá âm cố ý để kiểm thử báo lỗi dòng,[Danh mục: Kiểm thử] Dòng lỗi cố ý (giá âm) cho Demo 5,-150000,10,ACTIVE
+DEMO-PARTIAL-04,Màn hình Demo Partial 04,[Danh mục: Màn hình] Lô kiểm thử partial success dòng hợp lệ 04,5490000,12,ACTIVE
+DEMO-PARTIAL-05,Tai nghe Demo Partial 05,[Danh mục: Âm thanh] Lô kiểm thử partial success dòng hợp lệ 05,2190000,18,ACTIVE
+DEMO-PARTIAL-ERR-STOCK,Sản phẩm tồn kho âm cố ý để kiểm thử báo lỗi dòng,[Danh mục: Kiểm thử] Dòng lỗi cố ý (tồn kho âm) cho Demo 5,990000,-5,ACTIVE
+DEMO-PARTIAL-06,Phụ kiện Hub USB-C Demo Partial 06,[Danh mục: Phụ kiện] Lô kiểm thử partial success dòng hợp lệ 06,790000,30,ACTIVE
+DEMO-PARTIAL-07,Đèn màn hình Demo Partial 07,[Danh mục: Phụ kiện] Lô kiểm thử partial success dòng hợp lệ 07,950000,22,ACTIVE
+DEMO-PARTIAL-08,Webcam FHD Demo Partial 08,[Danh mục: Phụ kiện] Lô kiểm thử partial success dòng hợp lệ 08,1290000,16,ACTIVE
