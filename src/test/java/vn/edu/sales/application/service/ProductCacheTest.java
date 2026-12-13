@@ -59,7 +59,8 @@ class ProductCacheTest {
             @Override
             public List<Movement> byProduct(Long productId) { return List.of(); }
         };
-        productService = new ProductService(repository, noOpInventory, txRunner, adminUsers, cache);
+        productService = new ProductService(repository, noOpInventory, txRunner, adminUsers, cache,
+                new ProductQueryService(repository, cache), (event, route, type, id, version, payload) -> "test-event");
     }
 
     @Test
