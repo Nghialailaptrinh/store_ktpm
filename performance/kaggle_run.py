@@ -237,7 +237,24 @@ def verify_mysql_correctness_invariants() -> dict:
 
 
 def build_jar_for_checkout(checkout_dir: Path) -> tuple[Path, str]:
-    run(["bash", "./mvnw", "-B", "-Dmaven.test.skip=true", "package"], cwd=checkout_dir)
+    bootstrap_script = REPO / "scripts" / "bootstrap-maven.sh"
+    if bootstrap_script.is_file():
+        run(["bash", str(bootstrap_script)], cwd=checkout_dir)
+    run(
+        [
+            "bash",
+            "./mvnw",
+            "-B",
+            "--no-transfer-progress",
+            "-Dhttp.keepAlive=false",
+            "-Daether.connector.http.retryHandler.count=6",
+            "-Daether.connector.http.retryHandler.interval=2000",
+            "-Daether.connector.http.retryHandler.intervalMax=15000",
+            "-Dmaven.test.skip=true",
+            "package",
+        ],
+        cwd=checkout_dir,
+    )
     jars = [
         item for item in (checkout_dir / "target").glob("single-store-service-*.jar")
         if not item.name.endswith(".original")
@@ -650,6 +667,24 @@ def format_ab_markdown_report(summary: dict) -> str:
             f"{_delta(bw, aw, 'http_throughput_rps')} | {_m(bw, 'successful_business_ops_per_sec')} | "
             f"{_m(aw, 'successful_business_ops_per_sec')} | {_m(bw, 'p95_ms')} | {_m(aw, 'p95_ms')} | "
             f"{_m(aw, 'cache_hit_ratio', 4)} | `{'PASS' if inv_ok else 'CHECK'}` |"
+        )
+    lines.extend([
+        "",
+        "### 2.2. P50 / P99 Latency, Error Rate & Resource Consumption (JVM & MySQL CPU/RAM)",
+        "",
+        "| Workload | Before P50 (ms) | After P50 (ms) | Before P99 (ms) | After P99 (ms) | Before Sys Err % | After Sys Err % | Before JVM CPU / RAM (MiB) | After JVM CPU / RAM (MiB) | Before MySQL CPU / RAM (MiB) | After MySQL CPU / RAM (MiB) |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+    ])
+    for wid, _, _ in KAGGLE_AB_WORKLOADS:
+        bw = before["workloads"].get(wid, {}).get("summary")
+        aw = after["workloads"].get(wid, {}).get("summary")
+        lines.append(
+            f"| `{wid}` | {_m(bw, 'p50_ms')} | {_m(aw, 'p50_ms')} | {_m(bw, 'p99_ms')} | {_m(aw, 'p99_ms')} | "
+            f"{_m(bw, 'system_error_rate_pct', 4)} | {_m(aw, 'system_error_rate_pct', 4)} | "
+            f"{_m(bw, 'jvm_cpu_host_avg_pct')}% / {_m(bw, 'jvm_memory_peak_mib')} | "
+            f"{_m(aw, 'jvm_cpu_host_avg_pct')}% / {_m(aw, 'jvm_memory_peak_mib')} | "
+            f"{_m(bw, 'mysql_cpu_host_avg_pct')}% / {_m(bw, 'mysql_memory_peak_mib')} | "
+            f"{_m(aw, 'mysql_cpu_host_avg_pct')}% / {_m(aw, 'mysql_memory_peak_mib')} |"
         )
     lines.extend([
         "",

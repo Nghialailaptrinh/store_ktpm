@@ -128,6 +128,10 @@ services:
     depends_on:
       api:
         condition: service_healthy
+      api-2:
+        condition: service_healthy
+      api-3:
+        condition: service_healthy
 
   telemetry-sidecar:
     image: ${SIDECAR_IMAGE:-python:3.12-alpine}

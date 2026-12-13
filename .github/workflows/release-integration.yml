@@ -4,6 +4,7 @@ on:
   pull_request:
   push:
     branches:
+      - 'main'
       - 'feature/phase3-*'
       - 'fix/phase2-*'
       - 'release/**'
