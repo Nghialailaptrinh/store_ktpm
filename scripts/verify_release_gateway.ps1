@@ -52,6 +52,7 @@ try {
         Start-Sleep 2
     } while ($true)
     $env:E2E_MYSQL_CONTAINER = docker @stack ps -q mysql
+    $env:E2E_PROVIDER_CONTAINER = docker @stack ps -q provider-simulator
     node scripts/verify_two_instance_payment.mjs
     if ($LASTEXITCODE) { throw "Payment acceptance failed" }
     npm --prefix frontend run test:e2e

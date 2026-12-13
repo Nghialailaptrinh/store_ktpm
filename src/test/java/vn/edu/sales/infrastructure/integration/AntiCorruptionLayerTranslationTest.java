@@ -45,6 +45,12 @@ class AntiCorruptionLayerTranslationTest {
 
     @Test
     void paymentAclValidatesSettledAndDeclinedResponsesAndRejectsMalformedPayloads() throws Exception {
+        assertThatThrownBy(() -> PaymentAclAdapter.translateChargeResponse(json.readTree("""
+                {"provider_tx_id":"TX","iso_currency":"VND","approved_amount_minor":100.1,"tx_state":"SETTLED"}
+                """))).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> PaymentAclAdapter.translateChargeResponse(json.readTree("""
+                {"provider_tx_id":"TX","tx_state":"DECLINED"}
+                """))).isInstanceOf(IllegalArgumentException.class);
         PaymentGatewayPort.ChargeOutcome settled = PaymentAclAdapter.translateChargeResponse(json.readTree("""
                 {
                   "provider_tx_id": "TX-998877",

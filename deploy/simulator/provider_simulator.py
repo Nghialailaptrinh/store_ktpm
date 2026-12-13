@@ -175,6 +175,9 @@ class SimulatorHandler(BaseHTTPRequestHandler):
                 return
             with STATE.lock:
                 snap = {"modes": dict(STATE.modes), "stats": dict(STATE.stats)}
+                snap["stats"]["settled_charges"] = sum(
+                    tx["tx_state"] == "SETTLED" for tx in STATE.payments_by_idem_key.values()
+                )
             self._send_json(200, snap)
             return
 

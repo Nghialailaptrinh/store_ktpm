@@ -28,7 +28,21 @@ const order = await post(primary + '/api/orders', {
   items: [{productId: item.id, quantity: 2}]
 }, customer.accessToken, 201);
 assert.ok(Number.isSafeInteger(order.id));
+assert.ok(Number.isSafeInteger(item.id));
+const plan = 'EXPLAIN ANALYZE SELECT * FROM inventory_movements WHERE product_id=' + item.id
+  + ' ORDER BY created_at DESC,id DESC LIMIT 20 OFFSET 0';
+console.log(execFileSync('docker', ['exec', '-e', 'MYSQL_PWD', env.E2E_MYSQL_CONTAINER, 'mysql',
+  '-u' + env.MYSQL_USER, '-BNr', 'single_store_team', '-e', plan], {encoding:'utf8'}));
 const path = '/api/orders/' + order.id + '/payments';
+function settledCharges() {
+  const script = [
+    'import json, os, urllib.request as http',
+    'req = http.Request("http://127.0.0.1:8090/internal/stats",headers={"X-Sim-Control-Token":os.environ["SIMULATOR_CONTROL_TOKEN"]})',
+    'print(json.load(http.urlopen(req, timeout=5))["stats"]["settled_charges"])'
+  ].join('\n');
+  return Number(execFileSync('docker', ['exec', env.E2E_PROVIDER_CONTAINER, 'python', '-c', script]));
+}
+const before = settledCharges();
 const attempts = await Promise.all(Array.from({length: 20}, (_, i) =>
   post((i % 2 ? primary : secondary) + path, {paymentToken: 'tok_ok'}, customer.accessToken)));
 assert.equal(new Set(attempts.map(p => p.paymentId)).size, 1);
@@ -41,4 +55,6 @@ const sql = 'SELECT COUNT(*),SUM(status=\'CONFIRMED\'),SUM(amount) FROM payments
 const result = execFileSync('docker', ['exec', '-e', 'MYSQL_PWD', env.E2E_MYSQL_CONTAINER, 'mysql',
   '-u' + env.MYSQL_USER, '-BN', 'single_store_team', '-e', sql], {encoding:'utf8'}).trim().split(/\s+/).map(Number);
 assert.deepEqual(result, [1,1,190000]);
+assert.equal(settledCharges(), before + 1);
+console.log('One additional SETTLED provider receipt verified.');
 console.log('20 requests, 2 API processes, 1 database attempt and confirmed payment of 190000 VND.');

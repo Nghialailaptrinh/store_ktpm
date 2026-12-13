@@ -290,6 +290,9 @@ public class OrderIntegrationService {
             throw new BusinessConflictException("Không thể tạo vận đơn cho đơn hàng đã hủy");
         }
 
+        Optional<Shipment> existingLocal = fulfillmentStore.findShipmentByOrderId(orderId);
+        BigDecimal fee = existingLocal.map(Shipment::shippingFee).orElseGet(() ->
+                shippingGateway.requestFeeQuote(order.shippingAddress(), Math.max(1, order.items().size())).feeVnd());
         transactions.execute(() -> {
             Order locked = orders.findByIdForUpdate(orderId).orElseThrow();
             if (locked.status() == OrderStatus.CANCELLED) {
@@ -298,7 +301,6 @@ public class OrderIntegrationService {
             fulfillmentStore.reserveShipment(orderId);
             return null;
         });
-        Optional<Shipment> existingLocal = fulfillmentStore.findShipmentByOrderId(orderId);
         Shipment remoteShipment;
         if (existingLocal.isPresent()) {
             // Sync latest status from external carrier outside DB transaction
@@ -310,15 +312,11 @@ public class OrderIntegrationService {
                             existingLocal.get().shippingFee()
                     ));
         } else {
-            ShippingQuote quote = shippingGateway.requestFeeQuote(
-                    order.shippingAddress(),
-                    Math.max(1, order.items().size())
-            );
             remoteShipment = shippingGateway.createOrGetShipment(
                     order.id(),
                     order.orderCode(),
                     new ShippingAddress(order.recipientName(), order.recipientPhone(), order.shippingAddress()),
-                    quote.feeVnd()
+                    fee
             );
         }
 
