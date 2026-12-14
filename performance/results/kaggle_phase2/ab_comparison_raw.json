@@ -1,0 +1,4818 @@
+{
+  "generated_at_utc": "2026-12-13T18:40:21.291122+00:00",
+  "runner_git_commit": "1934487023f7d8f1dc8c40ca89b3722393cc6fd4",
+  "historical_baseline_a_reference": "c9cc47a4ff007b099134cfe83c9bdab0b96f4ae8",
+  "environment": {
+    "description": "Kaggle CPU Notebook (Linux single-VM, MySQL 8.x + Java 21, no Docker daemon)",
+    "cpu_count": 4,
+    "memory_gb": 31.35,
+    "java_version": "openjdk version \"21.0.13.1\" 2026-11-17",
+    "mysql_version": "8.0.46-0ubuntu0.24.04.6",
+    "locust_version": "locust 2.32.1 from /usr/local/lib/python3.13/dist-packages/locust (Python 3.13.18)",
+    "unverified_topologies_no_docker_on_kaggle": [
+      "ARCH-2-DOCKER-GATEWAY (Nginx reverse-proxy container)",
+      "ARCH-3-DOCKER-BFF (Next.js standalone container)",
+      "ARCH-4-MYSQL-INTEGRATED (multi-mysqld GTID Primary-Replica containers)",
+      "ARCH-5-MYSQL-INTEGRATED (6-container Docker Compose cluster)"
+    ]
+  },
+  "experimental_parameters": {
+    "mode_tier": "OFFICIAL_KAGGLE_PHASE2_AB",
+    "jvm_heap": "-Xms512m -Xmx1024m",
+    "total_connection_budget": 20,
+    "catalog_products": 2000,
+    "users": 30,
+    "spawn_rate": 10,
+    "warmup_seconds": 30,
+    "measure_seconds": 60,
+    "repetitions": 3
+  },
+  "baselines": {
+    "before_B": {
+      "label": "before_B",
+      "requested_ref": "01c069b13fcbe9352041571d82d69dc78b6e47a6",
+      "commit_sha": "01c069b13fcbe9352041571d82d69dc78b6e47a6",
+      "flyway_versions": "1,2,3",
+      "artifact_jar": "single-store-service-0.0.1-SNAPSHOT.jar",
+      "artifact_jar_sha256": "2744d6e1c4b82f24432dd505dd38bff6c98cdb7dfd668889c7cdcc911f3ae2b7",
+      "workloads": {
+        "K01": {
+          "description": "Catalog (page 0)",
+          "cache_enabled": true,
+          "repetitions": [
+            {
+              "repetition": 1,
+              "locust": {
+                "http_requests": 13259,
+                "system_failures": 0,
+                "business_success_count": 13259,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 220.98,
+                "successful_business_ops_per_sec": 220.98,
+                "p50_ms": 5.0,
+                "p95_ms": 10.0,
+                "p99_ms": 15.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "NOT_AVAILABLE",
+                "sql_queries": null,
+                "sql_exec_ms": null,
+                "cache_hits": null,
+                "cache_misses": null,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": null
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 10.96,
+                "jvm_memory_peak_mib": 778.45,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 780.3,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 60,
+                "total_order_item_quantity": 60,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 0
+            },
+            {
+              "repetition": 2,
+              "locust": {
+                "http_requests": 13275,
+                "system_failures": 0,
+                "business_success_count": 13275,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 221.25,
+                "successful_business_ops_per_sec": 221.25,
+                "p50_ms": 5.0,
+                "p95_ms": 8.0,
+                "p99_ms": 11.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "NOT_AVAILABLE",
+                "sql_queries": null,
+                "sql_exec_ms": null,
+                "cache_hits": null,
+                "cache_misses": null,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": null
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 6.14,
+                "jvm_memory_peak_mib": 771.73,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 773.58,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 60,
+                "total_order_item_quantity": 60,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 0
+            },
+            {
+              "repetition": 3,
+              "locust": {
+                "http_requests": 13335,
+                "system_failures": 0,
+                "business_success_count": 13335,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 222.25,
+                "successful_business_ops_per_sec": 222.25,
+                "p50_ms": 5.0,
+                "p95_ms": 8.0,
+                "p99_ms": 11.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "NOT_AVAILABLE",
+                "sql_queries": null,
+                "sql_exec_ms": null,
+                "cache_hits": null,
+                "cache_misses": null,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": null
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 6.37,
+                "jvm_memory_peak_mib": 775.71,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 777.55,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 60,
+                "total_order_item_quantity": 60,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 0
+            }
+          ],
+          "summary": {
+            "repetition_count": 3,
+            "http_throughput_rps": {
+              "median": 221.25,
+              "min": 220.98,
+              "max": 222.25,
+              "stdev": 0.6691
+            },
+            "successful_business_ops_per_sec": {
+              "median": 221.25,
+              "min": 220.98,
+              "max": 222.25,
+              "stdev": 0.6691
+            },
+            "p50_ms": {
+              "median": 5.0,
+              "min": 5.0,
+              "max": 5.0,
+              "stdev": 0.0
+            },
+            "p95_ms": {
+              "median": 8.0,
+              "min": 8.0,
+              "max": 10.0,
+              "stdev": 1.1547
+            },
+            "p99_ms": {
+              "median": 11.0,
+              "min": 11.0,
+              "max": 15.0,
+              "stdev": 2.3094
+            },
+            "system_error_rate_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "business_rejection_rate_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "jvm_cpu_host_avg_pct": {
+              "median": 6.37,
+              "min": 6.14,
+              "max": 10.96,
+              "stdev": 2.7189
+            },
+            "jvm_memory_peak_mib": {
+              "median": 775.71,
+              "min": 771.73,
+              "max": 778.45,
+              "stdev": 3.379
+            },
+            "mysql_cpu_host_avg_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "mysql_memory_peak_mib": {
+              "median": 1.84,
+              "min": 1.84,
+              "max": 1.84,
+              "stdev": 0.0
+            },
+            "sql_queries": null,
+            "cache_hit_ratio": null,
+            "all_invariants_passed": true
+          }
+        },
+        "K02": {
+          "description": "Product search",
+          "cache_enabled": true,
+          "repetitions": [
+            {
+              "repetition": 1,
+              "locust": {
+                "http_requests": 12722,
+                "system_failures": 0,
+                "business_success_count": 12722,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 212.03,
+                "successful_business_ops_per_sec": 212.03,
+                "p50_ms": 10.0,
+                "p95_ms": 22.0,
+                "p99_ms": 30.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "NOT_AVAILABLE",
+                "sql_queries": null,
+                "sql_exec_ms": null,
+                "cache_hits": null,
+                "cache_misses": null,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": null
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 6.09,
+                "jvm_memory_peak_mib": 775.98,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 777.82,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 60,
+                "total_order_item_quantity": 60,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 0
+            },
+            {
+              "repetition": 2,
+              "locust": {
+                "http_requests": 12692,
+                "system_failures": 0,
+                "business_success_count": 12692,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 211.53,
+                "successful_business_ops_per_sec": 211.53,
+                "p50_ms": 10.0,
+                "p95_ms": 21.0,
+                "p99_ms": 30.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "NOT_AVAILABLE",
+                "sql_queries": null,
+                "sql_exec_ms": null,
+                "cache_hits": null,
+                "cache_misses": null,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": null
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 6.09,
+                "jvm_memory_peak_mib": 776.3,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 778.14,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 60,
+                "total_order_item_quantity": 60,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 0
+            },
+            {
+              "repetition": 3,
+              "locust": {
+                "http_requests": 12730,
+                "system_failures": 0,
+                "business_success_count": 12730,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 212.17,
+                "successful_business_ops_per_sec": 212.17,
+                "p50_ms": 10.0,
+                "p95_ms": 22.0,
+                "p99_ms": 30.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "NOT_AVAILABLE",
+                "sql_queries": null,
+                "sql_exec_ms": null,
+                "cache_hits": null,
+                "cache_misses": null,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": null
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 6.18,
+                "jvm_memory_peak_mib": 776.33,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 778.18,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 60,
+                "total_order_item_quantity": 60,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 0
+            }
+          ],
+          "summary": {
+            "repetition_count": 3,
+            "http_throughput_rps": {
+              "median": 212.03,
+              "min": 211.53,
+              "max": 212.17,
+              "stdev": 0.3365
+            },
+            "successful_business_ops_per_sec": {
+              "median": 212.03,
+              "min": 211.53,
+              "max": 212.17,
+              "stdev": 0.3365
+            },
+            "p50_ms": {
+              "median": 10.0,
+              "min": 10.0,
+              "max": 10.0,
+              "stdev": 0.0
+            },
+            "p95_ms": {
+              "median": 22.0,
+              "min": 21.0,
+              "max": 22.0,
+              "stdev": 0.5774
+            },
+            "p99_ms": {
+              "median": 30.0,
+              "min": 30.0,
+              "max": 30.0,
+              "stdev": 0.0
+            },
+            "system_error_rate_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "business_rejection_rate_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "jvm_cpu_host_avg_pct": {
+              "median": 6.09,
+              "min": 6.09,
+              "max": 6.18,
+              "stdev": 0.052
+            },
+            "jvm_memory_peak_mib": {
+              "median": 776.3,
+              "min": 775.98,
+              "max": 776.33,
+              "stdev": 0.194
+            },
+            "mysql_cpu_host_avg_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "mysql_memory_peak_mib": {
+              "median": 1.84,
+              "min": 1.84,
+              "max": 1.84,
+              "stdev": 0.0
+            },
+            "sql_queries": null,
+            "cache_hit_ratio": null,
+            "all_invariants_passed": true
+          }
+        },
+        "K03": {
+          "description": "Product detail",
+          "cache_enabled": true,
+          "repetitions": [
+            {
+              "repetition": 1,
+              "locust": {
+                "http_requests": 13493,
+                "system_failures": 0,
+                "business_success_count": 13493,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 224.88,
+                "successful_business_ops_per_sec": 224.88,
+                "p50_ms": 3.0,
+                "p95_ms": 6.0,
+                "p99_ms": 7.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "NOT_AVAILABLE",
+                "sql_queries": null,
+                "sql_exec_ms": null,
+                "cache_hits": null,
+                "cache_misses": null,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": null
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 6.48,
+                "jvm_memory_peak_mib": 796.31,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 798.16,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 60,
+                "total_order_item_quantity": 60,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 0
+            },
+            {
+              "repetition": 2,
+              "locust": {
+                "http_requests": 13448,
+                "system_failures": 0,
+                "business_success_count": 13448,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 224.13,
+                "successful_business_ops_per_sec": 224.13,
+                "p50_ms": 3.0,
+                "p95_ms": 5.0,
+                "p99_ms": 7.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "NOT_AVAILABLE",
+                "sql_queries": null,
+                "sql_exec_ms": null,
+                "cache_hits": null,
+                "cache_misses": null,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": null
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 5.38,
+                "jvm_memory_peak_mib": 796.34,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 798.19,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 60,
+                "total_order_item_quantity": 60,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 0
+            },
+            {
+              "repetition": 3,
+              "locust": {
+                "http_requests": 13463,
+                "system_failures": 0,
+                "business_success_count": 13463,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 224.38,
+                "successful_business_ops_per_sec": 224.38,
+                "p50_ms": 3.0,
+                "p95_ms": 5.0,
+                "p99_ms": 7.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "NOT_AVAILABLE",
+                "sql_queries": null,
+                "sql_exec_ms": null,
+                "cache_hits": null,
+                "cache_misses": null,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": null
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 5.37,
+                "jvm_memory_peak_mib": 796.45,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 798.3,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 60,
+                "total_order_item_quantity": 60,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 0
+            }
+          ],
+          "summary": {
+            "repetition_count": 3,
+            "http_throughput_rps": {
+              "median": 224.38,
+              "min": 224.13,
+              "max": 224.88,
+              "stdev": 0.3819
+            },
+            "successful_business_ops_per_sec": {
+              "median": 224.38,
+              "min": 224.13,
+              "max": 224.88,
+              "stdev": 0.3819
+            },
+            "p50_ms": {
+              "median": 3.0,
+              "min": 3.0,
+              "max": 3.0,
+              "stdev": 0.0
+            },
+            "p95_ms": {
+              "median": 5.0,
+              "min": 5.0,
+              "max": 6.0,
+              "stdev": 0.5774
+            },
+            "p99_ms": {
+              "median": 7.0,
+              "min": 7.0,
+              "max": 7.0,
+              "stdev": 0.0
+            },
+            "system_error_rate_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "business_rejection_rate_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "jvm_cpu_host_avg_pct": {
+              "median": 5.38,
+              "min": 5.37,
+              "max": 6.48,
+              "stdev": 0.638
+            },
+            "jvm_memory_peak_mib": {
+              "median": 796.34,
+              "min": 796.31,
+              "max": 796.45,
+              "stdev": 0.0737
+            },
+            "mysql_cpu_host_avg_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "mysql_memory_peak_mib": {
+              "median": 1.84,
+              "min": 1.84,
+              "max": 1.84,
+              "stdev": 0.0
+            },
+            "sql_queries": null,
+            "cache_hit_ratio": null,
+            "all_invariants_passed": true
+          }
+        },
+        "K04": {
+          "description": "Deep pagination (page 50)",
+          "cache_enabled": true,
+          "repetitions": [
+            {
+              "repetition": 1,
+              "locust": {
+                "http_requests": 13186,
+                "system_failures": 0,
+                "business_success_count": 13186,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 219.77,
+                "successful_business_ops_per_sec": 219.77,
+                "p50_ms": 7.0,
+                "p95_ms": 12.0,
+                "p99_ms": 17.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "NOT_AVAILABLE",
+                "sql_queries": null,
+                "sql_exec_ms": null,
+                "cache_hits": null,
+                "cache_misses": null,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": null
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 6.63,
+                "jvm_memory_peak_mib": 800.49,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 802.33,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 60,
+                "total_order_item_quantity": 60,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 0
+            },
+            {
+              "repetition": 2,
+              "locust": {
+                "http_requests": 13070,
+                "system_failures": 0,
+                "business_success_count": 13070,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 217.83,
+                "successful_business_ops_per_sec": 217.83,
+                "p50_ms": 6.0,
+                "p95_ms": 11.0,
+                "p99_ms": 15.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "NOT_AVAILABLE",
+                "sql_queries": null,
+                "sql_exec_ms": null,
+                "cache_hits": null,
+                "cache_misses": null,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": null
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 5.94,
+                "jvm_memory_peak_mib": 800.49,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 802.33,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 60,
+                "total_order_item_quantity": 60,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 0
+            },
+            {
+              "repetition": 3,
+              "locust": {
+                "http_requests": 13128,
+                "system_failures": 0,
+                "business_success_count": 13128,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 218.8,
+                "successful_business_ops_per_sec": 218.8,
+                "p50_ms": 7.0,
+                "p95_ms": 11.0,
+                "p99_ms": 15.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "NOT_AVAILABLE",
+                "sql_queries": null,
+                "sql_exec_ms": null,
+                "cache_hits": null,
+                "cache_misses": null,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": null
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 6.23,
+                "jvm_memory_peak_mib": 800.51,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 802.35,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 60,
+                "total_order_item_quantity": 60,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 0
+            }
+          ],
+          "summary": {
+            "repetition_count": 3,
+            "http_throughput_rps": {
+              "median": 218.8,
+              "min": 217.83,
+              "max": 219.77,
+              "stdev": 0.97
+            },
+            "successful_business_ops_per_sec": {
+              "median": 218.8,
+              "min": 217.83,
+              "max": 219.77,
+              "stdev": 0.97
+            },
+            "p50_ms": {
+              "median": 7.0,
+              "min": 6.0,
+              "max": 7.0,
+              "stdev": 0.5774
+            },
+            "p95_ms": {
+              "median": 11.0,
+              "min": 11.0,
+              "max": 12.0,
+              "stdev": 0.5774
+            },
+            "p99_ms": {
+              "median": 15.0,
+              "min": 15.0,
+              "max": 17.0,
+              "stdev": 1.1547
+            },
+            "system_error_rate_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "business_rejection_rate_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "jvm_cpu_host_avg_pct": {
+              "median": 6.23,
+              "min": 5.94,
+              "max": 6.63,
+              "stdev": 0.3465
+            },
+            "jvm_memory_peak_mib": {
+              "median": 800.49,
+              "min": 800.49,
+              "max": 800.51,
+              "stdev": 0.0115
+            },
+            "mysql_cpu_host_avg_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "mysql_memory_peak_mib": {
+              "median": 1.84,
+              "min": 1.84,
+              "max": 1.84,
+              "stdev": 0.0
+            },
+            "sql_queries": null,
+            "cache_hit_ratio": null,
+            "all_invariants_passed": true
+          }
+        },
+        "K05": {
+          "description": "Customer order history",
+          "cache_enabled": true,
+          "repetitions": [
+            {
+              "repetition": 1,
+              "locust": {
+                "http_requests": 13125,
+                "system_failures": 0,
+                "business_success_count": 13125,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 218.75,
+                "successful_business_ops_per_sec": 218.75,
+                "p50_ms": 6.0,
+                "p95_ms": 10.0,
+                "p99_ms": 14.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "NOT_AVAILABLE",
+                "sql_queries": null,
+                "sql_exec_ms": null,
+                "cache_hits": null,
+                "cache_misses": null,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": null
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 15.11,
+                "jvm_memory_peak_mib": 838.49,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 840.33,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 60,
+                "total_order_item_quantity": 60,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 0
+            },
+            {
+              "repetition": 2,
+              "locust": {
+                "http_requests": 13246,
+                "system_failures": 0,
+                "business_success_count": 13246,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 220.77,
+                "successful_business_ops_per_sec": 220.77,
+                "p50_ms": 6.0,
+                "p95_ms": 9.0,
+                "p99_ms": 11.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "NOT_AVAILABLE",
+                "sql_queries": null,
+                "sql_exec_ms": null,
+                "cache_hits": null,
+                "cache_misses": null,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": null
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 12.77,
+                "jvm_memory_peak_mib": 838.51,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 840.35,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 60,
+                "total_order_item_quantity": 60,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 0
+            },
+            {
+              "repetition": 3,
+              "locust": {
+                "http_requests": 13265,
+                "system_failures": 0,
+                "business_success_count": 13265,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 221.08,
+                "successful_business_ops_per_sec": 221.08,
+                "p50_ms": 6.0,
+                "p95_ms": 9.0,
+                "p99_ms": 12.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "NOT_AVAILABLE",
+                "sql_queries": null,
+                "sql_exec_ms": null,
+                "cache_hits": null,
+                "cache_misses": null,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": null
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 12.76,
+                "jvm_memory_peak_mib": 838.52,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 840.36,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 60,
+                "total_order_item_quantity": 60,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 0
+            }
+          ],
+          "summary": {
+            "repetition_count": 3,
+            "http_throughput_rps": {
+              "median": 220.77,
+              "min": 218.75,
+              "max": 221.08,
+              "stdev": 1.2653
+            },
+            "successful_business_ops_per_sec": {
+              "median": 220.77,
+              "min": 218.75,
+              "max": 221.08,
+              "stdev": 1.2653
+            },
+            "p50_ms": {
+              "median": 6.0,
+              "min": 6.0,
+              "max": 6.0,
+              "stdev": 0.0
+            },
+            "p95_ms": {
+              "median": 9.0,
+              "min": 9.0,
+              "max": 10.0,
+              "stdev": 0.5774
+            },
+            "p99_ms": {
+              "median": 12.0,
+              "min": 11.0,
+              "max": 14.0,
+              "stdev": 1.5275
+            },
+            "system_error_rate_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "business_rejection_rate_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "jvm_cpu_host_avg_pct": {
+              "median": 12.77,
+              "min": 12.76,
+              "max": 15.11,
+              "stdev": 1.3539
+            },
+            "jvm_memory_peak_mib": {
+              "median": 838.51,
+              "min": 838.49,
+              "max": 838.52,
+              "stdev": 0.0153
+            },
+            "mysql_cpu_host_avg_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "mysql_memory_peak_mib": {
+              "median": 1.84,
+              "min": 1.84,
+              "max": 1.84,
+              "stdev": 0.0
+            },
+            "sql_queries": null,
+            "cache_hit_ratio": null,
+            "all_invariants_passed": true
+          }
+        },
+        "K06": {
+          "description": "Concurrent checkout",
+          "cache_enabled": true,
+          "repetitions": [
+            {
+              "repetition": 1,
+              "locust": {
+                "http_requests": 11073,
+                "system_failures": 0,
+                "business_success_count": 11073,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 184.55,
+                "successful_business_ops_per_sec": 184.55,
+                "p50_ms": 30.0,
+                "p95_ms": 48.0,
+                "p99_ms": 75.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "NOT_AVAILABLE",
+                "sql_queries": null,
+                "sql_exec_ms": null,
+                "cache_hits": null,
+                "cache_misses": null,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": null
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 21.69,
+                "jvm_memory_peak_mib": 855.91,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 857.76,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 13180,
+                "total_order_item_quantity": 13180,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 11179
+            },
+            {
+              "repetition": 2,
+              "locust": {
+                "http_requests": 11185,
+                "system_failures": 0,
+                "business_success_count": 11185,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 186.42,
+                "successful_business_ops_per_sec": 186.42,
+                "p50_ms": 29.0,
+                "p95_ms": 44.0,
+                "p99_ms": 57.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "NOT_AVAILABLE",
+                "sql_queries": null,
+                "sql_exec_ms": null,
+                "cache_hits": null,
+                "cache_misses": null,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": null
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 18.02,
+                "jvm_memory_peak_mib": 855.98,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 857.82,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 24484,
+                "total_order_item_quantity": 24484,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 11304
+            },
+            {
+              "repetition": 3,
+              "locust": {
+                "http_requests": 11226,
+                "system_failures": 0,
+                "business_success_count": 11226,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 187.1,
+                "successful_business_ops_per_sec": 187.1,
+                "p50_ms": 29.0,
+                "p95_ms": 43.0,
+                "p99_ms": 56.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "NOT_AVAILABLE",
+                "sql_queries": null,
+                "sql_exec_ms": null,
+                "cache_hits": null,
+                "cache_misses": null,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": null
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 18.06,
+                "jvm_memory_peak_mib": 856.26,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 858.11,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 35829,
+                "total_order_item_quantity": 35829,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 11345
+            }
+          ],
+          "summary": {
+            "repetition_count": 3,
+            "http_throughput_rps": {
+              "median": 186.42,
+              "min": 184.55,
+              "max": 187.1,
+              "stdev": 1.3205
+            },
+            "successful_business_ops_per_sec": {
+              "median": 186.42,
+              "min": 184.55,
+              "max": 187.1,
+              "stdev": 1.3205
+            },
+            "p50_ms": {
+              "median": 29.0,
+              "min": 29.0,
+              "max": 30.0,
+              "stdev": 0.5774
+            },
+            "p95_ms": {
+              "median": 44.0,
+              "min": 43.0,
+              "max": 48.0,
+              "stdev": 2.6458
+            },
+            "p99_ms": {
+              "median": 57.0,
+              "min": 56.0,
+              "max": 75.0,
+              "stdev": 10.6927
+            },
+            "system_error_rate_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "business_rejection_rate_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "jvm_cpu_host_avg_pct": {
+              "median": 18.06,
+              "min": 18.02,
+              "max": 21.69,
+              "stdev": 2.1074
+            },
+            "jvm_memory_peak_mib": {
+              "median": 855.98,
+              "min": 855.91,
+              "max": 856.26,
+              "stdev": 0.1852
+            },
+            "mysql_cpu_host_avg_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "mysql_memory_peak_mib": {
+              "median": 1.84,
+              "min": 1.84,
+              "max": 1.84,
+              "stdev": 0.0
+            },
+            "sql_queries": null,
+            "cache_hit_ratio": null,
+            "all_invariants_passed": true
+          }
+        },
+        "K07": {
+          "description": "Hot-product contention (stock=50)",
+          "cache_enabled": true,
+          "repetitions": [
+            {
+              "repetition": 1,
+              "locust": {
+                "http_requests": 13213,
+                "system_failures": 0,
+                "business_success_count": 50,
+                "business_rejection_409_count": 13163,
+                "http_throughput_rps": 220.22,
+                "successful_business_ops_per_sec": 0.83,
+                "p50_ms": 6.0,
+                "p95_ms": 10.0,
+                "p99_ms": 17.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 99.6216
+              },
+              "telemetry_delta": {
+                "telemetry_status": "NOT_AVAILABLE",
+                "sql_queries": null,
+                "sql_exec_ms": null,
+                "cache_hits": null,
+                "cache_misses": null,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": null
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 15.11,
+                "jvm_memory_peak_mib": 857.38,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 859.22,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 35879,
+                "total_order_item_quantity": 35879,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 50
+            },
+            {
+              "repetition": 2,
+              "locust": {
+                "http_requests": 13190,
+                "system_failures": 0,
+                "business_success_count": 50,
+                "business_rejection_409_count": 13140,
+                "http_throughput_rps": 219.83,
+                "successful_business_ops_per_sec": 0.83,
+                "p50_ms": 6.0,
+                "p95_ms": 9.0,
+                "p99_ms": 15.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 99.6209
+              },
+              "telemetry_delta": {
+                "telemetry_status": "NOT_AVAILABLE",
+                "sql_queries": null,
+                "sql_exec_ms": null,
+                "cache_hits": null,
+                "cache_misses": null,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": null
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 12.44,
+                "jvm_memory_peak_mib": 857.49,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 859.33,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 35929,
+                "total_order_item_quantity": 35929,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 50
+            },
+            {
+              "repetition": 3,
+              "locust": {
+                "http_requests": 13178,
+                "system_failures": 0,
+                "business_success_count": 50,
+                "business_rejection_409_count": 13128,
+                "http_throughput_rps": 219.63,
+                "successful_business_ops_per_sec": 0.83,
+                "p50_ms": 6.0,
+                "p95_ms": 9.0,
+                "p99_ms": 13.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 99.6206
+              },
+              "telemetry_delta": {
+                "telemetry_status": "NOT_AVAILABLE",
+                "sql_queries": null,
+                "sql_exec_ms": null,
+                "cache_hits": null,
+                "cache_misses": null,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": null
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 12.42,
+                "jvm_memory_peak_mib": 846.75,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 848.59,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 35979,
+                "total_order_item_quantity": 35979,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 50
+            }
+          ],
+          "summary": {
+            "repetition_count": 3,
+            "http_throughput_rps": {
+              "median": 219.83,
+              "min": 219.63,
+              "max": 220.22,
+              "stdev": 0.3001
+            },
+            "successful_business_ops_per_sec": {
+              "median": 0.83,
+              "min": 0.83,
+              "max": 0.83,
+              "stdev": 0.0
+            },
+            "p50_ms": {
+              "median": 6.0,
+              "min": 6.0,
+              "max": 6.0,
+              "stdev": 0.0
+            },
+            "p95_ms": {
+              "median": 9.0,
+              "min": 9.0,
+              "max": 10.0,
+              "stdev": 0.5774
+            },
+            "p99_ms": {
+              "median": 15.0,
+              "min": 13.0,
+              "max": 17.0,
+              "stdev": 2.0
+            },
+            "system_error_rate_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "business_rejection_rate_pct": {
+              "median": 99.6209,
+              "min": 99.6206,
+              "max": 99.6216,
+              "stdev": 0.0005
+            },
+            "jvm_cpu_host_avg_pct": {
+              "median": 12.44,
+              "min": 12.42,
+              "max": 15.11,
+              "stdev": 1.5473
+            },
+            "jvm_memory_peak_mib": {
+              "median": 857.38,
+              "min": 846.75,
+              "max": 857.49,
+              "stdev": 6.1692
+            },
+            "mysql_cpu_host_avg_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "mysql_memory_peak_mib": {
+              "median": 1.84,
+              "min": 1.84,
+              "max": 1.84,
+              "stdev": 0.0
+            },
+            "sql_queries": null,
+            "cache_hit_ratio": null,
+            "all_invariants_passed": true
+          }
+        },
+        "K08": {
+          "description": "Idempotency replay",
+          "cache_enabled": true,
+          "repetitions": [
+            {
+              "repetition": 1,
+              "locust": {
+                "http_requests": 13195,
+                "system_failures": 0,
+                "business_success_count": 13195,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 219.92,
+                "successful_business_ops_per_sec": 219.92,
+                "p50_ms": 6.0,
+                "p95_ms": 9.0,
+                "p99_ms": 13.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "NOT_AVAILABLE",
+                "sql_queries": null,
+                "sql_exec_ms": null,
+                "cache_hits": null,
+                "cache_misses": null,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": null
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 12.48,
+                "jvm_memory_peak_mib": 859.73,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 861.57,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 35979,
+                "total_order_item_quantity": 35979,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 0
+            },
+            {
+              "repetition": 2,
+              "locust": {
+                "http_requests": 13335,
+                "system_failures": 0,
+                "business_success_count": 13335,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 222.25,
+                "successful_business_ops_per_sec": 222.25,
+                "p50_ms": 6.0,
+                "p95_ms": 9.0,
+                "p99_ms": 12.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "NOT_AVAILABLE",
+                "sql_queries": null,
+                "sql_exec_ms": null,
+                "cache_hits": null,
+                "cache_misses": null,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": null
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 11.91,
+                "jvm_memory_peak_mib": 860.69,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 862.53,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 35979,
+                "total_order_item_quantity": 35979,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 0
+            },
+            {
+              "repetition": 3,
+              "locust": {
+                "http_requests": 13220,
+                "system_failures": 0,
+                "business_success_count": 13220,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 220.33,
+                "successful_business_ops_per_sec": 220.33,
+                "p50_ms": 6.0,
+                "p95_ms": 9.0,
+                "p99_ms": 12.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "NOT_AVAILABLE",
+                "sql_queries": null,
+                "sql_exec_ms": null,
+                "cache_hits": null,
+                "cache_misses": null,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": null
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 11.91,
+                "jvm_memory_peak_mib": 860.69,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 862.54,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 35979,
+                "total_order_item_quantity": 35979,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 0
+            }
+          ],
+          "summary": {
+            "repetition_count": 3,
+            "http_throughput_rps": {
+              "median": 220.33,
+              "min": 219.92,
+              "max": 222.25,
+              "stdev": 1.2439
+            },
+            "successful_business_ops_per_sec": {
+              "median": 220.33,
+              "min": 219.92,
+              "max": 222.25,
+              "stdev": 1.2439
+            },
+            "p50_ms": {
+              "median": 6.0,
+              "min": 6.0,
+              "max": 6.0,
+              "stdev": 0.0
+            },
+            "p95_ms": {
+              "median": 9.0,
+              "min": 9.0,
+              "max": 9.0,
+              "stdev": 0.0
+            },
+            "p99_ms": {
+              "median": 12.0,
+              "min": 12.0,
+              "max": 13.0,
+              "stdev": 0.5774
+            },
+            "system_error_rate_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "business_rejection_rate_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "jvm_cpu_host_avg_pct": {
+              "median": 11.91,
+              "min": 11.91,
+              "max": 12.48,
+              "stdev": 0.3291
+            },
+            "jvm_memory_peak_mib": {
+              "median": 860.69,
+              "min": 859.73,
+              "max": 860.69,
+              "stdev": 0.5543
+            },
+            "mysql_cpu_host_avg_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "mysql_memory_peak_mib": {
+              "median": 1.84,
+              "min": 1.84,
+              "max": 1.84,
+              "stdev": 0.0
+            },
+            "sql_queries": null,
+            "cache_hit_ratio": null,
+            "all_invariants_passed": true
+          }
+        },
+        "K09": {
+          "description": "Mixed read/write (80/20)",
+          "cache_enabled": true,
+          "repetitions": [
+            {
+              "repetition": 1,
+              "locust": {
+                "http_requests": 12867,
+                "system_failures": 0,
+                "business_success_count": 12867,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 214.45,
+                "successful_business_ops_per_sec": 214.45,
+                "p50_ms": 7.0,
+                "p95_ms": 29.0,
+                "p99_ms": 39.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "NOT_AVAILABLE",
+                "sql_queries": null,
+                "sql_exec_ms": null,
+                "cache_hits": null,
+                "cache_misses": null,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": null
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 14.72,
+                "jvm_memory_peak_mib": 893.98,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 895.82,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 36743,
+                "total_order_item_quantity": 36743,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 653
+            },
+            {
+              "repetition": 2,
+              "locust": {
+                "http_requests": 12806,
+                "system_failures": 0,
+                "business_success_count": 12806,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 213.43,
+                "successful_business_ops_per_sec": 213.43,
+                "p50_ms": 7.0,
+                "p95_ms": 29.0,
+                "p99_ms": 40.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "NOT_AVAILABLE",
+                "sql_queries": null,
+                "sql_exec_ms": null,
+                "cache_hits": null,
+                "cache_misses": null,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": null
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 13.94,
+                "jvm_memory_peak_mib": 894.02,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 895.87,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 37369,
+                "total_order_item_quantity": 37369,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 626
+            },
+            {
+              "repetition": 3,
+              "locust": {
+                "http_requests": 12843,
+                "system_failures": 0,
+                "business_success_count": 12843,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 214.05,
+                "successful_business_ops_per_sec": 214.05,
+                "p50_ms": 7.0,
+                "p95_ms": 29.0,
+                "p99_ms": 38.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "NOT_AVAILABLE",
+                "sql_queries": null,
+                "sql_exec_ms": null,
+                "cache_hits": null,
+                "cache_misses": null,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": null
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 13.62,
+                "jvm_memory_peak_mib": 894.04,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 895.88,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 38034,
+                "total_order_item_quantity": 38034,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 665
+            }
+          ],
+          "summary": {
+            "repetition_count": 3,
+            "http_throughput_rps": {
+              "median": 214.05,
+              "min": 213.43,
+              "max": 214.45,
+              "stdev": 0.5139
+            },
+            "successful_business_ops_per_sec": {
+              "median": 214.05,
+              "min": 213.43,
+              "max": 214.45,
+              "stdev": 0.5139
+            },
+            "p50_ms": {
+              "median": 7.0,
+              "min": 7.0,
+              "max": 7.0,
+              "stdev": 0.0
+            },
+            "p95_ms": {
+              "median": 29.0,
+              "min": 29.0,
+              "max": 29.0,
+              "stdev": 0.0
+            },
+            "p99_ms": {
+              "median": 39.0,
+              "min": 38.0,
+              "max": 40.0,
+              "stdev": 1.0
+            },
+            "system_error_rate_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "business_rejection_rate_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "jvm_cpu_host_avg_pct": {
+              "median": 13.94,
+              "min": 13.62,
+              "max": 14.72,
+              "stdev": 0.5658
+            },
+            "jvm_memory_peak_mib": {
+              "median": 894.02,
+              "min": 893.98,
+              "max": 894.04,
+              "stdev": 0.0306
+            },
+            "mysql_cpu_host_avg_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "mysql_memory_peak_mib": {
+              "median": 1.84,
+              "min": 1.84,
+              "max": 1.84,
+              "stdev": 0.0
+            },
+            "sql_queries": null,
+            "cache_hit_ratio": null,
+            "all_invariants_passed": true
+          }
+        },
+        "K10_COLD": {
+          "description": "Catalog + detail (cold / uncached)",
+          "cache_enabled": false,
+          "repetitions": [
+            {
+              "repetition": 1,
+              "locust": {
+                "http_requests": 13155,
+                "system_failures": 0,
+                "business_success_count": 13155,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 219.25,
+                "successful_business_ops_per_sec": 219.25,
+                "p50_ms": 6.0,
+                "p95_ms": 19.0,
+                "p99_ms": 36.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "NOT_AVAILABLE",
+                "sql_queries": null,
+                "sql_exec_ms": null,
+                "cache_hits": null,
+                "cache_misses": null,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": null
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 25.13,
+                "jvm_memory_peak_mib": 855.44,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 857.29,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 38034,
+                "total_order_item_quantity": 38034,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 0
+            },
+            {
+              "repetition": 2,
+              "locust": {
+                "http_requests": 13295,
+                "system_failures": 0,
+                "business_success_count": 13295,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 221.58,
+                "successful_business_ops_per_sec": 221.58,
+                "p50_ms": 4.0,
+                "p95_ms": 8.0,
+                "p99_ms": 11.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "NOT_AVAILABLE",
+                "sql_queries": null,
+                "sql_exec_ms": null,
+                "cache_hits": null,
+                "cache_misses": null,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": null
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 8.75,
+                "jvm_memory_peak_mib": 756.1,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 757.95,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 38034,
+                "total_order_item_quantity": 38034,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 0
+            },
+            {
+              "repetition": 3,
+              "locust": {
+                "http_requests": 13368,
+                "system_failures": 0,
+                "business_success_count": 13368,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 222.8,
+                "successful_business_ops_per_sec": 222.8,
+                "p50_ms": 4.0,
+                "p95_ms": 8.0,
+                "p99_ms": 10.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "NOT_AVAILABLE",
+                "sql_queries": null,
+                "sql_exec_ms": null,
+                "cache_hits": null,
+                "cache_misses": null,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": null
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 6.59,
+                "jvm_memory_peak_mib": 756.85,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 758.7,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 38034,
+                "total_order_item_quantity": 38034,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 0
+            }
+          ],
+          "summary": {
+            "repetition_count": 3,
+            "http_throughput_rps": {
+              "median": 221.58,
+              "min": 219.25,
+              "max": 222.8,
+              "stdev": 1.8037
+            },
+            "successful_business_ops_per_sec": {
+              "median": 221.58,
+              "min": 219.25,
+              "max": 222.8,
+              "stdev": 1.8037
+            },
+            "p50_ms": {
+              "median": 4.0,
+              "min": 4.0,
+              "max": 6.0,
+              "stdev": 1.1547
+            },
+            "p95_ms": {
+              "median": 8.0,
+              "min": 8.0,
+              "max": 19.0,
+              "stdev": 6.3509
+            },
+            "p99_ms": {
+              "median": 11.0,
+              "min": 10.0,
+              "max": 36.0,
+              "stdev": 14.7309
+            },
+            "system_error_rate_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "business_rejection_rate_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "jvm_cpu_host_avg_pct": {
+              "median": 8.75,
+              "min": 6.59,
+              "max": 25.13,
+              "stdev": 10.1382
+            },
+            "jvm_memory_peak_mib": {
+              "median": 756.85,
+              "min": 756.1,
+              "max": 855.44,
+              "stdev": 57.1387
+            },
+            "mysql_cpu_host_avg_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "mysql_memory_peak_mib": {
+              "median": 1.84,
+              "min": 1.84,
+              "max": 1.84,
+              "stdev": 0.0
+            },
+            "sql_queries": null,
+            "cache_hit_ratio": null,
+            "all_invariants_passed": true
+          }
+        },
+        "K10_WARM": {
+          "description": "Catalog + detail (warm cache)",
+          "cache_enabled": true,
+          "repetitions": [
+            {
+              "repetition": 1,
+              "locust": {
+                "http_requests": 13248,
+                "system_failures": 0,
+                "business_success_count": 13248,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 220.8,
+                "successful_business_ops_per_sec": 220.8,
+                "p50_ms": 5.0,
+                "p95_ms": 11.0,
+                "p99_ms": 20.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "NOT_AVAILABLE",
+                "sql_queries": null,
+                "sql_exec_ms": null,
+                "cache_hits": null,
+                "cache_misses": null,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": null
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 17.3,
+                "jvm_memory_peak_mib": 775.19,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 777.03,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 38034,
+                "total_order_item_quantity": 38034,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 0
+            },
+            {
+              "repetition": 2,
+              "locust": {
+                "http_requests": 13313,
+                "system_failures": 0,
+                "business_success_count": 13313,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 221.88,
+                "successful_business_ops_per_sec": 221.88,
+                "p50_ms": 4.0,
+                "p95_ms": 8.0,
+                "p99_ms": 11.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "NOT_AVAILABLE",
+                "sql_queries": null,
+                "sql_exec_ms": null,
+                "cache_hits": null,
+                "cache_misses": null,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": null
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 7.59,
+                "jvm_memory_peak_mib": 775.87,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 777.71,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 38034,
+                "total_order_item_quantity": 38034,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 0
+            },
+            {
+              "repetition": 3,
+              "locust": {
+                "http_requests": 13319,
+                "system_failures": 0,
+                "business_success_count": 13319,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 221.98,
+                "successful_business_ops_per_sec": 221.98,
+                "p50_ms": 4.0,
+                "p95_ms": 8.0,
+                "p99_ms": 13.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "NOT_AVAILABLE",
+                "sql_queries": null,
+                "sql_exec_ms": null,
+                "cache_hits": null,
+                "cache_misses": null,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": null
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 6.42,
+                "jvm_memory_peak_mib": 775.98,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 777.83,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 38034,
+                "total_order_item_quantity": 38034,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 0
+            }
+          ],
+          "summary": {
+            "repetition_count": 3,
+            "http_throughput_rps": {
+              "median": 221.88,
+              "min": 220.8,
+              "max": 221.98,
+              "stdev": 0.6543
+            },
+            "successful_business_ops_per_sec": {
+              "median": 221.88,
+              "min": 220.8,
+              "max": 221.98,
+              "stdev": 0.6543
+            },
+            "p50_ms": {
+              "median": 4.0,
+              "min": 4.0,
+              "max": 5.0,
+              "stdev": 0.5774
+            },
+            "p95_ms": {
+              "median": 8.0,
+              "min": 8.0,
+              "max": 11.0,
+              "stdev": 1.7321
+            },
+            "p99_ms": {
+              "median": 13.0,
+              "min": 11.0,
+              "max": 20.0,
+              "stdev": 4.7258
+            },
+            "system_error_rate_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "business_rejection_rate_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "jvm_cpu_host_avg_pct": {
+              "median": 7.59,
+              "min": 6.42,
+              "max": 17.3,
+              "stdev": 5.9725
+            },
+            "jvm_memory_peak_mib": {
+              "median": 775.87,
+              "min": 775.19,
+              "max": 775.98,
+              "stdev": 0.4279
+            },
+            "mysql_cpu_host_avg_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "mysql_memory_peak_mib": {
+              "median": 1.84,
+              "min": 1.84,
+              "max": 1.84,
+              "stdev": 0.0
+            },
+            "sql_queries": null,
+            "cache_hit_ratio": null,
+            "all_invariants_passed": true
+          }
+        }
+      }
+    },
+    "after_C": {
+      "label": "after_C",
+      "requested_ref": "f0ee1065c2d6cd38f9ec8d7c26cc423ae092c8a4",
+      "commit_sha": "f0ee1065c2d6cd38f9ec8d7c26cc423ae092c8a4",
+      "flyway_versions": "1,2,3,4",
+      "artifact_jar": "single-store-service-0.0.1-SNAPSHOT.jar",
+      "artifact_jar_sha256": "81e96b60272df98a30802d9187e9150d158420b5285ce3944166107c3608283f",
+      "workloads": {
+        "K01": {
+          "description": "Catalog (page 0)",
+          "cache_enabled": true,
+          "repetitions": [
+            {
+              "repetition": 1,
+              "locust": {
+                "http_requests": 13571,
+                "system_failures": 0,
+                "business_success_count": 13571,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 226.18,
+                "successful_business_ops_per_sec": 226.18,
+                "p50_ms": 2.0,
+                "p95_ms": 4.0,
+                "p99_ms": 6.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "MEASURED",
+                "sql_queries": 4,
+                "sql_exec_ms": 5.28,
+                "cache_hits": 13725,
+                "cache_misses": 2,
+                "cache_hit_ratio": 0.9999,
+                "pool_waiting_end": 0
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 5.5,
+                "jvm_memory_peak_mib": 862.2,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 864.04,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 60,
+                "total_order_item_quantity": 60,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 0
+            },
+            {
+              "repetition": 2,
+              "locust": {
+                "http_requests": 13637,
+                "system_failures": 0,
+                "business_success_count": 13637,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 227.28,
+                "successful_business_ops_per_sec": 227.28,
+                "p50_ms": 2.0,
+                "p95_ms": 4.0,
+                "p99_ms": 5.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "MEASURED",
+                "sql_queries": 4,
+                "sql_exec_ms": 4.29,
+                "cache_hits": 13796,
+                "cache_misses": 2,
+                "cache_hit_ratio": 0.9999,
+                "pool_waiting_end": 0
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 2.86,
+                "jvm_memory_peak_mib": 863.95,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 865.79,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 60,
+                "total_order_item_quantity": 60,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 0
+            },
+            {
+              "repetition": 3,
+              "locust": {
+                "http_requests": 13618,
+                "system_failures": 0,
+                "business_success_count": 13618,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 226.97,
+                "successful_business_ops_per_sec": 226.97,
+                "p50_ms": 2.0,
+                "p95_ms": 4.0,
+                "p99_ms": 5.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "MEASURED",
+                "sql_queries": 4,
+                "sql_exec_ms": 3.92,
+                "cache_hits": 13764,
+                "cache_misses": 2,
+                "cache_hit_ratio": 0.9999,
+                "pool_waiting_end": 0
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 2.98,
+                "jvm_memory_peak_mib": 864.34,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 866.18,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 60,
+                "total_order_item_quantity": 60,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 0
+            }
+          ],
+          "summary": {
+            "repetition_count": 3,
+            "http_throughput_rps": {
+              "median": 226.97,
+              "min": 226.18,
+              "max": 227.28,
+              "stdev": 0.5672
+            },
+            "successful_business_ops_per_sec": {
+              "median": 226.97,
+              "min": 226.18,
+              "max": 227.28,
+              "stdev": 0.5672
+            },
+            "p50_ms": {
+              "median": 2.0,
+              "min": 2.0,
+              "max": 2.0,
+              "stdev": 0.0
+            },
+            "p95_ms": {
+              "median": 4.0,
+              "min": 4.0,
+              "max": 4.0,
+              "stdev": 0.0
+            },
+            "p99_ms": {
+              "median": 5.0,
+              "min": 5.0,
+              "max": 6.0,
+              "stdev": 0.5774
+            },
+            "system_error_rate_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "business_rejection_rate_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "jvm_cpu_host_avg_pct": {
+              "median": 2.98,
+              "min": 2.86,
+              "max": 5.5,
+              "stdev": 1.4908
+            },
+            "jvm_memory_peak_mib": {
+              "median": 863.95,
+              "min": 862.2,
+              "max": 864.34,
+              "stdev": 1.1398
+            },
+            "mysql_cpu_host_avg_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "mysql_memory_peak_mib": {
+              "median": 1.84,
+              "min": 1.84,
+              "max": 1.84,
+              "stdev": 0.0
+            },
+            "sql_queries": {
+              "median": 4.0,
+              "min": 4.0,
+              "max": 4.0,
+              "stdev": 0.0
+            },
+            "cache_hit_ratio": {
+              "median": 0.9999,
+              "min": 0.9999,
+              "max": 0.9999,
+              "stdev": 0.0
+            },
+            "all_invariants_passed": true
+          }
+        },
+        "K02": {
+          "description": "Product search",
+          "cache_enabled": true,
+          "repetitions": [
+            {
+              "repetition": 1,
+              "locust": {
+                "http_requests": 13643,
+                "system_failures": 0,
+                "business_success_count": 13643,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 227.38,
+                "successful_business_ops_per_sec": 227.38,
+                "p50_ms": 2.0,
+                "p95_ms": 4.0,
+                "p99_ms": 6.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "MEASURED",
+                "sql_queries": 20,
+                "sql_exec_ms": 96.52,
+                "cache_hits": 13787,
+                "cache_misses": 10,
+                "cache_hit_ratio": 0.9993,
+                "pool_waiting_end": 0
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 2.88,
+                "jvm_memory_peak_mib": 866.24,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 868.09,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 60,
+                "total_order_item_quantity": 60,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 0
+            },
+            {
+              "repetition": 2,
+              "locust": {
+                "http_requests": 13624,
+                "system_failures": 0,
+                "business_success_count": 13624,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 227.07,
+                "successful_business_ops_per_sec": 227.07,
+                "p50_ms": 2.0,
+                "p95_ms": 4.0,
+                "p99_ms": 5.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "MEASURED",
+                "sql_queries": 20,
+                "sql_exec_ms": 123.78,
+                "cache_hits": 13764,
+                "cache_misses": 10,
+                "cache_hit_ratio": 0.9993,
+                "pool_waiting_end": 0
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 2.71,
+                "jvm_memory_peak_mib": 866.25,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 868.09,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 60,
+                "total_order_item_quantity": 60,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 0
+            },
+            {
+              "repetition": 3,
+              "locust": {
+                "http_requests": 13574,
+                "system_failures": 0,
+                "business_success_count": 13574,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 226.23,
+                "successful_business_ops_per_sec": 226.23,
+                "p50_ms": 2.0,
+                "p95_ms": 4.0,
+                "p99_ms": 5.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "MEASURED",
+                "sql_queries": 20,
+                "sql_exec_ms": 93.06,
+                "cache_hits": 13722,
+                "cache_misses": 10,
+                "cache_hit_ratio": 0.9993,
+                "pool_waiting_end": 0
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 2.64,
+                "jvm_memory_peak_mib": 866.48,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 868.33,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 60,
+                "total_order_item_quantity": 60,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 0
+            }
+          ],
+          "summary": {
+            "repetition_count": 3,
+            "http_throughput_rps": {
+              "median": 227.07,
+              "min": 226.23,
+              "max": 227.38,
+              "stdev": 0.595
+            },
+            "successful_business_ops_per_sec": {
+              "median": 227.07,
+              "min": 226.23,
+              "max": 227.38,
+              "stdev": 0.595
+            },
+            "p50_ms": {
+              "median": 2.0,
+              "min": 2.0,
+              "max": 2.0,
+              "stdev": 0.0
+            },
+            "p95_ms": {
+              "median": 4.0,
+              "min": 4.0,
+              "max": 4.0,
+              "stdev": 0.0
+            },
+            "p99_ms": {
+              "median": 5.0,
+              "min": 5.0,
+              "max": 6.0,
+              "stdev": 0.5774
+            },
+            "system_error_rate_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "business_rejection_rate_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "jvm_cpu_host_avg_pct": {
+              "median": 2.71,
+              "min": 2.64,
+              "max": 2.88,
+              "stdev": 0.1234
+            },
+            "jvm_memory_peak_mib": {
+              "median": 866.25,
+              "min": 866.24,
+              "max": 866.48,
+              "stdev": 0.1358
+            },
+            "mysql_cpu_host_avg_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "mysql_memory_peak_mib": {
+              "median": 1.84,
+              "min": 1.84,
+              "max": 1.84,
+              "stdev": 0.0
+            },
+            "sql_queries": {
+              "median": 20.0,
+              "min": 20.0,
+              "max": 20.0,
+              "stdev": 0.0
+            },
+            "cache_hit_ratio": {
+              "median": 0.9993,
+              "min": 0.9993,
+              "max": 0.9993,
+              "stdev": 0.0
+            },
+            "all_invariants_passed": true
+          }
+        },
+        "K03": {
+          "description": "Product detail",
+          "cache_enabled": true,
+          "repetitions": [
+            {
+              "repetition": 1,
+              "locust": {
+                "http_requests": 13626,
+                "system_failures": 0,
+                "business_success_count": 13626,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 227.1,
+                "successful_business_ops_per_sec": 227.1,
+                "p50_ms": 2.0,
+                "p95_ms": 4.0,
+                "p99_ms": 5.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "MEASURED",
+                "sql_queries": 10,
+                "sql_exec_ms": 5.13,
+                "cache_hits": 13771,
+                "cache_misses": 10,
+                "cache_hit_ratio": 0.9993,
+                "pool_waiting_end": 0
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 2.81,
+                "jvm_memory_peak_mib": 867.21,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 869.05,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 60,
+                "total_order_item_quantity": 60,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 0
+            },
+            {
+              "repetition": 2,
+              "locust": {
+                "http_requests": 13668,
+                "system_failures": 0,
+                "business_success_count": 13668,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 227.8,
+                "successful_business_ops_per_sec": 227.8,
+                "p50_ms": 2.0,
+                "p95_ms": 4.0,
+                "p99_ms": 5.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "MEASURED",
+                "sql_queries": 10,
+                "sql_exec_ms": 4.59,
+                "cache_hits": 13815,
+                "cache_misses": 10,
+                "cache_hit_ratio": 0.9993,
+                "pool_waiting_end": 0
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 2.63,
+                "jvm_memory_peak_mib": 867.22,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 869.07,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 60,
+                "total_order_item_quantity": 60,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 0
+            },
+            {
+              "repetition": 3,
+              "locust": {
+                "http_requests": 13633,
+                "system_failures": 0,
+                "business_success_count": 13633,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 227.22,
+                "successful_business_ops_per_sec": 227.22,
+                "p50_ms": 2.0,
+                "p95_ms": 4.0,
+                "p99_ms": 5.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "MEASURED",
+                "sql_queries": 10,
+                "sql_exec_ms": 5.51,
+                "cache_hits": 13777,
+                "cache_misses": 10,
+                "cache_hit_ratio": 0.9993,
+                "pool_waiting_end": 0
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 2.67,
+                "jvm_memory_peak_mib": 868.02,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 869.86,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 60,
+                "total_order_item_quantity": 60,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 0
+            }
+          ],
+          "summary": {
+            "repetition_count": 3,
+            "http_throughput_rps": {
+              "median": 227.22,
+              "min": 227.1,
+              "max": 227.8,
+              "stdev": 0.3743
+            },
+            "successful_business_ops_per_sec": {
+              "median": 227.22,
+              "min": 227.1,
+              "max": 227.8,
+              "stdev": 0.3743
+            },
+            "p50_ms": {
+              "median": 2.0,
+              "min": 2.0,
+              "max": 2.0,
+              "stdev": 0.0
+            },
+            "p95_ms": {
+              "median": 4.0,
+              "min": 4.0,
+              "max": 4.0,
+              "stdev": 0.0
+            },
+            "p99_ms": {
+              "median": 5.0,
+              "min": 5.0,
+              "max": 5.0,
+              "stdev": 0.0
+            },
+            "system_error_rate_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "business_rejection_rate_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "jvm_cpu_host_avg_pct": {
+              "median": 2.67,
+              "min": 2.63,
+              "max": 2.81,
+              "stdev": 0.0945
+            },
+            "jvm_memory_peak_mib": {
+              "median": 867.22,
+              "min": 867.21,
+              "max": 868.02,
+              "stdev": 0.4648
+            },
+            "mysql_cpu_host_avg_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "mysql_memory_peak_mib": {
+              "median": 1.84,
+              "min": 1.84,
+              "max": 1.84,
+              "stdev": 0.0
+            },
+            "sql_queries": {
+              "median": 10.0,
+              "min": 10.0,
+              "max": 10.0,
+              "stdev": 0.0
+            },
+            "cache_hit_ratio": {
+              "median": 0.9993,
+              "min": 0.9993,
+              "max": 0.9993,
+              "stdev": 0.0
+            },
+            "all_invariants_passed": true
+          }
+        },
+        "K04": {
+          "description": "Deep pagination (page 50)",
+          "cache_enabled": true,
+          "repetitions": [
+            {
+              "repetition": 1,
+              "locust": {
+                "http_requests": 13184,
+                "system_failures": 0,
+                "business_success_count": 13184,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 219.73,
+                "successful_business_ops_per_sec": 219.73,
+                "p50_ms": 6.0,
+                "p95_ms": 11.0,
+                "p99_ms": 15.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "MEASURED",
+                "sql_queries": 26666,
+                "sql_exec_ms": 47299.82,
+                "cache_hits": 0,
+                "cache_misses": 0,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": 0
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 8.69,
+                "jvm_memory_peak_mib": 892.38,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 894.22,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 60,
+                "total_order_item_quantity": 60,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 0
+            },
+            {
+              "repetition": 2,
+              "locust": {
+                "http_requests": 13129,
+                "system_failures": 0,
+                "business_success_count": 13129,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 218.82,
+                "successful_business_ops_per_sec": 218.82,
+                "p50_ms": 6.0,
+                "p95_ms": 10.0,
+                "p99_ms": 14.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "MEASURED",
+                "sql_queries": 26564,
+                "sql_exec_ms": 45931.73,
+                "cache_hits": 0,
+                "cache_misses": 0,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": 0
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 6.99,
+                "jvm_memory_peak_mib": 883.57,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 885.41,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 60,
+                "total_order_item_quantity": 60,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 0
+            },
+            {
+              "repetition": 3,
+              "locust": {
+                "http_requests": 13078,
+                "system_failures": 0,
+                "business_success_count": 13078,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 217.97,
+                "successful_business_ops_per_sec": 217.97,
+                "p50_ms": 6.0,
+                "p95_ms": 11.0,
+                "p99_ms": 18.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "MEASURED",
+                "sql_queries": 26434,
+                "sql_exec_ms": 48333.48,
+                "cache_hits": 0,
+                "cache_misses": 0,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": 0
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 7.32,
+                "jvm_memory_peak_mib": 883.54,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 885.38,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 60,
+                "total_order_item_quantity": 60,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 0
+            }
+          ],
+          "summary": {
+            "repetition_count": 3,
+            "http_throughput_rps": {
+              "median": 218.82,
+              "min": 217.97,
+              "max": 219.73,
+              "stdev": 0.8802
+            },
+            "successful_business_ops_per_sec": {
+              "median": 218.82,
+              "min": 217.97,
+              "max": 219.73,
+              "stdev": 0.8802
+            },
+            "p50_ms": {
+              "median": 6.0,
+              "min": 6.0,
+              "max": 6.0,
+              "stdev": 0.0
+            },
+            "p95_ms": {
+              "median": 11.0,
+              "min": 10.0,
+              "max": 11.0,
+              "stdev": 0.5774
+            },
+            "p99_ms": {
+              "median": 15.0,
+              "min": 14.0,
+              "max": 18.0,
+              "stdev": 2.0817
+            },
+            "system_error_rate_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "business_rejection_rate_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "jvm_cpu_host_avg_pct": {
+              "median": 7.32,
+              "min": 6.99,
+              "max": 8.69,
+              "stdev": 0.9015
+            },
+            "jvm_memory_peak_mib": {
+              "median": 883.57,
+              "min": 883.54,
+              "max": 892.38,
+              "stdev": 5.0951
+            },
+            "mysql_cpu_host_avg_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "mysql_memory_peak_mib": {
+              "median": 1.84,
+              "min": 1.84,
+              "max": 1.84,
+              "stdev": 0.0
+            },
+            "sql_queries": {
+              "median": 26564.0,
+              "min": 26434.0,
+              "max": 26666.0,
+              "stdev": 116.2813
+            },
+            "cache_hit_ratio": null,
+            "all_invariants_passed": true
+          }
+        },
+        "K05": {
+          "description": "Customer order history",
+          "cache_enabled": true,
+          "repetitions": [
+            {
+              "repetition": 1,
+              "locust": {
+                "http_requests": 13448,
+                "system_failures": 0,
+                "business_success_count": 13448,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 224.13,
+                "successful_business_ops_per_sec": 224.13,
+                "p50_ms": 4.0,
+                "p95_ms": 6.0,
+                "p99_ms": 9.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "MEASURED",
+                "sql_queries": 54404,
+                "sql_exec_ms": 16994.89,
+                "cache_hits": 0,
+                "cache_misses": 0,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": 0
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 8.53,
+                "jvm_memory_peak_mib": 914.59,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 916.44,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 60,
+                "total_order_item_quantity": 60,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 0
+            },
+            {
+              "repetition": 2,
+              "locust": {
+                "http_requests": 13396,
+                "system_failures": 0,
+                "business_success_count": 13396,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 223.27,
+                "successful_business_ops_per_sec": 223.27,
+                "p50_ms": 4.0,
+                "p95_ms": 6.0,
+                "p99_ms": 9.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "MEASURED",
+                "sql_queries": 54136,
+                "sql_exec_ms": 16609.82,
+                "cache_hits": 0,
+                "cache_misses": 0,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": 0
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 7.37,
+                "jvm_memory_peak_mib": 902.56,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 904.41,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 60,
+                "total_order_item_quantity": 60,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 0
+            },
+            {
+              "repetition": 3,
+              "locust": {
+                "http_requests": 13417,
+                "system_failures": 0,
+                "business_success_count": 13417,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 223.62,
+                "successful_business_ops_per_sec": 223.62,
+                "p50_ms": 4.0,
+                "p95_ms": 6.0,
+                "p99_ms": 8.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "MEASURED",
+                "sql_queries": 54244,
+                "sql_exec_ms": 16882.65,
+                "cache_hits": 0,
+                "cache_misses": 0,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": 0
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 7.51,
+                "jvm_memory_peak_mib": 902.59,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 904.44,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 60,
+                "total_order_item_quantity": 60,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 0
+            }
+          ],
+          "summary": {
+            "repetition_count": 3,
+            "http_throughput_rps": {
+              "median": 223.62,
+              "min": 223.27,
+              "max": 224.13,
+              "stdev": 0.4325
+            },
+            "successful_business_ops_per_sec": {
+              "median": 223.62,
+              "min": 223.27,
+              "max": 224.13,
+              "stdev": 0.4325
+            },
+            "p50_ms": {
+              "median": 4.0,
+              "min": 4.0,
+              "max": 4.0,
+              "stdev": 0.0
+            },
+            "p95_ms": {
+              "median": 6.0,
+              "min": 6.0,
+              "max": 6.0,
+              "stdev": 0.0
+            },
+            "p99_ms": {
+              "median": 9.0,
+              "min": 8.0,
+              "max": 9.0,
+              "stdev": 0.5774
+            },
+            "system_error_rate_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "business_rejection_rate_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "jvm_cpu_host_avg_pct": {
+              "median": 7.51,
+              "min": 7.37,
+              "max": 8.53,
+              "stdev": 0.6332
+            },
+            "jvm_memory_peak_mib": {
+              "median": 902.59,
+              "min": 902.56,
+              "max": 914.59,
+              "stdev": 6.9369
+            },
+            "mysql_cpu_host_avg_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "mysql_memory_peak_mib": {
+              "median": 1.84,
+              "min": 1.84,
+              "max": 1.84,
+              "stdev": 0.0
+            },
+            "sql_queries": {
+              "median": 54244.0,
+              "min": 54136.0,
+              "max": 54404.0,
+              "stdev": 134.8382
+            },
+            "cache_hit_ratio": null,
+            "all_invariants_passed": true
+          }
+        },
+        "K06": {
+          "description": "Concurrent checkout",
+          "cache_enabled": true,
+          "repetitions": [
+            {
+              "repetition": 1,
+              "locust": {
+                "http_requests": 11132,
+                "system_failures": 0,
+                "business_success_count": 11132,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 185.53,
+                "successful_business_ops_per_sec": 185.53,
+                "p50_ms": 28.0,
+                "p95_ms": 47.0,
+                "p99_ms": 70.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "MEASURED",
+                "sql_queries": 112480,
+                "sql_exec_ms": 57446.53,
+                "cache_hits": 0,
+                "cache_misses": 0,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": 0
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 23.25,
+                "jvm_memory_peak_mib": 959.18,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 961.02,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 13200,
+                "total_order_item_quantity": 13200,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 11248
+            },
+            {
+              "repetition": 2,
+              "locust": {
+                "http_requests": 11252,
+                "system_failures": 0,
+                "business_success_count": 11252,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 187.53,
+                "successful_business_ops_per_sec": 187.53,
+                "p50_ms": 27.0,
+                "p95_ms": 42.0,
+                "p99_ms": 54.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "MEASURED",
+                "sql_queries": 113740,
+                "sql_exec_ms": 49564.94,
+                "cache_hits": 0,
+                "cache_misses": 0,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": 0
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 17.71,
+                "jvm_memory_peak_mib": 959.16,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 961.0,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 24574,
+                "total_order_item_quantity": 24574,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 11374
+            },
+            {
+              "repetition": 3,
+              "locust": {
+                "http_requests": 11328,
+                "system_failures": 0,
+                "business_success_count": 11328,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 188.8,
+                "successful_business_ops_per_sec": 188.8,
+                "p50_ms": 27.0,
+                "p95_ms": 41.0,
+                "p99_ms": 54.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "MEASURED",
+                "sql_queries": 114480,
+                "sql_exec_ms": 50942.42,
+                "cache_hits": 0,
+                "cache_misses": 0,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": 0
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 17.83,
+                "jvm_memory_peak_mib": 959.23,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 961.07,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 36022,
+                "total_order_item_quantity": 36022,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 11448
+            }
+          ],
+          "summary": {
+            "repetition_count": 3,
+            "http_throughput_rps": {
+              "median": 187.53,
+              "min": 185.53,
+              "max": 188.8,
+              "stdev": 1.6485
+            },
+            "successful_business_ops_per_sec": {
+              "median": 187.53,
+              "min": 185.53,
+              "max": 188.8,
+              "stdev": 1.6485
+            },
+            "p50_ms": {
+              "median": 27.0,
+              "min": 27.0,
+              "max": 28.0,
+              "stdev": 0.5774
+            },
+            "p95_ms": {
+              "median": 42.0,
+              "min": 41.0,
+              "max": 47.0,
+              "stdev": 3.2146
+            },
+            "p99_ms": {
+              "median": 54.0,
+              "min": 54.0,
+              "max": 70.0,
+              "stdev": 9.2376
+            },
+            "system_error_rate_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "business_rejection_rate_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "jvm_cpu_host_avg_pct": {
+              "median": 17.83,
+              "min": 17.71,
+              "max": 23.25,
+              "stdev": 3.1644
+            },
+            "jvm_memory_peak_mib": {
+              "median": 959.18,
+              "min": 959.16,
+              "max": 959.23,
+              "stdev": 0.0361
+            },
+            "mysql_cpu_host_avg_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "mysql_memory_peak_mib": {
+              "median": 1.84,
+              "min": 1.84,
+              "max": 1.84,
+              "stdev": 0.0
+            },
+            "sql_queries": {
+              "median": 113740.0,
+              "min": 112480.0,
+              "max": 114480.0,
+              "stdev": 1011.2039
+            },
+            "cache_hit_ratio": null,
+            "all_invariants_passed": true
+          }
+        },
+        "K07": {
+          "description": "Hot-product contention (stock=50)",
+          "cache_enabled": true,
+          "repetitions": [
+            {
+              "repetition": 1,
+              "locust": {
+                "http_requests": 13173,
+                "system_failures": 0,
+                "business_success_count": 50,
+                "business_rejection_409_count": 13123,
+                "http_throughput_rps": 219.55,
+                "successful_business_ops_per_sec": 0.83,
+                "p50_ms": 6.0,
+                "p95_ms": 10.0,
+                "p99_ms": 16.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 99.6204
+              },
+              "telemetry_delta": {
+                "telemetry_status": "MEASURED",
+                "sql_queries": 66790,
+                "sql_exec_ms": 22419.45,
+                "cache_hits": 0,
+                "cache_misses": 0,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": 0
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 15.11,
+                "jvm_memory_peak_mib": 960.76,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 962.61,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 36072,
+                "total_order_item_quantity": 36072,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 50
+            },
+            {
+              "repetition": 2,
+              "locust": {
+                "http_requests": 13197,
+                "system_failures": 0,
+                "business_success_count": 50,
+                "business_rejection_409_count": 13147,
+                "http_throughput_rps": 219.95,
+                "successful_business_ops_per_sec": 0.83,
+                "p50_ms": 6.0,
+                "p95_ms": 9.0,
+                "p99_ms": 14.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 99.6211
+              },
+              "telemetry_delta": {
+                "telemetry_status": "MEASURED",
+                "sql_queries": 66935,
+                "sql_exec_ms": 21867.07,
+                "cache_hits": 0,
+                "cache_misses": 0,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": 0
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 12.68,
+                "jvm_memory_peak_mib": 960.7,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 962.54,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 36122,
+                "total_order_item_quantity": 36122,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 50
+            },
+            {
+              "repetition": 3,
+              "locust": {
+                "http_requests": 13095,
+                "system_failures": 0,
+                "business_success_count": 50,
+                "business_rejection_409_count": 13045,
+                "http_throughput_rps": 218.25,
+                "successful_business_ops_per_sec": 0.83,
+                "p50_ms": 6.0,
+                "p95_ms": 10.0,
+                "p99_ms": 29.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 99.6182
+              },
+              "telemetry_delta": {
+                "telemetry_status": "MEASURED",
+                "sql_queries": 66440,
+                "sql_exec_ms": 22133.5,
+                "cache_hits": 0,
+                "cache_misses": 0,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": 0
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 13.01,
+                "jvm_memory_peak_mib": 960.7,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 962.54,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 36172,
+                "total_order_item_quantity": 36172,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 50
+            }
+          ],
+          "summary": {
+            "repetition_count": 3,
+            "http_throughput_rps": {
+              "median": 219.55,
+              "min": 218.25,
+              "max": 219.95,
+              "stdev": 0.8888
+            },
+            "successful_business_ops_per_sec": {
+              "median": 0.83,
+              "min": 0.83,
+              "max": 0.83,
+              "stdev": 0.0
+            },
+            "p50_ms": {
+              "median": 6.0,
+              "min": 6.0,
+              "max": 6.0,
+              "stdev": 0.0
+            },
+            "p95_ms": {
+              "median": 10.0,
+              "min": 9.0,
+              "max": 10.0,
+              "stdev": 0.5774
+            },
+            "p99_ms": {
+              "median": 16.0,
+              "min": 14.0,
+              "max": 29.0,
+              "stdev": 8.1445
+            },
+            "system_error_rate_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "business_rejection_rate_pct": {
+              "median": 99.6204,
+              "min": 99.6182,
+              "max": 99.6211,
+              "stdev": 0.0015
+            },
+            "jvm_cpu_host_avg_pct": {
+              "median": 13.01,
+              "min": 12.68,
+              "max": 15.11,
+              "stdev": 1.3181
+            },
+            "jvm_memory_peak_mib": {
+              "median": 960.7,
+              "min": 960.7,
+              "max": 960.76,
+              "stdev": 0.0346
+            },
+            "mysql_cpu_host_avg_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "mysql_memory_peak_mib": {
+              "median": 1.84,
+              "min": 1.84,
+              "max": 1.84,
+              "stdev": 0.0
+            },
+            "sql_queries": {
+              "median": 66790.0,
+              "min": 66440.0,
+              "max": 66935.0,
+              "stdev": 254.4766
+            },
+            "cache_hit_ratio": null,
+            "all_invariants_passed": true
+          }
+        },
+        "K08": {
+          "description": "Idempotency replay",
+          "cache_enabled": true,
+          "repetitions": [
+            {
+              "repetition": 1,
+              "locust": {
+                "http_requests": 13130,
+                "system_failures": 0,
+                "business_success_count": 13130,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 218.83,
+                "successful_business_ops_per_sec": 218.83,
+                "p50_ms": 6.0,
+                "p95_ms": 9.0,
+                "p99_ms": 13.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "MEASURED",
+                "sql_queries": 53136,
+                "sql_exec_ms": 19266.14,
+                "cache_hits": 0,
+                "cache_misses": 0,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": 0
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 14.09,
+                "jvm_memory_peak_mib": 984.06,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 985.9,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 36172,
+                "total_order_item_quantity": 36172,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 0
+            },
+            {
+              "repetition": 2,
+              "locust": {
+                "http_requests": 13254,
+                "system_failures": 0,
+                "business_success_count": 13254,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 220.9,
+                "successful_business_ops_per_sec": 220.9,
+                "p50_ms": 6.0,
+                "p95_ms": 9.0,
+                "p99_ms": 11.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "MEASURED",
+                "sql_queries": 53564,
+                "sql_exec_ms": 18400.39,
+                "cache_hits": 0,
+                "cache_misses": 0,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": 0
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 12.13,
+                "jvm_memory_peak_mib": 983.93,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 985.78,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 36172,
+                "total_order_item_quantity": 36172,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 0
+            },
+            {
+              "repetition": 3,
+              "locust": {
+                "http_requests": 13301,
+                "system_failures": 0,
+                "business_success_count": 13301,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 221.68,
+                "successful_business_ops_per_sec": 221.68,
+                "p50_ms": 5.0,
+                "p95_ms": 9.0,
+                "p99_ms": 11.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "MEASURED",
+                "sql_queries": 53780,
+                "sql_exec_ms": 18263.63,
+                "cache_hits": 0,
+                "cache_misses": 0,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": 0
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 11.99,
+                "jvm_memory_peak_mib": 983.75,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 985.6,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 36172,
+                "total_order_item_quantity": 36172,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 0
+            }
+          ],
+          "summary": {
+            "repetition_count": 3,
+            "http_throughput_rps": {
+              "median": 220.9,
+              "min": 218.83,
+              "max": 221.68,
+              "stdev": 1.4729
+            },
+            "successful_business_ops_per_sec": {
+              "median": 220.9,
+              "min": 218.83,
+              "max": 221.68,
+              "stdev": 1.4729
+            },
+            "p50_ms": {
+              "median": 6.0,
+              "min": 5.0,
+              "max": 6.0,
+              "stdev": 0.5774
+            },
+            "p95_ms": {
+              "median": 9.0,
+              "min": 9.0,
+              "max": 9.0,
+              "stdev": 0.0
+            },
+            "p99_ms": {
+              "median": 11.0,
+              "min": 11.0,
+              "max": 13.0,
+              "stdev": 1.1547
+            },
+            "system_error_rate_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "business_rejection_rate_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "jvm_cpu_host_avg_pct": {
+              "median": 12.13,
+              "min": 11.99,
+              "max": 14.09,
+              "stdev": 1.1741
+            },
+            "jvm_memory_peak_mib": {
+              "median": 983.93,
+              "min": 983.75,
+              "max": 984.06,
+              "stdev": 0.1557
+            },
+            "mysql_cpu_host_avg_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "mysql_memory_peak_mib": {
+              "median": 1.84,
+              "min": 1.84,
+              "max": 1.84,
+              "stdev": 0.0
+            },
+            "sql_queries": {
+              "median": 53564.0,
+              "min": 53136.0,
+              "max": 53780.0,
+              "stdev": 327.7641
+            },
+            "cache_hit_ratio": null,
+            "all_invariants_passed": true
+          }
+        },
+        "K09": {
+          "description": "Mixed read/write (80/20)",
+          "cache_enabled": true,
+          "repetitions": [
+            {
+              "repetition": 1,
+              "locust": {
+                "http_requests": 13265,
+                "system_failures": 0,
+                "business_success_count": 13265,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 221.08,
+                "successful_business_ops_per_sec": 221.08,
+                "p50_ms": 4.0,
+                "p95_ms": 17.0,
+                "p99_ms": 26.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "MEASURED",
+                "sql_queries": 19600,
+                "sql_exec_ms": 22767.66,
+                "cache_hits": 7719,
+                "cache_misses": 2286,
+                "cache_hit_ratio": 0.7715,
+                "pool_waiting_end": 0
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 7.22,
+                "jvm_memory_peak_mib": 987.79,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 989.63,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 36979,
+                "total_order_item_quantity": 36979,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 694
+            },
+            {
+              "repetition": 2,
+              "locust": {
+                "http_requests": 13277,
+                "system_failures": 0,
+                "business_success_count": 13277,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 221.28,
+                "successful_business_ops_per_sec": 221.28,
+                "p50_ms": 4.0,
+                "p95_ms": 17.0,
+                "p99_ms": 22.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "MEASURED",
+                "sql_queries": 19802,
+                "sql_exec_ms": 22133.93,
+                "cache_hits": 7697,
+                "cache_misses": 2304,
+                "cache_hit_ratio": 0.7696,
+                "pool_waiting_end": 0
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 6.08,
+                "jvm_memory_peak_mib": 987.88,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 989.72,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 37683,
+                "total_order_item_quantity": 37683,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 704
+            },
+            {
+              "repetition": 3,
+              "locust": {
+                "http_requests": 13335,
+                "system_failures": 0,
+                "business_success_count": 13335,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 222.25,
+                "successful_business_ops_per_sec": 222.25,
+                "p50_ms": 4.0,
+                "p95_ms": 17.0,
+                "p99_ms": 23.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "MEASURED",
+                "sql_queries": 18996,
+                "sql_exec_ms": 21588.37,
+                "cache_hits": 7944,
+                "cache_misses": 2266,
+                "cache_hit_ratio": 0.7781,
+                "pool_waiting_end": 0
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 6.07,
+                "jvm_memory_peak_mib": 987.87,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 989.71,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 38349,
+                "total_order_item_quantity": 38349,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 666
+            }
+          ],
+          "summary": {
+            "repetition_count": 3,
+            "http_throughput_rps": {
+              "median": 221.28,
+              "min": 221.08,
+              "max": 222.25,
+              "stdev": 0.6258
+            },
+            "successful_business_ops_per_sec": {
+              "median": 221.28,
+              "min": 221.08,
+              "max": 222.25,
+              "stdev": 0.6258
+            },
+            "p50_ms": {
+              "median": 4.0,
+              "min": 4.0,
+              "max": 4.0,
+              "stdev": 0.0
+            },
+            "p95_ms": {
+              "median": 17.0,
+              "min": 17.0,
+              "max": 17.0,
+              "stdev": 0.0
+            },
+            "p99_ms": {
+              "median": 23.0,
+              "min": 22.0,
+              "max": 26.0,
+              "stdev": 2.0817
+            },
+            "system_error_rate_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "business_rejection_rate_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "jvm_cpu_host_avg_pct": {
+              "median": 6.08,
+              "min": 6.07,
+              "max": 7.22,
+              "stdev": 0.6611
+            },
+            "jvm_memory_peak_mib": {
+              "median": 987.87,
+              "min": 987.79,
+              "max": 987.88,
+              "stdev": 0.0493
+            },
+            "mysql_cpu_host_avg_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "mysql_memory_peak_mib": {
+              "median": 1.84,
+              "min": 1.84,
+              "max": 1.84,
+              "stdev": 0.0
+            },
+            "sql_queries": {
+              "median": 19600.0,
+              "min": 18996.0,
+              "max": 19802.0,
+              "stdev": 419.3757
+            },
+            "cache_hit_ratio": {
+              "median": 0.7715,
+              "min": 0.7696,
+              "max": 0.7781,
+              "stdev": 0.0045
+            },
+            "all_invariants_passed": true
+          }
+        },
+        "K10_COLD": {
+          "description": "Catalog + detail (cold / uncached)",
+          "cache_enabled": false,
+          "repetitions": [
+            {
+              "repetition": 1,
+              "locust": {
+                "http_requests": 12987,
+                "system_failures": 0,
+                "business_success_count": 12987,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 216.45,
+                "successful_business_ops_per_sec": 216.45,
+                "p50_ms": 6.0,
+                "p95_ms": 20.0,
+                "p99_ms": 37.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "MEASURED",
+                "sql_queries": 20977,
+                "sql_exec_ms": 25201.09,
+                "cache_hits": 0,
+                "cache_misses": 0,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": 0
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 28.33,
+                "jvm_memory_peak_mib": 1022.89,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 1024.74,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 38349,
+                "total_order_item_quantity": 38349,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 0
+            },
+            {
+              "repetition": 2,
+              "locust": {
+                "http_requests": 13348,
+                "system_failures": 0,
+                "business_success_count": 13348,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 222.47,
+                "successful_business_ops_per_sec": 222.47,
+                "p50_ms": 4.0,
+                "p95_ms": 7.0,
+                "p99_ms": 10.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "MEASURED",
+                "sql_queries": 21454,
+                "sql_exec_ms": 17857.14,
+                "cache_hits": 0,
+                "cache_misses": 0,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": 0
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 8.16,
+                "jvm_memory_peak_mib": 864.73,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 866.57,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 38349,
+                "total_order_item_quantity": 38349,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 0
+            },
+            {
+              "repetition": 3,
+              "locust": {
+                "http_requests": 13421,
+                "system_failures": 0,
+                "business_success_count": 13421,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 223.68,
+                "successful_business_ops_per_sec": 223.68,
+                "p50_ms": 4.0,
+                "p95_ms": 7.0,
+                "p99_ms": 10.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "MEASURED",
+                "sql_queries": 21702,
+                "sql_exec_ms": 17726.89,
+                "cache_hits": 0,
+                "cache_misses": 0,
+                "cache_hit_ratio": null,
+                "pool_waiting_end": 0
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 7.05,
+                "jvm_memory_peak_mib": 867.75,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 869.6,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 38349,
+                "total_order_item_quantity": 38349,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 0
+            }
+          ],
+          "summary": {
+            "repetition_count": 3,
+            "http_throughput_rps": {
+              "median": 222.47,
+              "min": 216.45,
+              "max": 223.68,
+              "stdev": 3.8725
+            },
+            "successful_business_ops_per_sec": {
+              "median": 222.47,
+              "min": 216.45,
+              "max": 223.68,
+              "stdev": 3.8725
+            },
+            "p50_ms": {
+              "median": 4.0,
+              "min": 4.0,
+              "max": 6.0,
+              "stdev": 1.1547
+            },
+            "p95_ms": {
+              "median": 7.0,
+              "min": 7.0,
+              "max": 20.0,
+              "stdev": 7.5056
+            },
+            "p99_ms": {
+              "median": 10.0,
+              "min": 10.0,
+              "max": 37.0,
+              "stdev": 15.5885
+            },
+            "system_error_rate_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "business_rejection_rate_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "jvm_cpu_host_avg_pct": {
+              "median": 8.16,
+              "min": 7.05,
+              "max": 28.33,
+              "stdev": 11.9784
+            },
+            "jvm_memory_peak_mib": {
+              "median": 867.75,
+              "min": 864.73,
+              "max": 1022.89,
+              "stdev": 90.4545
+            },
+            "mysql_cpu_host_avg_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "mysql_memory_peak_mib": {
+              "median": 1.84,
+              "min": 1.84,
+              "max": 1.84,
+              "stdev": 0.0
+            },
+            "sql_queries": {
+              "median": 21454.0,
+              "min": 20977.0,
+              "max": 21702.0,
+              "stdev": 368.4784
+            },
+            "cache_hit_ratio": null,
+            "all_invariants_passed": true
+          }
+        },
+        "K10_WARM": {
+          "description": "Catalog + detail (warm cache)",
+          "cache_enabled": true,
+          "repetitions": [
+            {
+              "repetition": 1,
+              "locust": {
+                "http_requests": 13604,
+                "system_failures": 0,
+                "business_success_count": 13604,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 226.73,
+                "successful_business_ops_per_sec": 226.73,
+                "p50_ms": 2.0,
+                "p95_ms": 4.0,
+                "p99_ms": 6.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "MEASURED",
+                "sql_queries": 17,
+                "sql_exec_ms": 28.71,
+                "cache_hits": 13740,
+                "cache_misses": 11,
+                "cache_hit_ratio": 0.9992,
+                "pool_waiting_end": 0
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 7.29,
+                "jvm_memory_peak_mib": 987.26,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 989.1,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 38349,
+                "total_order_item_quantity": 38349,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 0
+            },
+            {
+              "repetition": 2,
+              "locust": {
+                "http_requests": 13622,
+                "system_failures": 0,
+                "business_success_count": 13622,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 227.03,
+                "successful_business_ops_per_sec": 227.03,
+                "p50_ms": 2.0,
+                "p95_ms": 4.0,
+                "p99_ms": 7.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "MEASURED",
+                "sql_queries": 17,
+                "sql_exec_ms": 29.07,
+                "cache_hits": 13768,
+                "cache_misses": 11,
+                "cache_hit_ratio": 0.9992,
+                "pool_waiting_end": 0
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 2.98,
+                "jvm_memory_peak_mib": 988.25,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 990.09,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 38349,
+                "total_order_item_quantity": 38349,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 0
+            },
+            {
+              "repetition": 3,
+              "locust": {
+                "http_requests": 13650,
+                "system_failures": 0,
+                "business_success_count": 13650,
+                "business_rejection_409_count": 0,
+                "http_throughput_rps": 227.5,
+                "successful_business_ops_per_sec": 227.5,
+                "p50_ms": 2.0,
+                "p95_ms": 4.0,
+                "p99_ms": 5.0,
+                "system_error_rate_pct": 0.0,
+                "business_rejection_rate_pct": 0.0
+              },
+              "telemetry_delta": {
+                "telemetry_status": "MEASURED",
+                "sql_queries": 17,
+                "sql_exec_ms": 26.11,
+                "cache_hits": 13801,
+                "cache_misses": 11,
+                "cache_hit_ratio": 0.9992,
+                "pool_waiting_end": 0
+              },
+              "resources": {
+                "measurement_status": "MEASURED",
+                "jvm_cpu_host_avg_pct": 2.89,
+                "jvm_memory_peak_mib": 989.1,
+                "mysql_cpu_host_avg_pct": 0.0,
+                "mysql_memory_peak_mib": 1.84,
+                "simultaneous_jvm_plus_mysql_peak_mib": 990.95,
+                "sample_count": 63
+              },
+              "correctness": {
+                "total_orders_in_db": 38349,
+                "total_order_item_quantity": 38349,
+                "negative_stock_products": 0,
+                "orphan_order_items": 0,
+                "duplicate_order_codes": 0,
+                "orphan_idempotency_records": 0,
+                "stock_movement_conservation_mismatches": 0,
+                "all_invariants_passed": true
+              },
+              "orders_created_delta": 0
+            }
+          ],
+          "summary": {
+            "repetition_count": 3,
+            "http_throughput_rps": {
+              "median": 227.03,
+              "min": 226.73,
+              "max": 227.5,
+              "stdev": 0.3881
+            },
+            "successful_business_ops_per_sec": {
+              "median": 227.03,
+              "min": 226.73,
+              "max": 227.5,
+              "stdev": 0.3881
+            },
+            "p50_ms": {
+              "median": 2.0,
+              "min": 2.0,
+              "max": 2.0,
+              "stdev": 0.0
+            },
+            "p95_ms": {
+              "median": 4.0,
+              "min": 4.0,
+              "max": 4.0,
+              "stdev": 0.0
+            },
+            "p99_ms": {
+              "median": 6.0,
+              "min": 5.0,
+              "max": 7.0,
+              "stdev": 1.0
+            },
+            "system_error_rate_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "business_rejection_rate_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "jvm_cpu_host_avg_pct": {
+              "median": 2.98,
+              "min": 2.89,
+              "max": 7.29,
+              "stdev": 2.5148
+            },
+            "jvm_memory_peak_mib": {
+              "median": 988.25,
+              "min": 987.26,
+              "max": 989.1,
+              "stdev": 0.9209
+            },
+            "mysql_cpu_host_avg_pct": {
+              "median": 0.0,
+              "min": 0.0,
+              "max": 0.0,
+              "stdev": 0.0
+            },
+            "mysql_memory_peak_mib": {
+              "median": 1.84,
+              "min": 1.84,
+              "max": 1.84,
+              "stdev": 0.0
+            },
+            "sql_queries": {
+              "median": 17.0,
+              "min": 17.0,
+              "max": 17.0,
+              "stdev": 0.0
+            },
+            "cache_hit_ratio": {
+              "median": 0.9992,
+              "min": 0.9992,
+              "max": 0.9992,
+              "stdev": 0.0
+            },
+            "all_invariants_passed": true
+          }
+        }
+      }
+    }
+  }
+}
