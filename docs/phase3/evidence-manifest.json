@@ -69,12 +69,12 @@
       "artifact_path": "performance/results/kaggle_phase2/ab_comparison_raw.json",
       "archive_commit_sha": null,
       "source_commit_sha": "f0ee1065c2d6cd38f9ec8d7c26cc423ae092c8a4",
-      "execution_timestamp_utc": null,
-      "environment": "Target: Kaggle CPU Notebook (Linux, MySQL 8.x, JDK 21, Pool=20) comparing 01c069b13fcbe9352041571d82d69dc78b6e47a6 vs f0ee1065c2d6cd38f9ec8d7c26cc423ae092c8a4",
-      "artifact_sha256_lf": null,
+      "execution_timestamp_utc": "2026-12-13T18:40:21Z",
+      "environment": "Kaggle CPU Notebook (4 vCPUs, 31.35 GiB RAM, MySQL 8.0.46, JDK 21.0.13.1, Pool=20) comparing 01c069b13fcbe9352041571d82d69dc78b6e47a6 vs f0ee1065c2d6cd38f9ec8d7c26cc423ae092c8a4",
+      "artifact_sha256_lf": "2e264b6e04172db4afc8c8e41b40f8bc0dadb4a923730806c14daa740532d8c3",
       "runner": "performance/kaggle_run.py --compare-ab",
-      "tracked_in_head": false,
-      "status": "KAGGLE_RUNNER_READY_NOT_VERIFIED"
+      "tracked_in_head": true,
+      "status": "VERIFIED_LOCAL_DOCKER"
     },
     {
       "benchmark_id": "BM-P3-01",
