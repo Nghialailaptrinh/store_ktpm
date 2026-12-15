@@ -1,297 +1,218 @@
 # Store KTPM — Hệ Thống Thương Mại Điện Tử (Clean Architecture & Distributed Patterns)
 
-> **Đồ án môn học**: Kiến trúc phần mềm · **GVHD**: ThS. Trần Mạnh Cường  
-> **Trạng thái**: `CODE_COMPLETE` · **CI**: `7/7 PASS_CI` tại `3195d49d819aecfe6e57582644181daa1324afcc` ([Core CI `49104032125`](https://github.com/Nghialailaptrinh/store_ktpm/actions/runs/49104032125) · [Release `49104032111`](https://github.com/Nghialailaptrinh/store_ktpm/actions/runs/49104032111))  
-> **Quy mô**: `77` REST APIs + `4` BFF · `11` Migrations (`V1`–`V11`) · `24` Design Patterns thực thi + `Geode` (`DESIGN_ONLY`)
-
-**Tài liệu nhanh cho buổi chấm bài:**
-- **Slide & Lời dẫn bảo vệ**: [`docs/presentation/Store_KTPM_Bao_Ve_Kien_Truc.pdf`](docs/presentation/Store_KTPM_Bao_Ve_Kien_Truc.pdf) · [`PPTX`](docs/presentation/Store_KTPM_Bao_Ve_Kien_Truc.pptx) · [`Lời dẫn 18 slide`](docs/presentation/LOI_DAN_THUYET_TRINH.md) · [`Đối chiếu nguồn số liệu`](docs/presentation/BANG_DOI_CHIEU_NGUON_SO_LIEU.md)
-- **Kiến trúc & Sơ đồ (`D01`–`D15`)**: [`docs/phase3/architecture.md`](docs/phase3/architecture.md) · [`docs/diagrams/README.md`](docs/diagrams/README.md) · [`Ma trận 25 Design Patterns`](docs/phase3/pattern-traceability.md)
-- **Nghiệm thu & Thực nghiệm**: [`Biên bản Pha 3`](docs/phase3/release-acceptance.md) · [`Biên bản Pha 2 (16 YC)`](docs/phase2/phase2-acceptance.md) · [`Báo cáo Kaggle K01–K10 & 8 Biểu đồ`](performance/results/kaggle_phase2/EVALUATION_SUMMARY.md) · [`Benchmark Pha 3`](docs/phase3/benchmark-results.md) · [`Manifest SHA-256`](docs/phase3/evidence-manifest.json)
-- **Bàn giao & Demo**: [`Tổng quan tiến độ`](docs/handover/00_TONG_QUAN_VA_TIEN_DO.md) · [`Hướng dẫn Demo`](docs/handover/06_HUONG_DAN_DEMO.md) · [`Phân công`](docs/handover/01_PHAN_CONG_CONG_VIEC.md)
-
-**Mục lục:** [1. Giới thiệu](#1-giới-thiệu-đề-tài) · [2. Mục tiêu & Yêu cầu](#2-mục-tiêu-và-yêu-cầu) · [3. Chức năng](#3-chức-năng-hệ-thống-77-rest-operations--4-bff) · [4. Vấn đề ban đầu](#4-các-vấn-đề-của-kiến-trúc-ban-đầu) · [5. Tiến hóa 3 pha](#5-quá-trình-cải-tiến-qua-3-pha) · [6. Kiến trúc tổng thể](#6-kiến-trúc-tổng-thể) · [7. Quyết định kiến trúc](#7-các-quyết-định-kiến-trúc-quan-trọng) · [8. Design Patterns](#8-các-design-pattern-đã-áp-dụng) · [9. Công nghệ](#9-công-nghệ-sử-dụng) · [10. Triển khai](#10-hướng-dẫn-triển-khai) · [11. Kiểm thử](#11-kết-quả-kiểm-thử-ci-77) · [12. Đo lường](#12-kết-quả-đo-lường) · [13. Kịch bản Demo](#13-kịch-bản-demo) · [14. Hạn chế & Đánh đổi](#14-hạn-chế-và-chi-phí-đánh-đổi) · [15. Thành viên](#15-thành-viên-và-đóng-góp)
+> **Đồ án môn Kiến trúc phần mềm** (GVHD: ThS. Trần Mạnh Cường) · **CI**: `7/7 PASS` (`0` failed, `0` skipped)  
+> **Quy mô**: `77` REST APIs + `4` BFF · `11` Flyway Migrations (`V1`–`V11`) · `24` Design Patterns thực thi + `Geode` (`DESIGN_ONLY`)
 
 ---
 
-## 1. Giới thiệu Đề tài
+## 1. Hệ thống này là gì?
 
-**Store KTPM** là nền tảng thương mại điện tử một cửa hàng (*Single-Store E-Commerce*) được phát triển và kiểm chứng định lượng qua **3 pha tiến hóa kiến trúc**. Thay vì dừng ở ứng dụng CRUD hoặc tách Microservices quá sớm, đồ án tập trung trả lời 3 bài toán cốt lõi:
-- Giữ lõi nghiệp vụ đơn giản, bảo toàn giao dịch ACID trên **Modular Monolith + Clean Architecture** (Java 21 / Spring Boot 3.5).
-- Chặn tuyệt đối **bán vượt tồn kho (`0` oversell)**, **đặt đơn trùng** và **thu tiền hai lần** dưới tranh chấp đồng thời.
-- Tách tệp nhị phân lớn, tác vụ nền, thống kê dữ liệu lớn và lỗi đối tác ngoài ra khỏi luồng mua hàng bằng các thành phần biên/bất đồng bộ chuyên biệt (**Nginx**, **Next.js BFF**, **MySQL GTID**, **RabbitMQ 4**, **S3**, **Resilience4j**, **Sidecar**).
+**Store KTPM** là hệ thống thương mại điện tử một cửa hàng (*Single-Store E-Commerce Platform*) được tiến hóa qua **3 pha kiến trúc**. Thay vì dừng ở ứng dụng CRUD hoặc tách Microservices quá sớm, dự án giữ **Modular Monolith tuân thủ Clean Architecture** ở lõi để bảo toàn giao dịch ACID (`0` oversell, `0` đặt/thu tiền trùng), đồng thời tách riêng các lớp biên, lưu trữ tệp lớn, xử lý bất đồng bộ và gọi đối tác ngoài.
 
-Xem sơ đồ ngữ cảnh hệ thống (`D01`) tại [`docs/diagrams/01-context-and-evolution.md#d01--system-context`](docs/diagrams/01-context-and-evolution.md#d01--system-context).
+- **Thứ tự ưu tiên kỹ thuật**: `Correctness → Consistency → Security → Reliability → Maintainability → Performance`.
+- **Phân tầng mã nguồn (`vn.edu.sales.*`, cưỡng chế bằng `6/6` luật ArchUnit)**: `domain` *(thuần Java, `0` phụ thuộc framework)* ← `application` *(use cases & outbound ports)* ← `infrastructure` *(adapters JDBC/S3/RabbitMQ/ACL/Security)* và `api` *(`17` Controllers)*; `config` là nơi duy nhất nối dây DI.
 
----
-
-## 2. Mục tiêu và Yêu cầu
-
-Thứ tự ưu tiên bất biến xuyên suốt đồ án: **`Correctness → Consistency → Security → Reliability → Maintainability → Performance`** *(không đánh đổi tồn kho/tiền tệ để lấy RPS ảo)*.
-
-- **Chức năng**: Phủ trọn vòng đời mua hàng **Customer** (catalog, giỏ hàng nguyên tử, checkout idempotent, thanh toán/vận đơn, hủy đơn hoàn kho, hộp thư thông báo) và vận hành **Admin** (CRUD sản phẩm & ảnh Valet Key, kho phân trang, quản lý đơn, nhập đơn cũ `LEG-*`, Import CSV/Xuất báo cáo nền, CQRS Dashboard, DLQ).
-- **Phi chức năng (NFR)** *(đối chiếu đủ 16 yêu cầu gốc Pha 2 tại [`docs/cong_viec_can_lam.md`](docs/cong_viec_can_lam.md) và [`docs/phase2/phase2-acceptance.md`](docs/phase2/phase2-acceptance.md))*:
-
-| Trụ cột NFR | Tiêu chí kiểm chứng bắt buộc |
+| Lớp | Công nghệ chính |
 |---|---|
-| **Tính đúng đắn & Giao dịch** | `0` oversell, `0` deadlock, `0` đơn trùng, bảo toàn `100%` sổ cái kho, `1` giao dịch `CONFIRMED` trên `20` request thanh toán song song qua 2 APIs. |
-| **Kiến trúc sạch** | Domain thuần Java (`0` framework), `6/6` quy tắc ArchUnit PASS, `77` APIs khớp OpenAPI tự động. |
-| **Hiệu năng & Đọc dữ liệu lớn** | Không N+1/filesort (`V4`), Cache warm `> 99%`, CQRS Dashboard tăng **`15.18x`** RPS (`-99.97%` dòng quét). |
-| **Bất đồng bộ & Tệp lớn** | Valet Key giảm **`-92.9%`** NetIO API; CSV 10k dòng nhanh **`26.5x`**; `0` mất tin khi broker sập; `0` chạy trùng nhờ `claim_token` (`V11`). |
-| **Bảo mật biên & Chịu lỗi** | Một cổng `:8080` chặn `100%` endpoint nội bộ (`403`); CB cắt **`-95.2%`** lỗi; Bulkhead cứu Core **`+67.7%`** RPS; Email **`0`** lỗi `429`. |
+| **Backend** | Java 21, Spring Boot 3.5, Spring Security + JWT, JPA/JDBC, Flyway (`V1`–`V11`), Spring AMQP, Resilience4j 2.2, ArchUnit |
+| **Frontend & BFF** | Next.js 16, React 19, TypeScript 5.9, Playwright E2E |
+| **Dữ liệu, MQ & S3** | MySQL 8.4 (Primary–Replica GTID), H2 (local dev/unit test), RabbitMQ 4.0, S3 Object Storage (`pgsty/silo`) |
+| **Biên & Vận hành** | Nginx `1.27` (Gatekeeper, Gateway, LB, Ambassador), Python 3.12 (Sidecar, WAF, Provider Simulator, Benchmarks), Docker Compose |
 
 ---
 
-## 3. Chức năng Hệ thống (`77` REST Operations + `4` BFF)
+## 2. Các đối tượng trong hệ thống
 
-Hợp đồng API được đồng bộ và kiểm thử tự động bởi `scripts/test_openapi.py` tại [`docs/openapi.json`](docs/openapi.json):
+### 2.1. Tác nhân & Hệ thống liên kết
+- **Khách hàng (`Customer`)**: Đăng ký/đăng nhập, quản lý hồ sơ & avatar, duyệt/tìm kiếm sản phẩm, thao tác giỏ hàng, đặt hàng chống trùng, báo giá vận chuyển, thanh toán & đối soát giao dịch, hủy đơn hoàn kho, nhận thông báo.
+- **Quản trị viên (`Admin`)**: Quản lý sản phẩm & thư viện ảnh, điều chỉnh & xem lịch sử kho phân trang, xử lý đơn hàng, nhập đơn từ hệ thống cũ (`LEG-*`), Import CSV / Xuất báo cáo nền, xem Dashboard thống kê (SQL & CQRS), giám sát Outbox/DLQ và trạng thái chịu lỗi.
+- **4 Đối tác bên ngoài** *(cô lập qua ACL + Nginx Outbound Ambassador, chạy bằng `provider-simulator`)*: Cổng thanh toán (`Payment`), Hãng vận chuyển (`Shipping`), Dịch vụ gửi Email *(trần `20 req/s`)* và Hệ thống đơn hàng cũ (`Legacy LEG-*`).
 
-| Nhóm nghiệp vụ | Số lượng | Phạm vi tiêu biểu |
-|---|---:|---|
-| **Xác thực, Tài khoản & Avatar Valet Key** | `8` | JWT auth, hồ sơ, đổi mật khẩu, presigned upload/xác nhận/xóa avatar trên S3. |
-| **Sản phẩm, Thư viện Ảnh & Tồn kho** | `17` | Catalog/tìm kiếm, CRUD, nhiều ảnh S3 Valet Key, lọc tồn thấp, điều chỉnh & phân trang lịch sử kho. |
-| **Giỏ hàng, Đặt hàng & Thanh toán / Vận chuyển** | `18` | Giỏ hàng nguyên tử, checkout `Idempotency-Key`, hủy đơn hoàn kho, báo giá ship, thanh toán & đối soát `UNKNOWN`/vận đơn. |
-| **Thông báo, Background Jobs, CSV & DLQ** | `19` | Thông báo realtime, nộp job Import CSV / Export (`202`), lỗi từng dòng CSV, hủy job `QUEUED`, quản trị Outbox & redrive DLQ. |
-| **Quản trị Đơn, CQRS Dashboard, Legacy & Health** | `15` | Quản lý đơn, nhập `LEG-*`, SQL summary & CQRS rebuild, trạng thái CB/Bulkhead, `/api/health` & `/api/internal/*`. |
-| **Next.js BFF Routes (Customer & Admin)** | `4` | `storefront`, `order-detail`, `overview`, `operations-overview` — gom song song có timeout, **không chứa business rules**. |
-
----
-
-## 4. Các Vấn đề của Kiến trúc Ban đầu
-
-Phiên bản ban đầu (`Baseline A = c9cc47a4...`, `Baseline B = 01c069b1...`) chạy đúng CRUD đơn lẻ nhưng gãy ở **6 điểm** khi chịu tải đồng thời:
-
-![Sơ đồ kiến trúc ban đầu Baseline A/B (D02)](docs/presentation/diagrams/D02_baseline_ab.png)
-*(Sơ đồ `D02` — nguồn Mermaid tại [`docs/diagrams/01-context-and-evolution.md#d02--kiến-trúc-ban-đầu-baseline-ab`](docs/diagrams/01-context-and-evolution.md#d02--kiến-trúc-ban-đầu-baseline-ab))*
-
-1. **Oversell & Deadlock**: Trừ tồn kho không khóa hàng theo thứ tự `productId` tăng dần dễ gây âm kho hoặc deadlock InnoDB.
-2. **Đặt đơn trùng & Xung đột giỏ**: Retry mạng, bấm lặp hoặc sửa giỏ song song checkout tạo đơn trùng khi thiếu `CustomerCommandLock` và `Idempotency-Key`.
-3. **Truy vấn N+1, thiếu Index `V4` & Cache**: Lịch sử đơn gọi N+1 bảng `order_items`; mọi lượt đọc catalog đánh thẳng 1 pool MySQL.
-4. **Cộng doanh thu `O(N)` ở Client**: Admin Dashboard lặp nhiều trang đơn `COMPLETED` cộng tiền bằng JS thay vì SQL `DECIMAL(15,2)`.
-5. **Nghẽn upload ảnh & CSV**: Đẩy tệp nhị phân/CSV 10k dòng qua API và chèn từng dòng làm cạn băng thông & thread pool mua hàng.
-6. **Lộ biên & Phụ thuộc đối tác ngoài**: Browser gọi thẳng `:18080` không có Gatekeeper; gọi đồng bộ Payment/Shipping/Email không có ACL/CB/Bulkhead làm sập dây chuyền hoặc thu tiền 2 lần khi timeout.
-
----
-
-## 5. Quá trình Cải tiến qua 3 Pha
-
-| Pha / Mốc phiên bản | Commit SHA (40 ký tự) | Lớp vấn đề giải quyết & Thay đổi chính |
-|---|---|---|
-| **Pha 1 — `Baseline A` & `B`** *(Before)* | `A`: `c9cc47a4ff007b099134cfe83c9bdab0b96f4ae8`<br>`B`: `01c069b13fcbe9352041571d82d69dc78b6e47a6` | Hoàn thiện nghiệp vụ CRUD (`V1`–`V3`), chưa có Index `V4`, Cache, Gatekeeper hay khóa giỏ. `Baseline B` là mốc Before đo Kaggle. |
-| **Pha 2 — `Candidate C`** *(Đóng băng)* | `f0ee1065c2d6cd38f9ec8d7c26cc423ae092c8a4` | `CustomerCommandLock` + `Idempotency-Key` + `PESSIMISTIC_WRITE` sorted IDs; Index `V4`, khử N+1, SQL Aggregate; Cache-Aside Single-Flight; **Nginx Gatekeeper + BFF**; **MySQL GTID Primary–Replica + Sidecar** (`191/191` Java PASS — [`phase2-acceptance.md`](docs/phase2/phase2-acceptance.md)). |
-| **Pha 3 — `Code Freeze` → `Release D`** | `3195d49d819aecfe6e57582644181daa1324afcc` *(CI 7/7)* → `HEAD` | **Valet Key & Claim Check** S3 (`V5`); **Transactional Outbox + RabbitMQ Pub/Sub + Priority/Competing Workers có `claim_token` lease (`V6`, `V7`, `V11`) + CSV 5 trạm**; **ACL + Ambassador + Resilience4j + Throttling + WAF** (`V8`, `V10`); **3 APIs LB + CQRS (`V9`) + Geode (`DESIGN_ONLY`)**. |
-
-Xem đầy đủ chuỗi sơ đồ tiến hóa `D02 → D03 → D04` tại [`docs/diagrams/01-context-and-evolution.md`](docs/diagrams/01-context-and-evolution.md).
-
----
-
-## 6. Kiến trúc Tổng thể
-
-![Sơ đồ kiến trúc tổng thể sau Pha 3 (D04)](docs/presentation/diagrams/D04_phase3_logical.png)
-*(Sơ đồ `D04` — nguồn Mermaid và trọn bộ `D01`–`D15` xem tại [`docs/diagrams/README.md`](docs/diagrams/README.md); đặc tả kiến trúc chi tiết tại [`docs/phase3/architecture.md`](docs/phase3/architecture.md))*
-
-- **Phân tầng Clean Architecture (`vn.edu.sales.*`, cưỡng chế `6/6` luật [`ArchitectureTest.java`](src/test/java/vn/edu/sales/ArchitectureTest.java))**:
-  - `domain` *(thuần Java, `0` framework)* ← `application` *(use cases & `port.out.*`)* ← `infrastructure` *(adapters JDBC/S3/RabbitMQ/ACL/Security, `0` chu trình `persistence.*`)* và `api` *(`17` REST Controllers / `77` operations)*; `config` là nơi duy nhất nối dây DI.
-- **Mô hình dữ liệu & 11 Flyway Migrations (`V1`–`V11`)**: `V1`–`V4` (lõi đơn/kho/idempotency + composite indexes), `V5` (media Valet Key), `V6` (outbox & dedup), `V7` & `V11` (job leases `claim_token` + heartbeat + row errors), `V8` & `V10` (payments/shipments), `V9` (CQRS projections). *Nâng cấp `V11`: dừng worker cũ trước khi chạy migration từ `api` chính (xem [`docs/phase3/deployment-guide.md`](docs/phase3/deployment-guide.md)).*
+### 2.2. Thực thể dữ liệu chính (`11` Flyway Migrations `V1`–`V11`)
+- **Lõi bán hàng (`V1`–`V4`)**: `users`, `products`, `cart_items`, `orders`, `order_items`, `inventory_movements`, `order_idempotency` (+ bộ composite indexes `V4`).
+- **Media (`V5`)**: `upload_sessions`, `product_images`, `user_avatars`.
+- **Bất đồng bộ & Tác vụ nền (`V6`, `V7`, `V11`)**: `outbox_events`, `processed_events`, `notifications`, `activity_audit_logs`, `background_jobs` *(kèm `claim_token`, `lease_expires_at`, `last_heartbeat_at`)*, `import_job_row_errors`.
+- **Tích hợp ngoài & CQRS (`V8`, `V9`, `V10`)**: `payments`, `shipments`, `shipment_requests`, cùng các bảng đọc thống kê `daily_sales_summary`, `product_sales_summary`, `order_status_summary`.
 
 ![Sơ đồ ER nền tảng](images/ER.png)
 
 ---
 
-## 7. Các Quyết định Kiến trúc Quan trọng
+## 3. Danh sách API (`77` REST Operations + `4` BFF Routes)
 
-1. **Modular Monolith + Clean Architecture thay vì Microservices sớm**: Giữ trừ kho, ghi sổ cái, xóa giỏ, tạo đơn, lưu `order_idempotency` và ghi `outbox_events` nguyên tử trong **1 MySQL TX**; tách riêng tiến trình ở các điểm cần cô lập (Nginx Gatekeeper/Ambassador, Next.js BFF, Competing Workers, Telemetry Sidecar).
-2. **Pessimistic Lock (`FOR UPDATE` sorted `productId`) + `CustomerCommandLock` + DB `Idempotency-Key`**: Thực nghiệm 54 lượt MySQL 8.4 chứng minh Optimistic vỡ bão retry (`1,737` conflicts, `135` thất bại ở `high`), Atomic đơn cột không khóa đọc được `stock_before/after` cho sổ cái; Pessimistic đạt `0` oversell, `0` deadlock (xem [`D10`](docs/diagrams/03-runtime-sequences-and-lifecycles.md#d10--checkout-idempotency--pessimistic-locking-sequence)).
-3. **Tách chặt `STRONG` (Primary) và `EVENTUAL` (Replica & CQRS)**: Auth/cart/order/payment luôn dùng Primary; đọc catalog sang Replica chỉ khi `ReplicaHealthMonitor` đạt đủ 5 điều kiện (lỗi tự fail-safe về Primary — [`D15`](docs/diagrams/03-runtime-sequences-and-lifecycles.md#d15--readwrite-consistency-routing-strong-vs-eventual)); CQRS (`V9`) chỉ dùng cho Dashboard thống kê kèm nút đối soát rebuild.
-4. **Transactional Outbox thống nhất + Leased `claim_token` Fencing (`V11`)**: Xóa dual-write cho cả Domain Events, Email và Job Dispatch qua `ConfirmedPublisher` (`SKIP LOCKED`); worker giữ khóa thuê bao 30s + heartbeat + `WHERE claim_token = ?` chống chạy trùng và sweeper tự phục hồi khi worker sập ([`D11` & `D13`](docs/diagrams/03-runtime-sequences-and-lifecycles.md)).
-5. **Tách luồng nhị phân khỏi API/Broker & Không giữ DB TX qua mạng**: Ảnh/CSV đi thẳng S3 bằng Valet Key (`-92.9%` NetIO) và Claim Check (`< 300B` trên RabbitMQ); gọi 4 đối tác ngoài TX qua ACL + Ambassador + Resilience4j; timeout thanh toán chuyển `UNKNOWN` cấm auto-retry và chỉ đối soát bằng `idempotency_key` gốc ([`D12` & `D14`](docs/diagrams/03-runtime-sequences-and-lifecycles.md)).
+Đặc tả OpenAPI đầy đủ được đồng bộ tự động tại [`docs/openapi.json`](docs/openapi.json).
 
----
-
-## 8. Các Design Pattern đã Áp dụng
-
-Triển khai thực tế **24 mẫu** + **1 thiết kế đa vùng (`Geode — DESIGN_ONLY`)**. Ma trận truy vết đầy đủ từng class/test xem tại [`docs/phase3/pattern-traceability.md`](docs/phase3/pattern-traceability.md) và [`docs/handover/09_KIEN_TRUC_VA_DESIGN_PATTERNS.md`](docs/handover/09_KIEN_TRUC_VA_DESIGN_PATTERNS.md).
-
-| Nhóm chuyên đề | Design Pattern | Triển khai chính trong repo | Bằng chứng đo / Giới hạn |
-|---|---|---|---|
-| **Bảo mật biên & Tệp** | **Gatekeeper (+ WAF)**, **Valet Key** | `gatekeeper.conf`, `waf_proxy.py`, `S3SigV4Signer`, `ProductImageService` (`V5`) | WAF chặn `7/7` (`+0.79 ms` P50, `0` FP); Valet Key giảm **`-92.9%`** NetIO API. |
-| **Biên & Giao tiếp ngoài** | **Gateway Routing / Aggregation / Offloading**, **BFF**, **Sidecar** | `gatekeeper*.conf`, 4 route `frontend/src/app/bff/*`, `telemetry_collector.py` | BFF phi nghiệp vụ (`7/7` Node tests); Sidecar chỉ tốn `0.02%` CPU / `12.4 MiB` RAM. |
-| **Cô lập đối tác** | **Anti-Corruption Layer (ACL)**, **Outbound Ambassador** | `Shipping/Payment/Email/LegacyOrderAclAdapter`, `ambassador.conf.template` | `BM-P3-09`: **`+10.5%`** RPS (keepalive), API giữ `0` provider secret (`+8.6 MiB` RAM). |
-| **Chịu lỗi (`Resilience`)** | **Retry**, **Circuit Breaker**, **Bulkhead**, **Health Monitoring**, **Throttling**, **Rate Limiting** | `ProviderResilienceCoordinator` (Resilience4j), `LoadAwareThrottlingFilter`, Email Quota Partitioning | CB giảm **`-95.2%`** lỗi; Bulkhead **`+67.7%`** Core RPS; Email **`100%`** không `429`; Throttling **`-61.7%`** P50. |
-| **Bất đồng bộ & Tác vụ** | **Pub/Sub**, **Transactional Outbox**, **Load Leveling**, **Priority Queue**, **Claim Check**, **Competing Consumers**, **Pipes & Filters** | `JdbcOutboxEventStore`, `ConfirmedPublisher`, `RabbitJobWorkerCoordinator` (`V11`), `ProductImportPipeline` (5 trạm + Savepoint) | Checkout **`+29.7%`** RPS; API 202 P95 **`-77.5%`**; 4 workers **`3.00x`**; HIGH **`-60.4%`**; CSV 10k nhanh **`26.5x`** (`-98.4%` SQL). |
-| **Hiệu năng & Mở rộng** | **Cache-Aside**, **Primary–Replica GTID**, **Load Balancing**, **CQRS**, **Geode** (`DESIGN_ONLY`) | `InMemoryProductCache`, `ReadWriteRoutingDataSource`, `compose.scale.yaml`, `JdbcSalesProjectionAdapter` (`V9`) | 3 APIs **`2.12x`** RPS (Nhóm B, sync cache `~202 ms`); CQRS **`15.18x`** RPS (`-99.97%` dòng); Geode chỉ thiết kế. |
+| Phân hệ | SL | Các nhóm endpoint chính |
+|---|---:|---|
+| **Xác thực & Tài khoản** | `12` | `POST /api/auth/{register,login}` · `GET /api/users/me` · `POST /api/users/me/password` · `GET/DELETE /api/users/me/avatar` · `POST /api/users/me/avatar/{upload-intents,{imageId}/complete}` · `GET/PATCH/POST /api/users/me/notifications*` |
+| **Sản phẩm, Ảnh & Kho** | `17` | `GET/POST/PUT/DELETE /api/products*` · `GET /api/products/search` · `PATCH /api/products/{id}/stock` · `GET /api/admin/products{,/low-stock}` · `GET/POST/PATCH/DELETE /api/products/{productId}/images*` *(+ bản `/admin`)* · `GET /api/admin/products/{productId}/inventory` · `POST .../inventory/adjustments` |
+| **Giỏ hàng & Đặt hàng** | `11` | `GET/DELETE /api/cart` · `PUT/DELETE /api/cart/items/{productId}` · `POST /api/cart/items/{productId}/increment` · `POST /api/cart/checkout` · `POST /api/orders` · `GET /api/orders/me{,/search}` · `GET /api/orders/{id}` · `PATCH /api/orders/{id}/cancel` |
+| **Thanh toán, Vận chuyển & Đơn cũ** | `12` | `POST /api/orders/shipping-quotes` · `GET /api/orders/{id}/fulfillment` · `POST /api/orders/{id}/{payments,payments/reconcile,shipment,shipment/reconcile}` *(+ bản `/api/admin/integrations/orders/{id}/*`)* · `POST /api/admin/integrations/legacy-orders/{legacyCode}/import` |
+| **Quản trị Đơn & Dashboard** | `8` | `GET /api/admin/orders{,/search,/{id}}` · `PATCH /api/admin/orders/{id}/status` · `GET /api/admin/dashboard/{summary,projection-summary,analytics-live}` · `POST /api/admin/dashboard/projections/rebuild` |
+| **Jobs, CSV, DLQ & Hệ thống** | `17` | `POST/GET /api/admin/import-jobs*` *(upload-intents, tạo job, trạng thái, `/errors`)* · `POST /api/admin/{report-jobs,priority-jobs}` · `GET/POST /api/admin/jobs*` *(list, detail, `/cancel`, `/queue-telemetry`)* · `GET/POST /api/admin/messaging/{status,dlq/{name},dlq/{name}/redrive}` · `GET /api/admin/integrations/resilience` · `GET /api/health` · `GET /api/internal/{health/live,health/ready,telemetry}` |
+| **Next.js BFF Routes** | `4` | `GET /bff/customer/storefront` · `GET /bff/customer/order-detail` · `GET /bff/admin/overview` · `GET /bff/admin/operations-overview` *(gom dữ liệu song song qua mạng nội bộ, có timeout, không chứa business rules)* |
 
 ---
 
-## 9. Công nghệ Sử dụng
+## 4. Pha 1 — Kiến trúc ban đầu và các hạn chế
 
-| Lớp | Công nghệ & Phiên bản |
-|---|---|
-| **Backend** | Java 21 LTS, Spring Boot 3.5.0, Spring Security + JJWT 0.12.6, JPA/JDBC, Flyway (`V1`–`V11`), Spring AMQP, Resilience4j 2.2.0, ArchUnit 1.5.0 |
-| **Frontend & BFF** | Next.js 16, React 19, TypeScript 5.9, ESLint 9, Playwright 1.55.1 |
-| **Dữ liệu, MQ & S3** | MySQL 8.4 (Primary–Replica GTID), H2 (dev/unit test), RabbitMQ 4.0, S3 Object Storage (`pgsty/silo`) |
-| **Biên, Proxy & Ops** | Nginx `1.27-alpine` (Gatekeeper/LB/Ambassador), Python 3.12 (Sidecar, WAF, Provider Simulator, scripts & Locust benchmarks), Docker Compose v2, GitHub Actions |
+**Pha 1 đã làm gì:** Xây dựng trọn vẹn luồng nghiệp vụ thương mại điện tử cơ bản (xác thực JWT, sản phẩm, giỏ hàng, đặt/hủy đơn, quản trị kho/đơn) với kiến trúc 3 tầng đơn giản: Next.js (`:3000`) gọi thẳng Spring Boot (`:18080`) dùng chung 1 MySQL duy nhất (`V1`–`V3`).
 
-```text
-store_ktpm/
-├── src/main/java/vn/edu/sales/{domain,application,infrastructure,api,config}/  # Clean Architecture + 17 Controllers
-├── src/main/resources/db/migration/V1..V11__*.sql                              # 11 Flyway migrations bất biến
-├── frontend/src/{app,components,features,lib}/  (+ tests/, e2e/)               # Next.js 16 UI + 4 BFF + Playwright
-├── deploy/{mysql,nginx,sidecar,simulator,waf}/  &  compose*.yaml               # Cấu hình hạ tầng theo profile
-├── scripts/  &  performance/                                                   # Công cụ .env/demo, test & benchmark
-└── docs/{openapi.json,diagrams,phase2,phase3,handover,phan-cong,presentation}/ # Toàn bộ tài liệu & slide bảo vệ
-```
+![Kiến trúc ban đầu Pha 1](docs/presentation/diagrams/D02_baseline_ab.png)
+
+**6 hạn chế của Pha 1 khi chịu tải đồng thời & lỗi thực tế:**
+1. **Oversell & Deadlock tồn kho**: Trừ kho không khóa dòng theo thứ tự `productId` tăng dần → dễ bán âm kho hoặc deadlock InnoDB khi nhiều khách mua cùng lúc.
+2. **Đặt đơn trùng & lệch giỏ**: Bấm lặp, mạng lag retry hoặc sửa giỏ song song checkout tạo ra đơn hàng trùng khi thiếu khóa theo khách hàng và `Idempotency-Key`.
+3. **Truy vấn N+1, thiếu Index & không có Cache**: Xem lịch sử đơn kéo theo N+1 truy vấn `order_items`; thiếu composite index gây filesort; mọi lượt đọc danh mục đánh thẳng xuống 1 pool MySQL.
+4. **Cộng doanh thu `O(N)` ở Client**: Admin Dashboard gọi lặp nhiều trang đơn `COMPLETED` rồi cộng tiền bằng JavaScript trên trình duyệt.
+5. **Nghẽn luồng mua hàng bởi tệp lớn & tác vụ nặng**: Tải ảnh nhiều MB hoặc nhập CSV hàng chục nghìn dòng đi xuyên qua Spring Boot và chèn từng dòng làm nghẽn băng thông & thread pool.
+6. **Lộ biên & phụ thuộc đối tác ngoài**: Trình duyệt gọi thẳng cổng backend không có Gatekeeper chặn endpoint nội bộ; gọi đồng bộ Payment/Shipping/Email không có cô lập lỗi làm treo cả cửa hàng hoặc dễ thu tiền 2 lần khi timeout.
 
 ---
 
-## 10. Hướng dẫn Triển khai
+## 5. Cải tiến Giai đoạn 1 (Pha 2) — Nhất quán, Bảo mật biên & Phân tải đọc
 
-Chi tiết cài đặt & xử lý lỗi thường gặp xem tại [`docs/phase3/deployment-guide.md`](docs/phase3/deployment-guide.md) và [`docs/handover/07_HUONG_DAN_TRIEN_KHAI.md`](docs/handover/07_HUONG_DAN_TRIEN_KHAI.md).
+Pha 2 nâng cấp trực tiếp lên nền tảng Pha 1 (mốc đóng băng `Candidate C: f0ee1065`) với 4 nhóm cải tiến lớn:
 
-```powershell
-# 1. Tạo tệp .env cục bộ với mật khẩu ngẫu nhiên chuẩn (không ghi đè nếu đã có, không commit lên Git)
-python scripts/init_local_env.py
+![Kiến trúc sau Pha 2](docs/presentation/diagrams/D03_phase2_architecture.png)
 
-# 2. Chạy chuẩn 1 DB qua Nginx Gatekeeper (truy cập http://localhost:8080 & /admin)
-docker compose -f compose.yaml up --build -d --wait --wait-timeout 300
-
-# 3. Nạp bộ dữ liệu mẫu (1 Admin trong .env, 3 Khách hàng, 25 SP / 5 danh mục, 10 đơn hàng)
-python scripts/prepare_demo_dataset.py seed --gateway-url http://localhost:8080
-```
-
-**Các profile kiến trúc bổ sung (khi Demo hoặc đo lường):**
-```powershell
-# Cụm MySQL Primary–Replica GTID + Telemetry Sidecar (D07)
-docker compose -f compose.yaml -f compose.cluster.yaml up --build -d --wait --wait-timeout 300
-
-# Full Stack Pha 3 (D08 — Khuyến nghị Demo bảo vệ: S3 + RabbitMQ + 2 Workers + Ambassador + Simulator; thêm -f compose.waf.yaml nếu bật WAF)
-docker compose -f compose.yaml -f compose.storage.yaml -f compose.async.yaml -f compose.workers.yaml -f compose.integration.yaml up --build -d --scale job-worker=2 --wait --wait-timeout 300
-
-# Mở rộng ngang 3 API Instances + Per-Instance Sidecars (D09)
-$env:GATEKEEPER_CONF_FILE = "./deploy/nginx/gatekeeper-scale.conf"
-docker compose -f compose.yaml -f compose.async.yaml -f compose.scale.yaml up --build -d --wait --wait-timeout 300
-```
-*Phát triển nhanh không cần Docker (H2 `:18080` + Next.js `:3000`):* chạy `.\mvnw.cmd spring-boot:run` ở Terminal 1 và `cd frontend; Copy-Item .env.example .env.local; npm ci; npm run dev` ở Terminal 2.
+- **Chống Oversell, Deadlock & Đặt trùng**:
+  - Thêm `CustomerCommandLock` (khóa dòng `users.id`) tuần tự hóa mọi thao tác giỏ hàng & checkout của cùng 1 khách hàng.
+  - Thêm bảng `order_idempotency` kiểm tra dấu vân tay `SHA-256` payload (lặp khóa + cùng payload → trả đơn cũ; đổi payload → `HTTP 409`).
+  - Khóa tồn kho bằng **Pessimistic Lock** (`SELECT ... FOR UPDATE ORDER BY productId ASC`) đảm bảo `0` oversell, `0` deadlock và ghi sổ cái `inventory_movements` nguyên tử.
+- **Tối ưu truy vấn SQL & Cache-Aside**:
+  - Bổ sung Flyway `V4` composite indexes (`idx_orders_user_created_id`, `idx_orders_status_created_id`, `idx_inventory_product_time`), tải lô `WHERE order_id IN (...)` khử N+1, và chuyển Admin Dashboard sang 1 truy vấn SQL `COUNT/SUM` `O(1)`.
+  - Thêm `InMemoryProductCache` (Cache-Aside kèm **Single-Flight** khóa theo key chống stampede, chỉ xóa cache ở `afterCommit` để rollback không làm bẩn cache).
+- **Lớp biên bảo mật & BFF**:
+  - Đặt **Nginx Gatekeeper / API Gateway (`:8080`)** làm điểm vào công khai duy nhất: chặn `/h2-console`, `/actuator`, `/api/internal/*` (`403 JSON`), giới hạn body (`413`), rate-limit `/api/auth` (`429`); cô lập MySQL trong mạng kín `db_net (internal: true)`.
+  - Bổ sung **Next.js BFF** tổng hợp dữ liệu song song cho giao diện Khách hàng và Quản trị.
+- **Phân tải đọc & Giám sát độc lập**:
+  - Triển khai cụm **MySQL 8.4 Primary–Replica GTID** với `ReadWriteRoutingDataSource` tách chặt **`STRONG` (Primary)** cho ghi/auth/giỏ/đơn và **`EVENTUAL` (Replica)** cho duyệt danh mục, kèm `ReplicaHealthMonitor` (kiểm tra 5 điều kiện, tự **fail-safe về Primary** khi Replica lỗi/lag).
+  - Bổ sung **Observability Sidecar** (`telemetry_collector.py`) thu thập chỉ số pool/SQL/cache qua loopback ra log JSONL xoay vòng mà không ảnh hưởng giao dịch.
 
 ---
 
-## 11. Kết quả Kiểm thử (`CI 7/7`)
+## 6. Cải tiến Giai đoạn 2 (Pha 3) — Bất đồng bộ, Chịu lỗi & Mở rộng ngang
 
-Đạt **`7/7 PASS_CI`** trên commit code-freeze `3195d49d819aecfe6e57582644181daa1324afcc` ([Core CI `49104032125`](https://github.com/Nghialailaptrinh/store_ktpm/actions/runs/49104032125) `5/5` + [Release Integration `49104032111`](https://github.com/Nghialailaptrinh/store_ktpm/actions/runs/49104032111) `2/2`, `0` skipped). Chi tiết tiêm lỗi xem tại [`docs/phase3/integration-and-failure-tests.md`](docs/phase3/integration-and-failure-tests.md).
+Pha 3 mở rộng toàn diện thành kiến trúc cuối cùng (chi tiết xem [`docs/phase3/architecture.md`](docs/phase3/architecture.md)) với 4 nhóm cải tiến lớn:
 
-| Bộ kiểm thử *(không cộng trùng)* | Số test | Lỗi / Skip | Phạm vi chính |
-|---|---:|---:|---|
-| **Java Surefire Unit & ArchUnit** | **`163`** | `0 / 0` | `6/6` ArchUnit, Domain, Cache, SigV4, CSV Pipeline, ACL. |
-| **Java Failsafe Integration (`*IT`)** | **`90`** | `0 / 0` | `11/11` mandatory IT suites trên MySQL 8.4, RabbitMQ 4, Silo S3 & Simulator thật. |
-| **Python Infra, OpenAPI & Perf** | **`79`** | `0 / 0` | `65` scripts (`77` APIs OpenAPI, WAF, GTID, links, demo tools) + `14` perf/Kaggle runners. |
-| **Frontend Node + 2-Inst Payment** | **`7` + `1`** | `0 / 0` | `4` BFFs, `Idempotency-Key`; `20` thanh toán đồng thời qua 2 APIs → `1` `CONFIRMED`. |
-| **Playwright E2E qua Nginx** | **`4`** | `0 / 0` | `store.spec.ts` + `phase3-advanced.spec.ts` (IDOR, 3 viewports, Valet Key, Outbox, CB, CQRS). |
+![Kiến trúc cuối cùng sau Pha 3](docs/presentation/diagrams/D04_phase3_logical.png)
 
-```powershell
-# Lệnh chạy nhanh kiểm thử cốt lõi & kiểm tra liên kết tài liệu
-.\mvnw.cmd -B --no-transfer-progress verify
-python -m unittest scripts.test_docs_and_evidence_links
-python -m unittest discover -s scripts -p "test_*.py"
-python -m unittest discover -s performance -p "test_*.py"
-# Nghiệm thu toàn hạ tầng thật: .\scripts\verify_release_dependencies.ps1 -Offline ; .\scripts\verify_release_gateway.ps1 -LocalImages
-```
+- **Tách tệp nhị phân (`Valet Key` & `Claim Check`, `V5`)**:
+  - Trình duyệt xin URL ký AWS SigV4 (TTL `300s`) rồi `PUT` trực tiếp ảnh sản phẩm, avatar và tệp CSV lên **S3 (`pgsty/silo :19000`)** không đi qua Spring Boot; Backend chỉ xác minh kích thước & 32-byte magic bytes trước khi công bố.
+  - Message gửi qua RabbitMQ chỉ mang khóa S3 + SHA-256 (`< 300 bytes`).
+- **Xử lý bất đồng bộ & Tác vụ nền (`Transactional Outbox`, `Pub/Sub`, `Priority Queue`, `Competing Consumers`, `Pipes & Filters`, `V6`/`V7`/`V11`)**:
+  - Ghi `Order`/`BackgroundJob` cùng bản ghi `outbox_events` trong **1 MySQL TX** (xóa lỗi dual-write); `ConfirmedPublisher` (`FOR UPDATE SKIP LOCKED`, mandatory + confirms) tự phát bù đủ 100% khi RabbitMQ tạm dừng rồi sống lại; consumer chống trùng qua `processed_events`.
+  - Tách 3 hàng đợi ưu tiên `high/normal/low` và chạy nhiều container `job-worker` cạnh tranh bằng giao thức **khóa thuê bao `claim_token` + lease 30s + heartbeat + Sweeper (`V11`)** chống chạy trùng khi worker crash.
+  - Nhập CSV 10.000 dòng qua **Pipeline 5 trạm** (*Stream → Parse → Validate → Dedup → Batch Insert lô 100 dòng + JDBC Savepoint*), báo lỗi chi tiết từng dòng.
+- **Cô lập đối tác ngoài & Chịu lỗi (`ACL`, `Outbound Ambassador`, `Resilience4j`, `Throttling`, `WAF`, `V8`/`V10`)**:
+  - **Không bao giờ giữ DB Transaction khi gọi mạng**: commit `PENDING` rồi nhả kết nối HikariCP trước khi gọi 4 đối tác qua **4 ACL Adapters** và **Nginx Outbound Ambassador (`:8095`)** giữ 100% `X-Provider-Api-Key` (`0` secret ở JVM, keepalive, tắt proxy retry).
+  - Bảo vệ bằng **Circuit Breaker**, **Semaphore Bulkhead**, **Smooth Micro-Cycle Email Rate Limiter** (trần `18/N req/s` dưới mức `20 req/s` của provider), **Load-Aware Hysteresis Throttling** và tùy chọn **Layer-7 OWASP WAF**.
+  - Thanh toán gặp read timeout sau khi gửi lệnh → chuyển trạng thái **`UNKNOWN`**, khóa auto-retry mù và chỉ đồng bộ qua API đối soát theo đúng `idempotency_key` gốc.
+- **Mở rộng ngang & Tối ưu phân tích (`Stateless Load Balancing`, `CQRS V9`, `Geode`)**:
+  - Chạy `1..3` Spring Boot APIs phi trạng thái sau Nginx LB + đồng bộ xóa cache sản phẩm qua RabbitMQ (`~202 ms`).
+  - Tách bảng **CQRS Read Model (`V9`)** cập nhật bất đồng bộ cho Admin Dashboard lớn kèm API đối soát tái lập nguyên tử (`rebuild`), cùng thiết kế đa vùng **Geode** ở mức `DESIGN_ONLY`.
+
+**4 giới hạn trung thực của hệ thống:**
+1. Cụm MySQL Primary–Replica GTID phục vụ **phân tải đọc & fail-safe đọc**, chưa có automatic write failover khi Primary chết (từ chối ghi an toàn fail-closed, `super_read_only=ON`).
+2. Mở rộng ngang 3 APIs được đo đa container trên **1 máy chủ vật lý**; kiến trúc đa vùng **Geode** dừng ở mức thiết kế (`DESIGN_ONLY`).
+3. Outbox + RabbitMQ bảo đảm **`at-least-once + idempotent consumer`** (không tuyên bố broker exactly-once thuần).
+4. 4 đối tác ngoài chạy qua `provider-simulator` có lưu state; kiểm tra 32-byte magic bytes không thay thế re-encode ảnh chống polyglot.
 
 ---
 
-## 12. Kết quả Đo lường
+## 7. Kết quả so sánh & Kiểm thử
 
-Mọi thí nghiệm đều có warm-up, lặp tối thiểu `3` lần lấy trung vị, kiểm tra bảo toàn 7 bảng MySQL và truy vết SHA-256 tại [`docs/phase3/evidence-manifest.json`](docs/phase3/evidence-manifest.json). Chi tiết đầy đủ xem tại [`docs/phase3/benchmark-results.md`](docs/phase3/benchmark-results.md).
+### 7.1. Đối chứng Pha 1 (Before `01c069b1`) vs Pha 2 (After `f0ee1065`) trên Kaggle CPU
+Môi trường cố định: Kaggle CPU (`4` vCPUs, `31.35 GiB` RAM, MySQL `8.0.46`, JDK `21`, `Pool=20`, `2.000` sản phẩm, `30` users, warm-up `30s`, đo `3×60s` lấy trung vị — **`66/66` lượt `all_invariants_passed = True`, `0%` lỗi hệ thống**; chi tiết xem [`AB_COMPARISON_REPORT.md`](performance/results/kaggle_phase2/AB_COMPARISON_REPORT.md)).
 
-### 12.1. Đối chứng Pha 2 trên Kaggle CPU (`K01`–`K10`: `Baseline B` vs `Candidate C`)
-- **Trạng thái**: **`OFFICIAL_KAGGLE_PHASE2_AB` (`66/66` lượt `all_invariants_passed = True`, `0%` lỗi hệ thống)** — đo trên Kaggle CPU VM (`4` vCPUs, `31.35 GiB` RAM, MySQL `8.0.46`, JDK `21`, `Pool=20`, `2.000` SP, `30` users, `30s` warm-up + `3×60s`, commit `244c0e1f`). Nguồn: [`AB_COMPARISON_REPORT.md`](performance/results/kaggle_phase2/AB_COMPARISON_REPORT.md), [`EVALUATION_SUMMARY.md`](performance/results/kaggle_phase2/EVALUATION_SUMMARY.md), [`ab_comparison_raw.json`](performance/results/kaggle_phase2/ab_comparison_raw.json) (`SHA-256 LF: 2e264b6...`) và trọn bộ **8 biểu đồ** tại `performance/results/kaggle_phase2/charts/`.
-
-| Kịch bản | Mô tả | Before RPS / P95 (`01c069b1`) | After RPS / P95 (`f0ee1065`) | Thay đổi chính & Bất biến |
+| Kịch bản | Mô tả | Before RPS / P95 | After RPS / P95 | Thay đổi nổi bật |
 |---|---|---:|---:|---|
-| **`K01`** | Catalog (page 0) | `221.25` / `8.0 ms` | **`226.97` / `4.0 ms`** | **P95 `-50.0%`**, JVM CPU `6.37% → 2.98%`, Cache Hit **`99.99%`** (`PASS`). |
-| **`K02`** | Tìm kiếm sản phẩm | `212.03` / `22.0 ms` | **`227.07` / `4.0 ms`** | RPS **`+7.1%`**, **P95 `-81.8%`**, **P99 `-83.3%`** (`30 → 5 ms`), Cache **`99.93%`**. |
-| **`K03`** | Chi tiết sản phẩm | `224.38` / `5.0 ms` | **`227.22` / `4.0 ms`** | P95 `-20.0%`, JVM CPU `5.38% → 2.67%`, Cache Hit **`99.93%`**. |
-| **`K04`** | Phân trang sâu (page 50) | `218.80` / `11.0 ms` | `218.82` / `11.0 ms` | Giữ nguyên trung thực (vẫn dùng `LIMIT/OFFSET` để giữ contract nhảy trang). |
-| **`K05`** | Lịch sử đơn hàng | `220.77` / `9.0 ms` | **`223.62` / `6.0 ms`** | **P95 `-33.3%`**, JVM CPU `12.77% → 7.51%` nhờ khử N+1 + Index `V4`. |
-| **`K06`** | Checkout đồng thời | `186.42` / `44.0 ms` | `187.53` / `42.0 ms` | `0` oversell, `0` lỗi hệ thống (`PASS`). |
-| **`K07`** | Hotspot (`stock=50`) | `219.83` (`0.83` Biz/s) / `9.0 ms` | `219.55` (`0.83` Biz/s) / `10.0 ms` | Tách rõ `201` (`50` đơn/60s = `0.83/s`) với `409` hết hàng hợp lệ, `0` âm kho. |
-| **`K08`** | Idempotency replay | `220.33` / `9.0 ms` | `220.90` / `9.0 ms` | `0` đơn trùng, `0` trừ kho lần 2 (`PASS`). |
-| **`K09`** | Hỗn hợp Đọc/Ghi (80/20) | `214.05` / `29.0 ms` | **`221.28` / `17.0 ms`** | RPS **`+3.4%`**, **P95 `-41.4%`**, JVM CPU `13.94% → 6.08%`, Cache `77.15%`. |
-| **`K10_COLD`→`WARM`** | Cold vs Warm Cache | `221.58`→`221.88` / `8.0 ms` | `222.47`→**`227.03` / `7.0→4.0 ms`** | Warm cache giảm P95 `7 → 4 ms`, JVM CPU `8.16% → 2.98%`, Hit **`99.92%`**. |
+| **`K01`** | Catalog (page 0) | `221.25` / `8.0 ms` | **`226.97` / `4.0 ms`** | **P95 `-50.0%`**, JVM CPU `6.37% → 2.98%`, Cache Hit `99.99%` |
+| **`K02`** | Tìm kiếm sản phẩm | `212.03` / `22.0 ms` | **`227.07` / `4.0 ms`** | RPS **`+7.1%`**, **P95 `-81.8%`**, **P99 `-83.3%`**, Cache `99.93%` |
+| **`K04`** | Phân trang sâu (page 50) | `218.80` / `11.0 ms` | `218.82` / `11.0 ms` | Giữ nguyên (dùng `LIMIT/OFFSET` để giữ contract nhảy trang) |
+| **`K05`** | Lịch sử đơn hàng | `220.77` / `9.0 ms` | **`223.62` / `6.0 ms`** | **P95 `-33.3%`**, JVM CPU `12.77% → 7.51%` (khử N+1 + Index `V4`) |
+| **`K06`** | Checkout đồng thời | `186.42` / `44.0 ms` | `187.53` / `42.0 ms` | `0` oversell, `0` lỗi |
+| **`K07`** | Hotspot (`stock=50`) | `219.83` (`0.83` Biz/s) | `219.55` (`0.83` Biz/s) | Tách rõ `201` (`50` đơn/60s) với `409` hết hàng, `0` âm kho |
+| **`K08`** | Idempotency replay | `220.33` / `9.0 ms` | `220.90` / `9.0 ms` | `0` đơn trùng, `0` trừ kho lần 2 |
+| **`K09`** | Hỗn hợp Đọc/Ghi (80/20) | `214.05` / `29.0 ms` | **`221.28` / `17.0 ms`** | RPS **`+3.4%`**, **P95 `-41.4%`**, JVM CPU `13.94% → 6.08%` |
+| **`K10`** | Cold → Warm Cache | `221.88` / `8.0 ms` | **`227.03` / `4.0 ms`** | Warm giảm P95 `7 → 4 ms`, CPU `8.16% → 2.98%`, Hit `99.92%` |
 
-![Độ trễ P95 & P99 Before vs After trên Kaggle CPU (K01–K10)](performance/results/kaggle_phase2/charts/02_kaggle_latency_p95_p99.png)
-*(Đánh đổi đo được trên Kaggle: Cache-Aside tăng Peak RAM JVM thêm `~90–120 MiB` — ví dụ `775 → 864 MiB` ở `K01` — đổi lại giảm `>50%` CPU đọc và cắt mạnh P95/P99 tới `-83.3%`.)*
+![So sánh độ trễ P95 và P99 Before vs After trên Kaggle CPU](performance/results/kaggle_phase2/charts/02_kaggle_latency_p95_p99.png)
+*Đánh đổi đo được: Cache-Aside tăng Peak RAM JVM `~90–120 MiB` (`775 → 864 MiB` ở `K01`), đổi lại giảm `>50%` CPU đọc và giảm mạnh P95/P99.*
 
-### 12.2. So sánh 3 Chiến lược Khóa Tồn kho trên MySQL 8.4 (`54` lượt — [`locking-db17a42.json`](performance/results/release/locking-db17a42.json))
-
+### 7.2. So sánh 3 cơ chế khóa tồn kho (`54` lượt MySQL 8.4)
 | Kịch bản | Pessimistic (`FOR UPDATE` sorted) | Atomic SQL | Optimistic (`@Version`) |
 |---|---:|---:|---:|
 | **`low` / `medium`** | `1,129.9` / `952.6 ops/s` (`P95 9.6 / 14.1 ms`) | `1,292.5` / `1,031.1 ops/s` | `961.3` / `790.5 ops/s` (`238` conflicts) |
 | **`high` (1 SKU nóng)** | **`230.7 ops/s`** (`P95 42.8 ms`, **`0` lỗi**) | `252.5 ops/s` *(thiếu sổ cái)* | `155.3 ops/s` (**`1,737` conflicts, `135` hủy**) |
 | **`multi` (nhiều SKU)** | **`283.7 ops/s`** (`P95 63.4 ms`, **`0` deadlock**) | `300.8 ops/s` *(thiếu sổ cái)* | `209.8 ops/s` (`P95 113.5 ms`, **`1,214` conflicts**) |
 
-*Kết luận*: Chọn **Pessimistic Lock (sorted IDs)** vì `0` oversell, `0` deadlock, không vỡ retry và khóa đọc chính xác `stock_before`/`stock_after` ghi sổ cái `inventory_movements`.
+*Lý do chọn Pessimistic*: `0` oversell, `0` deadlock, không bão retry và khóa đọc chính xác `stock_before/after` ghi sổ cái `inventory_movements`.
 
-### 12.3. Mô hình Kiến trúc Pha 2 (`ARCH-0`–`ARCH-5`, Docker MySQL 8.4, `Pool = 20`)
-- **`ARCH-4/5`** ([`ARCH_COMPARISON.md`](performance/results/arch_models/ARCH_COMPARISON.md) & [`ARCH_SUSTAINED_FULL.md`](performance/results/arch_models/ARCH_SUSTAINED_FULL.md)): Bật cụm GTID chuyển `100%` truy vấn `W2 Deep-Page` sang Replica. Ở tải bền bỉ **180 giây (`ARCH-5`)**: Catalog **`1,128.74 RPS`**, Deep-Page **`1,116.35 RPS`** (`0` Primary / **`134,012`** Replica SQL), Admin BFF **`404.22 ops/s`**, Mixed 85/15 **`1,005.37 RPS`** (`8,622` đơn, `0` oversell/duplicate); Simultaneous Peak RAM `1,760.89 MiB`, Sidecar chỉ `0.02%` CPU / `12.37 MiB`.
+### 7.3. Cụm Primary–Replica (`ARCH-4/5`) & Thực nghiệm Pha 3 (`BM-P3-01`–`14`, `F12`)
+Chi tiết toàn bộ bảng đo & tệp JSON xem tại [`docs/phase3/benchmark-results.md`](docs/phase3/benchmark-results.md).
 
-### 12.4. Tổng hợp 14 Bài đo Pha 3 (`BM-P3-01`–`14`) & Hậu kỳ Hardening (`F12`)
-
-| Mã | Pattern | Trước (A) → Sau (B) | Tác động & Đánh đổi chính |
+| Hạng mục / Pattern | Trước (Baseline A) | Sau cải tiến (Biến thể B) | Tác động & Đánh đổi |
 |---|---|---|---|
-| **BM-P3-01** | Valet Key S3 | `25.37` → **`1.81 MiB`** API NetIO | **`-92.9%`** băng thông API; file nhỏ 256 KB thêm 1 round-trip (`53.7` vs `76.6 up/s`). |
-| **BM-P3-02** | Outbox + Pub/Sub | `73.67` → **`95.56 RPS`** Checkout | **`+29.7%`** RPS, `0` mất tin; trễ hội tụ thông báo `~520 ms`. |
-| **BM-P3-03** | Load Leveling (`202`) | `184.39` → **`41.45 ms`** API P95 | **`-77.5%`** P95; chuyển từ trả ngay sang polling/thông báo. |
-| **BM-P3-04** | Competing Workers | `1` → `4` workers: `6.54` → **`19.60 jobs/s`** | Mở rộng **`3.00x`** (`2` workers = `2.00x`), trần MySQL `<= 24` threads. |
-| **BM-P3-05** | Priority Queue | `HIGH P50`: `1,686` → **`667.5 ms`** | Giảm **`-60.4%`** chờ việc khẩn, **`0%` starvation** cho việc `LOW`. |
-| **BM-P3-06** | Claim Check + CSV 5 trạm | `85.39 s` / `93,310` SQL → **`3.22 s` / `1,515` SQL** | Nhanh **`26.5x`**, giảm **`-98.4%`** SQL, message broker `< 300 B`. |
-| **BM-P3-07** | Retry + CB + Bulkhead | `R1` `84` gọi → **`R3` `4` gọi** (`P50 3.65 ms`) | Giảm **`-95.2%`** gọi lỗi; chứng minh Retry đơn khuếch đại lỗi `3x`. |
-| **BM-P3-08** | Semaphore Bulkhead | Core `89.36` → **`149.82 RPS`** | Tăng **`+67.7%`** Core RPS, chặn sớm `72` request vận chuyển chậm (`503`). |
-| **BM-P3-09** | Outbound Ambassador | `123.11` → **`135.98 RPS`** (`+10.5%`) | API giữ `0` provider secret, keepalive giảm trễ (`+8.6 MiB` RAM). |
-| **BM-P3-10** | Smooth Email Limiter | `20/48` (`28` lỗi `429`) → **`48/48` (`0` lỗi `429`)** | **`100%`** email thành công dưới trần `20 req/s` (`18 req/s` chia vi mô). |
-| **BM-P3-11** | Hysteresis Throttling | Core `P50`: `43.45` → **`16.63 ms`** | Giảm **`-61.7%`** P50, cắt nhanh `403` request phụ (`503`), `4` lần chuyển trạng thái. |
-| **BM-P3-12** | Stateless LB (`3` APIs) | Nhóm A (cố định 3 CPU): `112.4 → 76.9`<br>Nhóm B (+1.5 CPU/node): `50.7` → **`107.6 RPS`** | Nhóm B scale **`2.12x`** (`-81.7%` P50, sync cache `~202 ms`); Nhóm A chia chung CPU nên tụt do context-switch. |
-| **BM-P3-13** | CQRS (`15.001` đơn) | `46.35` → **`703.82 RPS`** (`90,057 → 30` dòng) | **`15.18x`** RPS, **`-99.97%`** dòng quét, khớp `100%` doanh thu, rebuild `545 ms`. |
-| **BM-P3-14** | Layer-7 OWASP WAF | `P50`: `15.41` → **`16.20 ms`** (`+0.79 ms`) | Chặn **`7/7` (`100%`)** tấn công, **`0/450`** false positive tiếng Việt. |
+| **Primary–Replica (`ARCH-5`, 180s)** | Đọc/ghi chung 1 Primary | **`1,128.7 RPS`**, **`134,012`** SQL đọc trên Replica | `0` oversell; Sidecar chỉ tốn `0.02%` CPU / `12.4 MiB`; tốn thêm RAM Replica (`~575 MiB`). |
+| **Valet Key S3 (`BM-P3-01`)** | `25.37 MiB` qua API | **`1.81 MiB`** qua API (**`-92.9%`**) | Bảo vệ băng thông API; file nhỏ 256 KB thêm 1 round-trip (`53.7` vs `76.6 up/s`). |
+| **Outbox + Pub/Sub (`BM-P3-02`)** | `73.67 RPS` Checkout | **`95.56 RPS` (`+29.7%`)**, `0` mất tin | Thêm 1 `INSERT` outbox; trễ hội tụ thông báo `~200–550 ms`. |
+| **Load Leveling & Workers (`03`–`05`)** | API P95 `184.4 ms` · 1 worker `6.5 jobs/s` | API P95 **`41.5 ms` (`-77.5%`)** · 4 workers **`19.6 jobs/s` (`3.00x`)** | Priority Queue giảm **`-60.4%`** chờ việc `HIGH` (`0%` starvation); `F12` đạt **`0`** chạy trùng. |
+| **CSV Pipeline 10k dòng (`BM-P3-06`)** | `85.39 s` · `93,310` SQL | **`3.22 s` (`26.5x`)** · **`1,515` SQL (`-98.4%`)** | Message Claim Check `< 300 B`; hỗ trợ báo lỗi từng dòng. |
+| **CB + Bulkhead + Email + Throttle (`07`–`11`)** | R1 bão `84` gọi · Core `89.4 RPS` · `28` lỗi `429` | R3 **`4` gọi (`-95.2%`)** · Core **`149.8 RPS` (`+67.7%`)** · **`0` lỗi `429`** | Hysteresis Throttling giảm **`-61.7%`** P50 lõi; Ambassador tăng `+10.5%` RPS (`0` secret ở JVM). |
+| **Stateless LB 3 APIs (`BM-P3-12`)** | Nhóm A (cố định 3 CPU): `112.4 → 76.9`<br>Nhóm B (1 node): `50.7 RPS` | Nhóm B (3 nodes, +1.5 CPU/node): **`107.6 RPS` (`2.12x`, P50 `-81.7%`)** | Chia chung CPU trên 1 máy giảm RPS (Nhóm A); cấp tài nguyên theo node scale `2.12x`, sync cache `~202 ms`. |
+| **CQRS Dashboard (`BM-P3-13`)** | `46.35 RPS` · `90,057` dòng InnoDB | **`703.82 RPS` (`15.18x`)** · **`30` dòng (`-99.97%`)** | P50 `324 → 18.4 ms`, khớp `100%` doanh thu, rebuild `545 ms`. |
+| **Layer-7 OWASP WAF (`BM-P3-14`)** | P50 `15.41 ms` | P50 **`16.20 ms` (`+0.79 ms`)**, chặn **`7/7`** | `0/450` false positive tiếng Việt & luồng mua hàng. |
 
-- **Hậu kỳ `BM-RELEASE-POSTFIX-F12`** ([`POSTFIX_REGRESSION_REPORT.md`](performance/results/release/POSTFIX_REGRESSION_REPORT.md), sau khi hoàn tất `V11` lease & Outbox): Catalog **`735.15 RPS`**, Checkout **`165.04 RPS`**, Accepted **`88.51 jobs/s`** vs Completed **`20.61 jobs/s`** (`2` workers), **`0` thực thi trùng** khi tiêm `4` duplicate deliveries/lượt.
+### 7.4. Kiểm thử tự động (`GitHub Actions CI 7/7 PASS`)
+Tổng hợp không cộng trùng trên hạ tầng thật (MySQL 8.4, RabbitMQ 4, Silo S3, Nginx): **`163`** Java Unit & ArchUnit (`6/6`) + **`90`** Java Integration (`11/11` suites) + **`79`** Python Infra/OpenAPI/Perf + **`7`** Frontend Node + **`1`** kịch bản 2-Instance Concurrent Payment + **`4`** Playwright E2E — **`0` failed, `0` skipped**.
 
 ---
 
-## 13. Kịch bản Demo
+## 8. Hướng dẫn chạy
 
-Runbook từng bước và kịch bản dự phòng xem tại [`docs/handover/06_HUONG_DAN_DEMO.md`](docs/handover/06_HUONG_DAN_DEMO.md).
+**Yêu cầu:** Docker Desktop (Compose v2) và Python 3.11+ *(hoặc JDK 21 + Node 22 nếu chạy local không Docker)*.
 
-| Mã | Mức ưu tiên | Profile | Nội dung trình diễn & Kết quả quan sát trực tiếp |
-|---|---|---|---|
-| **Demo 1** | **Bắt buộc** | `D08`/`D06` | Chạy `prepare_demo_dataset.py demo-oversell --buyers 40 --hot-stock 10` → đúng `10` đơn `201`, `30` mã `409`, kho `10 → 0`; lặp `5x` `Idempotency-Key` trả đúng `1` đơn. |
-| **Demo 3** | **Bắt buộc** | `D08` | Upload ảnh trên `/admin/products` — DevTools Network chứng minh `PUT` thẳng sang S3 (`:19000`) kèm `X-Amz-Signature`, không qua API. |
-| **Demo 4** | **Bắt buộc** | `D08` | Chuông thông báo Pub/Sub; `pause rabbitmq` → đặt đơn vẫn `201` (`outbox PENDING`); `unpause` → phát bù đủ thông báo & CQRS. |
-| **Demo 5** | **Bắt buộc** | `D08` | Nộp [`sample_products_import_60.csv`](scripts/demo/sample_products_import_60.csv) & [`sample_products_import_partial_10.csv`](scripts/demo/sample_products_import_partial_10.csv) → 2 `job-worker` chia tải, báo lỗi từng dòng & tải báo cáo S3. |
-| **Demo 6** | Mở rộng | `D08` | Tiêm lỗi `503` vận chuyển → CB `OPEN` (`< 5 ms`, UI suy giảm, checkout vẫn mượt); tiêm timeout payment → `UNKNOWN` & bấm **Đối soát** về `1` giao dịch `CONFIRMED`. |
-| **Demo 2** | Dự phòng | `D07` | Chạy `STOP REPLICA SQL_THREAD;` → đơn mới vẫn thấy ngay (`STRONG` về Primary), danh mục tự fail-safe về Primary `0` lỗi. |
-| **Demo 7** | Dự phòng | `D08`/`D09` | Bấm **CQRS Rebuild** trên `/admin`; chạy `compose.scale.yaml` (`3` APIs) quan sát round-robin & đồng bộ xóa cache (`~202 ms`). |
+### 8.1. Chạy nhanh qua Docker Compose (Khuyến nghị)
+```powershell
+# 1. Sinh tệp .env cục bộ tự động (không ghi đè nếu đã có, không commit lên Git)
+python scripts/init_local_env.py
 
----
+# 2. Khởi chạy cụm chuẩn (MySQL 8.4 + Spring Boot API + Next.js Frontend + Nginx Gatekeeper :8080)
+docker compose -f compose.yaml up --build -d --wait --wait-timeout 300
 
-## 14. Hạn chế và Chi phí Đánh đổi
+# 3. (Tùy chọn) Nạp dữ liệu mẫu: 3 khách hàng, 25 sản phẩm (5 danh mục), 10 đơn hàng
+python scripts/prepare_demo_dataset.py seed --gateway-url http://localhost:8080
+```
+- **Truy cập:** Khách hàng tại `http://localhost:8080` · Quản trị tại `http://localhost:8080/admin` *(tài khoản Admin lấy từ `BOOTSTRAP_ADMIN_EMAIL` / `BOOTSTRAP_ADMIN_PASSWORD` trong `.env`; tài khoản khách mẫu lưu tại `.env.demo.local`)*.
+- **Dừng cụm:** `docker compose -f compose.yaml down`
 
-**Đánh đổi đo được:** Cache-Aside tăng Peak RAM JVM thêm `~90–120 MiB` (Kaggle `K01`–`K10`) đổi lại giảm `>50%` CPU đọc và `-81.8%` P95 `K02`; Valet Key thêm 1 round-trip cho ảnh nhỏ (`256 KB`); Outbox & CQRS chấp nhận eventual consistency `~200–550 ms` và thêm 1 lệnh `INSERT` outbox; Pessimistic Lock tuần tự hóa tranh chấp trên cùng 1 SKU nóng; Load Balancing 3 APIs chỉ hiệu quả khi cấp đủ tài nguyên theo node (Nhóm B `2.12x`, Nhóm A giảm do chia chung CPU).
+### 8.2. Chạy các profile kiến trúc nâng cao
+```powershell
+# Cụm MySQL Primary–Replica GTID + Telemetry Sidecar
+docker compose -f compose.yaml -f compose.cluster.yaml up --build -d --wait --wait-timeout 300
 
-**4 Giới hạn trung thực:**
-1. **Read Scaling ≠ Auto-Write Failover**: Cụm MySQL Primary–Replica GTID phân tải đọc và fail-safe đọc về Primary, **chưa** tự động bầu Primary mới khi Primary chết (từ chối ghi an toàn fail-closed, `super_read_only=ON`).
-2. **Đa container trên 1 máy chủ & Geode (`DESIGN_ONLY`)**: Mở rộng 3 APIs được đo đa container trên 1 host để kiểm chứng phi trạng thái & đồng bộ cache; mô hình đa vùng **Geode** chỉ dừng ở mức thiết kế ([`docs/phase3/architecture.md`](docs/phase3/architecture.md#6-nghiên-cứu-thiết-kế-mở-rộng-đa-vùng--geode-pattern-design-only)).
-3. **At-Least-Once, Simulator & Magic Bytes**: Outbox + RabbitMQ bảo đảm **at-least-once + idempotent consumer** (không tuyên bố broker exactly-once thuần); 4 đối tác chạy qua `provider-simulator`; kiểm tra magic bytes không thay thế re-encode ảnh chống polyglot.
-4. **Phạm vi CI & Điều kiện đo Kaggle**: CI `7/7 PASS_CI` xác nhận trên code-freeze SHA `3195d49d` (`PASS_LOCAL` cho các commit tài liệu/kết quả đo mới chờ đẩy lên xác nhận lại CI); đối chứng Kaggle CPU (`K01`–`K10`, commit `244c0e1f`) đã hoàn tất (`66/66` lượt `PASS`) trên máy ảo đơn `4` vCPU không có Docker nên tách riêng khỏi bảng benchmark đa container Pha 3.
+# Full Stack Pha 3 (thêm S3 :19000 + RabbitMQ 4 + 2 Job Workers + Ambassador + Provider Simulator)
+# (Ghép thêm -f compose.waf.yaml nếu muốn bật Layer-7 OWASP WAF)
+docker compose -f compose.yaml -f compose.storage.yaml -f compose.async.yaml -f compose.workers.yaml -f compose.integration.yaml up --build -d --scale job-worker=2 --wait --wait-timeout 300
 
----
+# Mở rộng ngang 3 API Instances + Per-Instance Sidecars
+$env:GATEKEEPER_CONF_FILE = "./deploy/nginx/gatekeeper-scale.conf"
+docker compose -f compose.yaml -f compose.async.yaml -f compose.scale.yaml up --build -d --wait --wait-timeout 300
+```
 
-## 15. Thành viên và Đóng góp
+### 8.3. Chạy Local không dùng Docker (H2 `:18080` + Next.js `:3000`) & Kiểm thử
+```powershell
+# Terminal 1 — Backend H2 (tự tạo admin@example.com / Admin@123)
+.\mvnw.cmd spring-boot:run
 
-*(Trưởng nhóm cập nhật họ tên & MSSV của Thành viên 1, 2, 3 trước khi nộp bản bảo vệ cuối — chi tiết mốc `M0`–`M5` tại [`docs/handover/01_PHAN_CONG_CONG_VIEC.md`](docs/handover/01_PHAN_CONG_CONG_VIEC.md))*
+# Terminal 2 — Frontend Dev
+Set-Location frontend
+if (-not (Test-Path .env.local)) { Copy-Item .env.example .env.local }
+npm ci; npm run dev
 
-| Vai trò | Họ và tên | Mã SV | Đóng góp chính | Bản giao việc |
-|---|---|---|---|---|
-| **Technical Lead (Trưởng nhóm)** | **Nguyễn Trung Nghĩa** | `24020251` | Kiến trúc Pha 2–3, triển khai & đóng băng mã nguồn (`CI 7/7`), kiểm duyệt kỹ thuật & hợp nhất `main`. | [`02_HUONG_DAN_TRUONG_NHOM.md`](docs/handover/02_HUONG_DAN_TRUONG_NHOM.md) |
-| **TV1 — Documentation & Slide** | *[Chờ trưởng nhóm điền]* | *[Điền sau]* | Biên tập `README.md` (15 mục), xuất sơ đồ, thiết kế Slide 18 trang (`.pptx`/`.pdf`) & lời dẫn 7 bước. | [`TV1_README_NOI_DUNG_SLIDE.md`](docs/phan-cong/TV1_README_NOI_DUNG_SLIDE.md) |
-| **TV2 — Performance Engineer** | *[Chờ trưởng nhóm điền]* | *[Điền sau]* | Đo đối chứng Kaggle CPU (`K01`–`K10`), tổng hợp thực nghiệm Pha 2–3, xuất 8 biểu đồ & đánh đổi. | [`TV2_DO_LUONG_SO_SANH.md`](docs/phan-cong/TV2_DO_LUONG_SO_SANH.md) |
-| **TV3 — Presenter & Demo** | *[Chờ trưởng nhóm điền]* | *[Điền sau]* | Chủ trì thuyết trình, vận hành 7 kịch bản Live Demo (kèm video dự phòng) & phản biện 56 câu hỏi. | [`TV3_THUYET_TRINH_DEMO.md`](docs/phan-cong/TV3_THUYET_TRINH_DEMO.md) |
+# Chạy bộ kiểm thử cốt lõi
+.\mvnw.cmd -B verify
+python -m unittest discover -s scripts -p "test_*.py"
+```
