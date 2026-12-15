@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="356" viewBox="0 0 1120 356">
+<defs>
+  <marker id="arr-s" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path d="M 0 1 L 10 5 L 0 9 z" fill="#4A74A8"/>
+  </marker>
+  <marker id="arr-o" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+    <path d="M 1 1.5 L 9 5 L 1 8.5" fill="none" stroke="#4A74A8" stroke-width="1.6"/>
+  </marker>
+  <marker id="arr-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path d="M 0 1 L 10 5 L 0 9 z" fill="#B8433E"/>
+  </marker>
+</defs>
+<style>
+  text { font-family: 'Segoe UI', Arial, sans-serif; }
+  .lane { font-size: 13.5px; font-weight: 700; fill: #3B4D59; letter-spacing: 0.5px; }
+  .b-title { font-size: 14px; font-weight: 700; fill: #243B55; }
+  .cw { font-size: 15.5px; font-weight: 700; fill: #FFFFFF; }
+  .cws { font-size: 13px; font-weight: 400; fill: #F1F7FD; }
+  .cd { font-size: 15.5px; font-weight: 700; fill: #1F2937; }
+  .cds { font-size: 13px; font-weight: 400; fill: #334155; }
+  .lbl { font-size: 13px; font-weight: 600; fill: #243B55; }
+  .lbl-r { font-size: 13px; font-weight: 700; fill: #B8433E; }
+  .leg { font-size: 12.5px; fill: #374151; }
+</style>
+<rect width="1120" height="356" fill="#FFFFFF"/>
+<rect x="10" y="10" width="1100" height="336" fill="none" stroke="#B8C4D0" stroke-width="1.4" stroke-dasharray="5,4"/>
+<text x="22" y="33" class="lane">1. SYNC WRITE TX</text>
+<line x1="260" y1="10" x2="260" y2="346" stroke="#B8C4D0" stroke-width="1.3" stroke-dasharray="5,4"/>
+<text x="272" y="33" class="lane">2. OUTBOX PUBLISHER</text>
+<line x1="535" y1="10" x2="535" y2="346" stroke="#B8C4D0" stroke-width="1.3" stroke-dasharray="5,4"/>
+<text x="547" y="33" class="lane">3. RABBITMQ 4.0</text>
+<line x1="760" y1="10" x2="760" y2="346" stroke="#B8C4D0" stroke-width="1.3" stroke-dasharray="5,4"/>
+<text x="772" y="33" class="lane">4. CONSUMERS & WORKERS</text>
+<rect x="24" y="48" width="224" height="198" fill="#DCE8F5" stroke="none"/>
+<text x="36" y="69" text-anchor="start" class="b-title">1 MySQL TX Nguyên tử</text>
+<rect x="38" y="78" width="196" height="62" fill="#4F81BD"/>
+<text x="136.0" y="96.5" text-anchor="middle" class="cw">Order / Job Service</text>
+<text x="136.0" y="114.0" text-anchor="middle" class="cws">Ghi Order/Job + Outbox</text>
+<text x="136.0" y="131.5" text-anchor="middle" class="cws">Không phụ thuộc Broker</text>
+<rect x="114" y="171.5" width="44" height="35.5" fill="#FFFFFF"/>
+<ellipse cx="136" cy="207.0" rx="22" ry="6.5" fill="#FFFFFF" stroke="#4A74A8" stroke-width="2"/>
+<line x1="114" y1="171.5" x2="114" y2="207.0" stroke="#4A74A8" stroke-width="2"/>
+<line x1="158" y1="171.5" x2="158" y2="207.0" stroke="#4A74A8" stroke-width="2"/>
+<path d="M 114 184.5 A 22 6.5 0 0 0 158 184.5" fill="none" stroke="#4A74A8" stroke-width="1.8"/>
+<path d="M 114 197.5 A 22 6.5 0 0 0 158 197.5" fill="none" stroke="#4A74A8" stroke-width="1.8"/>
+<ellipse cx="136" cy="171.5" rx="22" ry="6.5" fill="#EDF4FB" stroke="#4A74A8" stroke-width="2"/>
+<text x="136" y="228.0" text-anchor="middle" class="cd" style="font-size:13.5px;">outbox_events</text>
+<text x="136" y="244.0" text-anchor="middle" class="cds" style="font-size:12px;">PENDING → PUBLISHED</text>
+<rect x="280" y="74" width="236" height="86" fill="#4F81BD"/>
+<text x="398.0" y="95.8" text-anchor="middle" class="cw">ConfirmedPublisher</text>
+<text x="398.0" y="113.2" text-anchor="middle" class="cws">Sweep 750ms · SKIP LOCKED</text>
+<text x="398.0" y="130.8" text-anchor="middle" class="cws">mandatory=true + Confirms ACK</text>
+<text x="398.0" y="148.2" text-anchor="middle" class="cws">Tự phát bù khi Broker sống lại</text>
+<rect x="280" y="178" width="236" height="54" fill="#FFFFFF" stroke="#4A74A8" stroke-width="1.6"/>
+<text x="398.0" y="201.2" text-anchor="middle" class="cd">Dedup: processed_events</text>
+<text x="398.0" y="218.8" text-anchor="middle" class="cds">At-least-once + Idempotent</text>
+<rect x="556" y="80" width="184" height="90" fill="#B8433E"/>
+<text x="648.0" y="103.8" text-anchor="middle" class="cw">RabbitMQ 4.0</text>
+<text x="648.0" y="121.2" text-anchor="middle" class="cws">Topic: store.events</text>
+<text x="648.0" y="138.8" text-anchor="middle" class="cws">Direct: store.jobs.*</text>
+<text x="648.0" y="156.2" text-anchor="middle" class="cws">DLX: *.dlq</text>
+<rect x="772" y="46" width="322" height="200" fill="#EDF4FB" stroke="none"/>
+<text x="784" y="67" text-anchor="start" class="b-title">Fan-out &amp; Priority Queues</text>
+<rect x="788" y="74" width="290" height="48" fill="#4F81BD"/>
+<text x="933.0" y="94.2" text-anchor="middle" class="cw">Notification &amp; Cache Invalidate</text>
+<text x="933.0" y="111.8" text-anchor="middle" class="cws">Chuông thông báo · Email Limiter · Xóa cache</text>
+<rect x="788" y="132" width="290" height="48" fill="#4F81BD"/>
+<text x="933.0" y="152.2" text-anchor="middle" class="cw">Analytics Subscriber (CQRS V9)</text>
+<text x="933.0" y="169.8" text-anchor="middle" class="cws">Cập nhật Projection + Version guard</text>
+<rect x="788" y="190" width="290" height="48" fill="#FFFFFF" stroke="#4A74A8" stroke-width="1.6"/>
+<text x="933.0" y="210.2" text-anchor="middle" class="cd">Competing Job Workers (V11)</text>
+<text x="933.0" y="227.8" text-anchor="middle" class="cds">high/normal/low · claim_token lease</text>
+<polyline points="136,140 136,156" fill="none" stroke="#4A74A8" stroke-width="2" stroke-linejoin="miter" marker-end="url(#arr-s)"/>
+<polyline points="166,186 258,186 258,117 278,117" fill="none" stroke="#4A74A8" stroke-width="2" stroke-linejoin="miter" marker-end="url(#arr-s)"/>
+<polyline points="516,117 554,117" fill="none" stroke="#4A74A8" stroke-width="2" stroke-linejoin="miter" stroke-dasharray="6,4" marker-end="url(#arr-o)"/>
+<polyline points="740,112 762,112 762,98 786,98" fill="none" stroke="#4A74A8" stroke-width="2" stroke-linejoin="miter" stroke-dasharray="6,4" marker-end="url(#arr-o)"/>
+<polyline points="740,125 762,125 762,156 786,156" fill="none" stroke="#4A74A8" stroke-width="2" stroke-linejoin="miter" stroke-dasharray="6,4" marker-end="url(#arr-o)"/>
+<polyline points="740,138 762,138 762,214 786,214" fill="none" stroke="#4A74A8" stroke-width="2" stroke-linejoin="miter" stroke-dasharray="6,4" marker-end="url(#arr-o)"/>
+<rect x="24" y="256" width="1070" height="54" fill="#EDF4FB" stroke="none"/>
+<text x="36" y="288" class="b-title">Vòng đời Job (D13 · V11):</text>
+<rect x="224" y="265" width="112" height="36" fill="#FFFFFF" stroke="#4A74A8" stroke-width="1.6"/>
+<text x="280.0" y="288.0" text-anchor="middle" class="cd">QUEUED</text>
+<rect x="372" y="265" width="240" height="36" fill="#4F81BD"/>
+<text x="492.0" y="288.0" text-anchor="middle" class="cw">RUNNING (claim_token + 30s)</text>
+<rect x="654" y="265" width="198" height="36" fill="#B8433E"/>
+<text x="753.0" y="288.0" text-anchor="middle" class="cw">SUCCEEDED | FAILED *.dlq</text>
+<rect x="882" y="265" width="198" height="36" fill="#FFFFFF" stroke="#4A74A8" stroke-width="1.6"/>
+<text x="981.0" y="288.0" text-anchor="middle" class="cd">Hết lease → Sweeper</text>
+<polyline points="336,283 370,283" fill="none" stroke="#4A74A8" stroke-width="2" stroke-linejoin="miter" marker-end="url(#arr-s)"/>
+<polyline points="612,283 652,283" fill="none" stroke="#4A74A8" stroke-width="2" stroke-linejoin="miter" marker-end="url(#arr-s)"/>
+<text x="867" y="288" text-anchor="middle" class="lbl">|</text>
+<line x1="30" y1="330" x2="60" y2="330" stroke="#4A74A8" stroke-width="2" marker-end="url(#arr-s)"/>
+<text x="68" y="334" class="leg">Đồng bộ (Sync)</text>
+<line x1="184" y1="330" x2="214" y2="330" stroke="#4A74A8" stroke-width="2" stroke-dasharray="5,3" marker-end="url(#arr-o)"/>
+<text x="222" y="334" class="leg">Bất đồng bộ (Async)</text>
+<rect x="373" y="322" width="18" height="15" fill="#DCE8F5"/>
+<text x="398" y="334" class="leg">Ranh giới tầng</text>
+<rect x="509" y="322" width="18" height="15" fill="#B8433E"/>
+<text x="534" y="334" class="leg">RabbitMQ / DLQ</text>
+</svg>

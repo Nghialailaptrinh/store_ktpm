@@ -1,0 +1,138 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="364" viewBox="0 0 1120 364">
+<defs>
+  <marker id="arr-s" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path d="M 0 1 L 10 5 L 0 9 z" fill="#4A74A8"/>
+  </marker>
+  <marker id="arr-o" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+    <path d="M 1 1.5 L 9 5 L 1 8.5" fill="none" stroke="#4A74A8" stroke-width="1.6"/>
+  </marker>
+  <marker id="arr-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path d="M 0 1 L 10 5 L 0 9 z" fill="#B8433E"/>
+  </marker>
+</defs>
+<style>
+  text { font-family: 'Segoe UI', Arial, sans-serif; }
+  .lane { font-size: 13.5px; font-weight: 700; fill: #3B4D59; letter-spacing: 0.5px; }
+  .b-title { font-size: 14px; font-weight: 700; fill: #243B55; }
+  .cw { font-size: 15.5px; font-weight: 700; fill: #FFFFFF; }
+  .cws { font-size: 13px; font-weight: 400; fill: #F1F7FD; }
+  .cd { font-size: 15.5px; font-weight: 700; fill: #1F2937; }
+  .cds { font-size: 13px; font-weight: 400; fill: #334155; }
+  .lbl { font-size: 13px; font-weight: 600; fill: #243B55; }
+  .lbl-r { font-size: 13px; font-weight: 700; fill: #B8433E; }
+  .leg { font-size: 12.5px; fill: #374151; }
+</style>
+<rect width="1120" height="364" fill="#FFFFFF"/>
+<rect x="10" y="10" width="1100" height="344" fill="none" stroke="#B8C4D0" stroke-width="1.4" stroke-dasharray="5,4"/>
+<text x="22" y="33" class="lane">PRESENTATION</text>
+<line x1="175" y1="10" x2="175" y2="354" stroke="#B8C4D0" stroke-width="1.3" stroke-dasharray="5,4"/>
+<text x="187" y="33" class="lane">EDGE & BFF LAYER</text>
+<line x1="410" y1="10" x2="410" y2="354" stroke="#B8C4D0" stroke-width="1.3" stroke-dasharray="5,4"/>
+<text x="422" y="33" class="lane">CORE MODULAR MONOLITH</text>
+<line x1="735" y1="10" x2="735" y2="354" stroke="#B8C4D0" stroke-width="1.3" stroke-dasharray="5,4"/>
+<text x="747" y="33" class="lane">DATA · ASYNC · EXTERNAL PLANES</text>
+<rect x="24" y="70" width="134" height="64" fill="#4F81BD"/>
+<text x="91.0" y="98.2" text-anchor="middle" class="cw">Browser</text>
+<text x="91.0" y="115.8" text-anchor="middle" class="cws">Customer / Admin</text>
+<rect x="24" y="206" width="134" height="122" fill="#EDF4FB" stroke="none"/>
+<text x="36" y="227" text-anchor="start" class="b-title">Valet Key</text>
+<rect x="69" y="245.5" width="44" height="35.5" fill="#FFFFFF"/>
+<ellipse cx="91" cy="281.0" rx="22" ry="6.5" fill="#FFFFFF" stroke="#4A74A8" stroke-width="2"/>
+<line x1="69" y1="245.5" x2="69" y2="281.0" stroke="#4A74A8" stroke-width="2"/>
+<line x1="113" y1="245.5" x2="113" y2="281.0" stroke="#4A74A8" stroke-width="2"/>
+<path d="M 69 258.5 A 22 6.5 0 0 0 113 258.5" fill="none" stroke="#4A74A8" stroke-width="1.8"/>
+<path d="M 69 271.5 A 22 6.5 0 0 0 113 271.5" fill="none" stroke="#4A74A8" stroke-width="1.8"/>
+<ellipse cx="91" cy="245.5" rx="22" ry="6.5" fill="#EDF4FB" stroke="#4A74A8" stroke-width="2"/>
+<text x="91" y="302.0" text-anchor="middle" class="cd" style="font-size:13.5px;">S3 Silo (:19000)</text>
+<text x="91" y="318.0" text-anchor="middle" class="cds" style="font-size:12px;">Ảnh &amp; CSV</text>
+<rect x="190" y="50" width="206" height="278" fill="#DCE8F5" stroke="none"/>
+<text x="202" y="71" text-anchor="start" class="b-title">edge_net (Public :8080)</text>
+<rect x="206" y="84" width="174" height="68" fill="#4F81BD"/>
+<text x="293.0" y="114.2" text-anchor="middle" class="cw">Nginx Gatekeeper</text>
+<text x="293.0" y="131.8" text-anchor="middle" class="cws">WAF · LB · Chặn 403</text>
+<rect x="206" y="196" width="174" height="78" fill="#FFFFFF" stroke="#4A74A8" stroke-width="1.6"/>
+<text x="293.0" y="222.5" text-anchor="middle" class="cd">Next.js + 4 BFFs</text>
+<text x="293.0" y="240.0" text-anchor="middle" class="cds">storefront · overview</text>
+<text x="293.0" y="257.5" text-anchor="middle" class="cds">order-detail · ops</text>
+<rect x="426" y="50" width="294" height="278" fill="#DCE8F5" stroke="none"/>
+<text x="438" y="71" text-anchor="start" class="b-title">Stateless Spring Boot (1..N)</text>
+<rect x="440" y="80" width="266" height="236" fill="#FFFFFF" stroke="#CFDCEB" stroke-width="1"/>
+<rect x="454" y="92" width="238" height="56" fill="#4F81BD"/>
+<text x="573.0" y="116.2" text-anchor="middle" class="cw">Domain &amp; Use Cases</text>
+<text x="573.0" y="133.8" text-anchor="middle" class="cws">Lock + Idemp · Cache-Aside</text>
+<rect x="454" y="162" width="238" height="56" fill="#4F81BD"/>
+<text x="573.0" y="186.2" text-anchor="middle" class="cw">Transactional Outbox</text>
+<text x="573.0" y="203.8" text-anchor="middle" class="cws">ConfirmedPublisher · Sidecar</text>
+<rect x="454" y="232" width="238" height="68" fill="#FFFFFF" stroke="#4A74A8" stroke-width="1.6"/>
+<text x="573.0" y="262.2" text-anchor="middle" class="cd">ACL + Resilience4j (R3)</text>
+<text x="573.0" y="279.8" text-anchor="middle" class="cds">Retry · CB · Bulkhead · Limit</text>
+<rect x="746" y="46" width="348" height="106" fill="#EDF4FB" stroke="none"/>
+<text x="758" y="67" text-anchor="start" class="b-title">MySQL 8.4 GTID Cluster</text>
+<rect x="802" y="77.5" width="44" height="35.5" fill="#FFFFFF"/>
+<ellipse cx="824" cy="113.0" rx="22" ry="6.5" fill="#FFFFFF" stroke="#4A74A8" stroke-width="2"/>
+<line x1="802" y1="77.5" x2="802" y2="113.0" stroke="#4A74A8" stroke-width="2"/>
+<line x1="846" y1="77.5" x2="846" y2="113.0" stroke="#4A74A8" stroke-width="2"/>
+<path d="M 802 90.5 A 22 6.5 0 0 0 846 90.5" fill="none" stroke="#4A74A8" stroke-width="1.8"/>
+<path d="M 802 103.5 A 22 6.5 0 0 0 846 103.5" fill="none" stroke="#4A74A8" stroke-width="1.8"/>
+<ellipse cx="824" cy="77.5" rx="22" ry="6.5" fill="#EDF4FB" stroke="#4A74A8" stroke-width="2"/>
+<text x="824" y="134.0" text-anchor="middle" class="cd" style="font-size:13.5px;">Primary</text>
+<text x="824" y="150.0" text-anchor="middle" class="cds" style="font-size:12px;">STRONG · CQRS</text>
+<rect x="982" y="77.5" width="44" height="35.5" fill="#FFFFFF"/>
+<ellipse cx="1004" cy="113.0" rx="22" ry="6.5" fill="#FFFFFF" stroke="#4A74A8" stroke-width="2"/>
+<line x1="982" y1="77.5" x2="982" y2="113.0" stroke="#4A74A8" stroke-width="2"/>
+<line x1="1026" y1="77.5" x2="1026" y2="113.0" stroke="#4A74A8" stroke-width="2"/>
+<path d="M 982 90.5 A 22 6.5 0 0 0 1026 90.5" fill="none" stroke="#4A74A8" stroke-width="1.8"/>
+<path d="M 982 103.5 A 22 6.5 0 0 0 1026 103.5" fill="none" stroke="#4A74A8" stroke-width="1.8"/>
+<ellipse cx="1004" cy="77.5" rx="22" ry="6.5" fill="#EDF4FB" stroke="#4A74A8" stroke-width="2"/>
+<text x="1004" y="134.0" text-anchor="middle" class="cd" style="font-size:13.5px;">GTID Replica</text>
+<text x="1004" y="150.0" text-anchor="middle" class="cds" style="font-size:12px;">EVENTUAL</text>
+<rect x="746" y="160" width="348" height="76" fill="#DCE8F5" stroke="none"/>
+<text x="758" y="181" text-anchor="start" class="b-title">Async &amp; Workers</text>
+<rect x="760" y="188" width="148" height="38" fill="#B8433E"/>
+<text x="834.0" y="212.0" text-anchor="middle" class="cw">RabbitMQ 4.0</text>
+<rect x="936" y="188" width="144" height="38" fill="#4F81BD"/>
+<text x="1008.0" y="212.0" text-anchor="middle" class="cw">Job Workers (V11)</text>
+<rect x="746" y="244" width="348" height="84" fill="#EDF4FB" stroke="none"/>
+<text x="758" y="265" text-anchor="start" class="b-title">External Integration</text>
+<rect x="760" y="274" width="148" height="44" fill="#4F81BD"/>
+<text x="834.0" y="292.2" text-anchor="middle" class="cw">Ambassador</text>
+<text x="834.0" y="309.8" text-anchor="middle" class="cws">Inject API Key</text>
+<rect x="936" y="274" width="144" height="44" fill="#B8433E"/>
+<text x="1008.0" y="292.2" text-anchor="middle" class="cw">4 Providers</text>
+<text x="1008.0" y="309.8" text-anchor="middle" class="cws">Pay·Ship·Mail·LEG</text>
+<polyline points="158,102 204,102" fill="none" stroke="#4A74A8" stroke-width="2" stroke-linejoin="miter" marker-end="url(#arr-s)"/>
+<rect x="155.2" y="77.5" width="51.5" height="21" fill="#FFFFFF"/>
+<text x="181.0" y="92.5" text-anchor="middle" class="lbl">:8080</text>
+<polyline points="91,134 91,204" fill="none" stroke="#4A74A8" stroke-width="2" stroke-linejoin="miter" stroke-dasharray="6,4" marker-end="url(#arr-o)"/>
+<rect x="46.5" y="159.5" width="89.0" height="21" fill="#FFFFFF"/>
+<text x="91.0" y="174.5" text-anchor="middle" class="lbl">Direct PUT</text>
+<polyline points="293,152 293,194" fill="none" stroke="#4A74A8" stroke-width="2" stroke-linejoin="miter" marker-end="url(#arr-s)"/>
+<rect x="292.5" y="162.5" width="59.0" height="21" fill="#FFFFFF"/>
+<text x="322.0" y="177.5" text-anchor="middle" class="lbl">/bff/*</text>
+<polyline points="380,116 452,116" fill="none" stroke="#4A74A8" stroke-width="2" stroke-linejoin="miter" marker-end="url(#arr-s)"/>
+<rect x="386.5" y="91.5" width="59.0" height="21" fill="#FFFFFF"/>
+<text x="416.0" y="106.5" text-anchor="middle" class="lbl">/api/*</text>
+<polyline points="380,235 414,235 414,132 452,132" fill="none" stroke="#4A74A8" stroke-width="2" stroke-linejoin="miter" marker-end="url(#arr-s)"/>
+<polyline points="692,106 796,106" fill="none" stroke="#4A74A8" stroke-width="2" stroke-linejoin="miter" marker-end="url(#arr-s)"/>
+<rect x="720.0" y="81.5" width="44.0" height="21" fill="#FFFFFF"/>
+<text x="742.0" y="96.5" text-anchor="middle" class="lbl">ACID</text>
+<polyline points="852,98 976,98" fill="none" stroke="#4A74A8" stroke-width="2" stroke-linejoin="miter" stroke-dasharray="6,4" marker-end="url(#arr-o)"/>
+<rect x="892.0" y="73.5" width="44.0" height="21" fill="#FFFFFF"/>
+<text x="914.0" y="88.5" text-anchor="middle" class="lbl">GTID</text>
+<polyline points="692,204 758,204" fill="none" stroke="#4A74A8" stroke-width="2" stroke-linejoin="miter" stroke-dasharray="6,4" marker-end="url(#arr-o)"/>
+<rect x="695.5" y="179.5" width="59.0" height="21" fill="#FFFFFF"/>
+<text x="725.0" y="194.5" text-anchor="middle" class="lbl">Outbox</text>
+<polyline points="908,207 934,207" fill="none" stroke="#4A74A8" stroke-width="2" stroke-linejoin="miter" stroke-dasharray="6,4" marker-end="url(#arr-o)"/>
+<polyline points="692,292 758,292" fill="none" stroke="#4A74A8" stroke-width="2" stroke-linejoin="miter" marker-end="url(#arr-s)"/>
+<rect x="699.2" y="267.5" width="51.5" height="21" fill="#FFFFFF"/>
+<text x="725.0" y="282.5" text-anchor="middle" class="lbl">No TX</text>
+<polyline points="908,296 934,296" fill="none" stroke="#4A74A8" stroke-width="2" stroke-linejoin="miter" marker-end="url(#arr-s)"/>
+<line x1="30" y1="340" x2="60" y2="340" stroke="#4A74A8" stroke-width="2" marker-end="url(#arr-s)"/>
+<text x="68" y="344" class="leg">Đồng bộ (Sync)</text>
+<line x1="184" y1="340" x2="214" y2="340" stroke="#4A74A8" stroke-width="2" stroke-dasharray="5,3" marker-end="url(#arr-o)"/>
+<text x="222" y="344" class="leg">Bất đồng bộ (Async)</text>
+<rect x="373" y="332" width="18" height="15" fill="#DCE8F5"/>
+<text x="398" y="344" class="leg">Ranh giới tầng</text>
+<rect x="509" y="332" width="18" height="15" fill="#B8433E"/>
+<text x="534" y="344" class="leg">Broker / Đối tác ngoài</text>
+</svg>
