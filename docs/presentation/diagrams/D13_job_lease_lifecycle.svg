@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="356" viewBox="0 0 1120 356">
+<defs>
+  <marker id="arr-s" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path d="M 0 1 L 10 5 L 0 9 z" fill="#4A74A8"/>
+  </marker>
+  <marker id="arr-o" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+    <path d="M 1 1.5 L 9 5 L 1 8.5" fill="none" stroke="#4A74A8" stroke-width="1.6"/>
+  </marker>
+  <marker id="arr-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path d="M 0 1 L 10 5 L 0 9 z" fill="#B8433E"/>
+  </marker>
+</defs>
+<style>
+  text { font-family: 'Segoe UI', Arial, sans-serif; }
+  .lane { font-size: 13.5px; font-weight: 700; fill: #3B4D59; letter-spacing: 0.5px; }
+  .b-title { font-size: 14px; font-weight: 700; fill: #243B55; }
+  .cw { font-size: 15.5px; font-weight: 700; fill: #FFFFFF; }
+  .cws { font-size: 13px; font-weight: 400; fill: #F1F7FD; }
+  .cd { font-size: 15.5px; font-weight: 700; fill: #1F2937; }
+  .cds { font-size: 13px; font-weight: 400; fill: #334155; }
+  .lbl { font-size: 13px; font-weight: 600; fill: #243B55; }
+  .lbl-r { font-size: 13px; font-weight: 700; fill: #B8433E; }
+  .leg { font-size: 12.5px; fill: #374151; }
+</style>
+<rect width="1120" height="356" fill="#FFFFFF"/>
+<rect x="10" y="10" width="1100" height="336" fill="none" stroke="#B8C4D0" stroke-width="1.4" stroke-dasharray="5,4"/>
+<text x="22" y="33" class="lane">DURABLE SUBMIT</text>
+<line x1="230" y1="10" x2="230" y2="346" stroke="#B8C4D0" stroke-width="1.3" stroke-dasharray="5,4"/>
+<text x="242" y="33" class="lane">QUEUE STATE</text>
+<line x1="450" y1="10" x2="450" y2="346" stroke="#B8C4D0" stroke-width="1.3" stroke-dasharray="5,4"/>
+<text x="462" y="33" class="lane">LEASED EXECUTION (V11)</text>
+<line x1="810" y1="10" x2="810" y2="346" stroke="#B8C4D0" stroke-width="1.3" stroke-dasharray="5,4"/>
+<text x="822" y="33" class="lane">TERMINAL / RECOVERY</text>
+<rect x="28" y="124" width="180" height="82" fill="#4F81BD"/>
+<text x="118.0" y="152.5" text-anchor="middle" class="cw">Submit Job (202)</text>
+<text x="118.0" y="170.0" text-anchor="middle" class="cws">1 TX: background_jobs</text>
+<text x="118.0" y="187.5" text-anchor="middle" class="cws">+ outbox_events</text>
+<rect x="258" y="124" width="162" height="82" fill="#FFFFFF" stroke="#4A74A8" stroke-width="1.6"/>
+<text x="339.0" y="152.5" text-anchor="middle" class="cd">QUEUED</text>
+<text x="339.0" y="170.0" text-anchor="middle" class="cds">Chờ worker claim</text>
+<text x="339.0" y="187.5" text-anchor="middle" class="cds">Hỗ trợ /cancel</text>
+<rect x="464" y="58" width="326" height="214" fill="#DCE8F5" stroke="none"/>
+<text x="476" y="79" text-anchor="start" class="b-title">Single Owner + Fencing Token</text>
+<rect x="482" y="94" width="290" height="96" fill="#4F81BD"/>
+<text x="627.0" y="120.8" text-anchor="middle" class="cw">RUNNING (Leased)</text>
+<text x="627.0" y="138.2" text-anchor="middle" class="cws">claim_token UUID + lease 30s</text>
+<text x="627.0" y="155.8" text-anchor="middle" class="cws">Heartbeat renewLease()</text>
+<text x="627.0" y="173.2" text-anchor="middle" class="cws">WHERE claim_token = ?</text>
+<rect x="482" y="208" width="290" height="48" fill="#B8433E"/>
+<text x="627.0" y="228.2" text-anchor="middle" class="cw">Sweeper Crash Recovery</text>
+<text x="627.0" y="245.8" text-anchor="middle" class="cws">Hết lease → QUEUED + Outbox</text>
+<rect x="838" y="72" width="240" height="58" fill="#4F81BD"/>
+<text x="958.0" y="97.2" text-anchor="middle" class="cw">SUCCEEDED</text>
+<text x="958.0" y="114.8" text-anchor="middle" class="cws">Lưu S3 Report + Thông báo</text>
+<rect x="838" y="154" width="240" height="58" fill="#B8433E"/>
+<text x="958.0" y="179.2" text-anchor="middle" class="cw">FAILED → *.dlq</text>
+<text x="958.0" y="196.8" text-anchor="middle" class="cws">Hết max_attempts / Lỗi CSV</text>
+<rect x="838" y="236" width="240" height="48" fill="#FFFFFF" stroke="#4A74A8" stroke-width="1.6"/>
+<text x="958.0" y="256.2" text-anchor="middle" class="cd">CANCELLED</text>
+<text x="958.0" y="273.8" text-anchor="middle" class="cds">Admin hủy trước khi claim</text>
+<polyline points="208,165 256,165" fill="none" stroke="#4A74A8" stroke-width="2" stroke-linejoin="miter" marker-end="url(#arr-s)"/>
+<polyline points="420,165 480,165" fill="none" stroke="#4A74A8" stroke-width="2" stroke-linejoin="miter" marker-end="url(#arr-s)"/>
+<rect x="413.0" y="139.5" width="74.0" height="21" fill="#FFFFFF"/>
+<text x="450.0" y="154.5" text-anchor="middle" class="lbl">tryClaim</text>
+<polyline points="772,118 805,118 805,101 836,101" fill="none" stroke="#4A74A8" stroke-width="2" stroke-linejoin="miter" marker-end="url(#arr-s)"/>
+<polyline points="772,166 805,166 805,183 836,183" fill="none" stroke="#B8433E" stroke-width="2" stroke-linejoin="miter" marker-end="url(#arr-r)"/>
+<polyline points="627,190 627,206" fill="none" stroke="#4A74A8" stroke-width="2" stroke-linejoin="miter" stroke-dasharray="6,4" marker-end="url(#arr-o)"/>
+<polyline points="482,232 339,232 339,208" fill="none" stroke="#4A74A8" stroke-width="2" stroke-linejoin="miter" stroke-dasharray="6,4" marker-end="url(#arr-o)"/>
+<rect x="376.8" y="237.5" width="66.5" height="21" fill="#FFFFFF"/>
+<text x="410.0" y="252.5" text-anchor="middle" class="lbl">Recover</text>
+<line x1="30" y1="322" x2="60" y2="322" stroke="#4A74A8" stroke-width="2" marker-end="url(#arr-s)"/>
+<text x="68" y="326" class="leg">Đồng bộ (Sync)</text>
+<line x1="184" y1="322" x2="214" y2="322" stroke="#4A74A8" stroke-width="2" stroke-dasharray="5,3" marker-end="url(#arr-o)"/>
+<text x="222" y="326" class="leg">Bất đồng bộ (Async)</text>
+<rect x="373" y="314" width="18" height="15" fill="#DCE8F5"/>
+<text x="398" y="326" class="leg">Ranh giới tầng</text>
+<rect x="509" y="314" width="18" height="15" fill="#B8433E"/>
+<text x="534" y="326" class="leg">Lỗi / Phục hồi Sweeper</text>
+</svg>

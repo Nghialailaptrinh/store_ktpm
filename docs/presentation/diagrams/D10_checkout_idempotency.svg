@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="346" viewBox="0 0 1120 346">
+<defs>
+  <marker id="arr-s" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path d="M 0 1 L 10 5 L 0 9 z" fill="#4A74A8"/>
+  </marker>
+  <marker id="arr-o" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+    <path d="M 1 1.5 L 9 5 L 1 8.5" fill="none" stroke="#4A74A8" stroke-width="1.6"/>
+  </marker>
+  <marker id="arr-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path d="M 0 1 L 10 5 L 0 9 z" fill="#B8433E"/>
+  </marker>
+</defs>
+<style>
+  text { font-family: 'Segoe UI', Arial, sans-serif; }
+  .lane { font-size: 13.5px; font-weight: 700; fill: #3B4D59; letter-spacing: 0.5px; }
+  .b-title { font-size: 14px; font-weight: 700; fill: #243B55; }
+  .cw { font-size: 15.5px; font-weight: 700; fill: #FFFFFF; }
+  .cws { font-size: 13px; font-weight: 400; fill: #F1F7FD; }
+  .cd { font-size: 15.5px; font-weight: 700; fill: #1F2937; }
+  .cds { font-size: 13px; font-weight: 400; fill: #334155; }
+  .lbl { font-size: 13px; font-weight: 600; fill: #243B55; }
+  .lbl-r { font-size: 13px; font-weight: 700; fill: #B8433E; }
+  .leg { font-size: 12.5px; fill: #374151; }
+</style>
+<rect width="1120" height="346" fill="#FFFFFF"/>
+<rect x="10" y="10" width="1100" height="326" fill="none" stroke="#B8C4D0" stroke-width="1.4" stroke-dasharray="5,4"/>
+<text x="22" y="33" class="lane">CLIENT</text>
+<line x1="180" y1="10" x2="180" y2="336" stroke="#B8C4D0" stroke-width="1.3" stroke-dasharray="5,4"/>
+<text x="192" y="33" class="lane">IDEMPOTENCY GUARD</text>
+<line x1="510" y1="10" x2="510" y2="336" stroke="#B8C4D0" stroke-width="1.3" stroke-dasharray="5,4"/>
+<text x="522" y="33" class="lane">SORTED PESSIMISTIC LOCK</text>
+<line x1="870" y1="10" x2="870" y2="336" stroke="#B8C4D0" stroke-width="1.3" stroke-dasharray="5,4"/>
+<text x="882" y="33" class="lane">MYSQL PRIMARY</text>
+<rect x="26" y="124" width="136" height="74" fill="#4F81BD"/>
+<text x="94.0" y="148.5" text-anchor="middle" class="cw">Browser</text>
+<text x="94.0" y="166.0" text-anchor="middle" class="cws">POST /checkout</text>
+<text x="94.0" y="183.5" text-anchor="middle" class="cws">Idempotency-Key: K1</text>
+<rect x="194" y="50" width="650" height="238" fill="#DCE8F5" stroke="none"/>
+<text x="206" y="71" text-anchor="start" class="b-title">Single ACID Transaction (@Transactional — Thứ tự khóa nhất quán chống Deadlock)</text>
+<rect x="212" y="86" width="274" height="70" fill="#4F81BD"/>
+<text x="349.0" y="108.5" text-anchor="middle" class="cw">1. CustomerCommandLock</text>
+<text x="349.0" y="126.0" text-anchor="middle" class="cws">SELECT id FROM users WHERE id=?</text>
+<text x="349.0" y="143.5" text-anchor="middle" class="cws">FOR UPDATE (khóa theo userId)</text>
+<rect x="212" y="184" width="274" height="84" fill="#FFFFFF" stroke="#4A74A8" stroke-width="1.6"/>
+<text x="349.0" y="213.5" text-anchor="middle" class="cd">2. Kiểm tra order_idempotency</text>
+<text x="349.0" y="231.0" text-anchor="middle" class="cds">K1 khớp SHA-256 → trả đơn cũ (0 trùng)</text>
+<text x="349.0" y="248.5" text-anchor="middle" class="cds">Đổi payload cùng K1 → HTTP 409</text>
+<rect x="534" y="86" width="290" height="72" fill="#B8433E"/>
+<text x="679.0" y="109.5" text-anchor="middle" class="cw">3. Khóa Tồn kho (Sorted IDs)</text>
+<text x="679.0" y="127.0" text-anchor="middle" class="cws">SELECT * FROM products WHERE id IN (...)</text>
+<text x="679.0" y="144.5" text-anchor="middle" class="cws">ORDER BY id ASC FOR UPDATE</text>
+<rect x="534" y="184" width="290" height="84" fill="#4F81BD"/>
+<text x="679.0" y="213.5" text-anchor="middle" class="cw">4. Trừ kho &amp; Ghi nguyên tử</text>
+<text x="679.0" y="231.0" text-anchor="middle" class="cws">Trừ stock · Order · InventoryMovement</text>
+<text x="679.0" y="248.5" text-anchor="middle" class="cws">Xóa giỏ · Outbox · Lưu K1 → COMMIT</text>
+<rect x="962" y="143.5" width="44" height="35.5" fill="#FFFFFF"/>
+<ellipse cx="984" cy="179.0" rx="22" ry="6.5" fill="#FFFFFF" stroke="#4A74A8" stroke-width="2"/>
+<line x1="962" y1="143.5" x2="962" y2="179.0" stroke="#4A74A8" stroke-width="2"/>
+<line x1="1006" y1="143.5" x2="1006" y2="179.0" stroke="#4A74A8" stroke-width="2"/>
+<path d="M 962 156.5 A 22 6.5 0 0 0 1006 156.5" fill="none" stroke="#4A74A8" stroke-width="1.8"/>
+<path d="M 962 169.5 A 22 6.5 0 0 0 1006 169.5" fill="none" stroke="#4A74A8" stroke-width="1.8"/>
+<ellipse cx="984" cy="143.5" rx="22" ry="6.5" fill="#EDF4FB" stroke="#4A74A8" stroke-width="2"/>
+<text x="984" y="200.0" text-anchor="middle" class="cd" style="font-size:13.5px;">MySQL Primary</text>
+<text x="984" y="216.0" text-anchor="middle" class="cds" style="font-size:12px;">STRONG · 0 Oversell</text>
+<polyline points="162,144 210,144" fill="none" stroke="#4A74A8" stroke-width="2" stroke-linejoin="miter" marker-end="url(#arr-s)"/>
+<polyline points="349,156 349,182" fill="none" stroke="#4A74A8" stroke-width="2" stroke-linejoin="miter" marker-end="url(#arr-s)"/>
+<polyline points="486,226 510,226 510,122 532,122" fill="none" stroke="#4A74A8" stroke-width="2" stroke-linejoin="miter" marker-end="url(#arr-s)"/>
+<rect x="480.5" y="163.5" width="59.0" height="21" fill="#FFFFFF"/>
+<text x="510.0" y="178.5" text-anchor="middle" class="lbl">K1 mới</text>
+<polyline points="679,158 679,182" fill="none" stroke="#4A74A8" stroke-width="2" stroke-linejoin="miter" marker-end="url(#arr-s)"/>
+<polyline points="824,122 878,122 878,152 954,152" fill="none" stroke="#B8433E" stroke-width="2" stroke-linejoin="miter" marker-end="url(#arr-r)"/>
+<rect x="845.5" y="95.5" width="89.0" height="21" fill="#FFFFFF"/>
+<text x="890.0" y="110.5" text-anchor="middle" class="lbl-r">FOR UPDATE</text>
+<polyline points="824,226 878,226 878,174 954,174" fill="none" stroke="#4A74A8" stroke-width="2" stroke-linejoin="miter" marker-end="url(#arr-s)"/>
+<rect x="860.5" y="231.5" width="59.0" height="21" fill="#FFFFFF"/>
+<text x="890.0" y="246.5" text-anchor="middle" class="lbl">COMMIT</text>
+<line x1="30" y1="312" x2="60" y2="312" stroke="#4A74A8" stroke-width="2" marker-end="url(#arr-s)"/>
+<text x="68" y="316" class="leg">Đồng bộ (Sync)</text>
+<rect x="184" y="304" width="18" height="15" fill="#DCE8F5"/>
+<text x="209" y="316" class="leg">Ranh giới tầng</text>
+<rect x="320" y="304" width="18" height="15" fill="#B8433E"/>
+<text x="345" y="316" class="leg">Khóa tồn kho chống Oversell</text>
+</svg>

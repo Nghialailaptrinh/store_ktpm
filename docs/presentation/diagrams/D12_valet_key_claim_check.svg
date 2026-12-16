@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="346" viewBox="0 0 1120 346">
+<defs>
+  <marker id="arr-s" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path d="M 0 1 L 10 5 L 0 9 z" fill="#4A74A8"/>
+  </marker>
+  <marker id="arr-o" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+    <path d="M 1 1.5 L 9 5 L 1 8.5" fill="none" stroke="#4A74A8" stroke-width="1.6"/>
+  </marker>
+  <marker id="arr-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path d="M 0 1 L 10 5 L 0 9 z" fill="#B8433E"/>
+  </marker>
+</defs>
+<style>
+  text { font-family: 'Segoe UI', Arial, sans-serif; }
+  .lane { font-size: 13.5px; font-weight: 700; fill: #3B4D59; letter-spacing: 0.5px; }
+  .b-title { font-size: 14px; font-weight: 700; fill: #243B55; }
+  .cw { font-size: 15.5px; font-weight: 700; fill: #FFFFFF; }
+  .cws { font-size: 13px; font-weight: 400; fill: #F1F7FD; }
+  .cd { font-size: 15.5px; font-weight: 700; fill: #1F2937; }
+  .cds { font-size: 13px; font-weight: 400; fill: #334155; }
+  .lbl { font-size: 13px; font-weight: 600; fill: #243B55; }
+  .lbl-r { font-size: 13px; font-weight: 700; fill: #B8433E; }
+  .leg { font-size: 12.5px; fill: #374151; }
+</style>
+<rect width="1120" height="346" fill="#FFFFFF"/>
+<rect x="10" y="10" width="1100" height="326" fill="none" stroke="#B8C4D0" stroke-width="1.4" stroke-dasharray="5,4"/>
+<text x="22" y="33" class="lane">ADMIN CLIENT</text>
+<line x1="185" y1="10" x2="185" y2="336" stroke="#B8C4D0" stroke-width="1.3" stroke-dasharray="5,4"/>
+<text x="197" y="33" class="lane">VALET KEY API (:8080)</text>
+<line x1="410" y1="10" x2="410" y2="336" stroke="#B8C4D0" stroke-width="1.3" stroke-dasharray="5,4"/>
+<text x="422" y="33" class="lane">S3 + RABBITMQ CLAIM CHECK</text>
+<line x1="665" y1="10" x2="665" y2="336" stroke="#B8C4D0" stroke-width="1.3" stroke-dasharray="5,4"/>
+<text x="677" y="33" class="lane">5-STAGE CSV PIPELINE (WORKERS)</text>
+<rect x="24" y="72" width="148" height="76" fill="#4F81BD"/>
+<text x="98.0" y="97.5" text-anchor="middle" class="cw">Admin Browser</text>
+<text x="98.0" y="115.0" text-anchor="middle" class="cws">1. Xin intent (~150B)</text>
+<text x="98.0" y="132.5" text-anchor="middle" class="cws">2. PUT thẳng S3</text>
+<rect x="206" y="72" width="194" height="86" fill="#4F81BD"/>
+<text x="303.0" y="93.8" text-anchor="middle" class="cw">Media &amp; Job API</text>
+<text x="303.0" y="111.2" text-anchor="middle" class="cws">Ký SigV4 (TTL 300s)</text>
+<text x="303.0" y="128.8" text-anchor="middle" class="cws">Verify 32B Magic Bytes</text>
+<text x="303.0" y="146.2" text-anchor="middle" class="cws">Trả 202 + Outbox Job</text>
+<rect x="426" y="48" width="224" height="128" fill="#DCE8F5" stroke="none"/>
+<text x="438" y="69" text-anchor="start" class="b-title">pgsty/silo S3 (:19000)</text>
+<rect x="516" y="93.5" width="44" height="35.5" fill="#FFFFFF"/>
+<ellipse cx="538" cy="129.0" rx="22" ry="6.5" fill="#FFFFFF" stroke="#B8433E" stroke-width="2"/>
+<line x1="516" y1="93.5" x2="516" y2="129.0" stroke="#B8433E" stroke-width="2"/>
+<line x1="560" y1="93.5" x2="560" y2="129.0" stroke="#B8433E" stroke-width="2"/>
+<path d="M 516 106.5 A 22 6.5 0 0 0 560 106.5" fill="none" stroke="#B8433E" stroke-width="1.8"/>
+<path d="M 516 119.5 A 22 6.5 0 0 0 560 119.5" fill="none" stroke="#B8433E" stroke-width="1.8"/>
+<ellipse cx="538" cy="93.5" rx="22" ry="6.5" fill="#EDF4FB" stroke="#B8433E" stroke-width="2"/>
+<text x="538" y="150.0" text-anchor="middle" class="cd" style="font-size:13.5px;">store-staging → media</text>
+<rect x="426" y="194" width="224" height="76" fill="#B8433E"/>
+<text x="538.0" y="219.5" text-anchor="middle" class="cw">RabbitMQ 4.0 (Claim Check)</text>
+<text x="538.0" y="237.0" text-anchor="middle" class="cws">store.jobs.* · Msg &lt; 300B</text>
+<text x="538.0" y="254.5" text-anchor="middle" class="cws">Chỉ gửi s3_key + SHA-256</text>
+<rect x="680" y="48" width="416" height="222" fill="#EDF4FB" stroke="none"/>
+<text x="692" y="69" text-anchor="start" class="b-title">ProductImportPipeline (Lô 100 dòng · 26.5x nhanh)</text>
+<rect x="694" y="84" width="120" height="62" fill="#4F81BD"/>
+<text x="754.0" y="111.2" text-anchor="middle" class="cw">1. Stream</text>
+<text x="754.0" y="128.8" text-anchor="middle" class="cws">Từ S3 · SHA</text>
+<rect x="828" y="84" width="120" height="62" fill="#4F81BD"/>
+<text x="888.0" y="111.2" text-anchor="middle" class="cw">2. Parse</text>
+<text x="888.0" y="128.8" text-anchor="middle" class="cws">Chuẩn hóa</text>
+<rect x="962" y="84" width="120" height="62" fill="#4F81BD"/>
+<text x="1022.0" y="111.2" text-anchor="middle" class="cw">3. Validate</text>
+<text x="1022.0" y="128.8" text-anchor="middle" class="cws">Lỗi từng dòng</text>
+<rect x="742" y="182" width="152" height="62" fill="#FFFFFF" stroke="#4A74A8" stroke-width="1.6"/>
+<text x="818.0" y="209.2" text-anchor="middle" class="cd">4. Dedup SKU</text>
+<text x="818.0" y="226.8" text-anchor="middle" class="cds">Chia lô 100 dòng</text>
+<rect x="926" y="182" width="156" height="62" fill="#B8433E"/>
+<text x="1004.0" y="209.2" text-anchor="middle" class="cw">5. Batch Insert</text>
+<text x="1004.0" y="226.8" text-anchor="middle" class="cws">JDBC Savepoint</text>
+<polyline points="172,110 204,110" fill="none" stroke="#4A74A8" stroke-width="2" stroke-linejoin="miter" marker-end="url(#arr-s)"/>
+<rect x="166.0" y="83.5" width="44.0" height="21" fill="#FFFFFF"/>
+<text x="188.0" y="98.5" text-anchor="middle" class="lbl">JSON</text>
+<polyline points="400,108 508,108" fill="none" stroke="#4A74A8" stroke-width="2" stroke-linejoin="miter" marker-end="url(#arr-s)"/>
+<rect x="424.5" y="81.5" width="59.0" height="21" fill="#FFFFFF"/>
+<text x="454.0" y="96.5" text-anchor="middle" class="lbl">Verify</text>
+<polyline points="303,158 303,220 424,220" fill="none" stroke="#4A74A8" stroke-width="2" stroke-linejoin="miter" stroke-dasharray="6,4" marker-end="url(#arr-o)"/>
+<rect x="310.0" y="193.5" width="104.0" height="21" fill="#FFFFFF"/>
+<text x="362.0" y="208.5" text-anchor="middle" class="lbl">Outbox &lt;300B</text>
+<polyline points="98,148 98,184 414,184 414,134 508,134" fill="none" stroke="#B8433E" stroke-width="2" stroke-linejoin="miter" marker-end="url(#arr-r)"/>
+<rect x="98.0" y="161.5" width="284.0" height="21" fill="#FFFFFF"/>
+<text x="240.0" y="176.5" text-anchor="middle" class="lbl-r">Direct PUT :19000 (-92.9% API NetIO)</text>
+<polyline points="650,232 670,232 670,130 692,130" fill="none" stroke="#4A74A8" stroke-width="2" stroke-linejoin="miter" stroke-dasharray="6,4" marker-end="url(#arr-o)"/>
+<polyline points="650,102 692,102" fill="none" stroke="#4A74A8" stroke-width="2" stroke-linejoin="miter" marker-end="url(#arr-s)"/>
+<rect x="641.5" y="75.5" width="59.0" height="21" fill="#FFFFFF"/>
+<text x="671.0" y="90.5" text-anchor="middle" class="lbl">Stream</text>
+<polyline points="814,115 826,115" fill="none" stroke="#4A74A8" stroke-width="2" stroke-linejoin="miter" marker-end="url(#arr-s)"/>
+<polyline points="948,115 960,115" fill="none" stroke="#4A74A8" stroke-width="2" stroke-linejoin="miter" marker-end="url(#arr-s)"/>
+<polyline points="1022,146 1022,164 818,164 818,180" fill="none" stroke="#4A74A8" stroke-width="2" stroke-linejoin="miter" marker-end="url(#arr-s)"/>
+<polyline points="894,213 924,213" fill="none" stroke="#4A74A8" stroke-width="2" stroke-linejoin="miter" marker-end="url(#arr-s)"/>
+<line x1="30" y1="312" x2="60" y2="312" stroke="#4A74A8" stroke-width="2" marker-end="url(#arr-s)"/>
+<text x="68" y="316" class="leg">Đồng bộ (Sync)</text>
+<line x1="184" y1="312" x2="214" y2="312" stroke="#4A74A8" stroke-width="2" stroke-dasharray="5,3" marker-end="url(#arr-o)"/>
+<text x="222" y="316" class="leg">Bất đồng bộ (Async)</text>
+<rect x="373" y="304" width="18" height="15" fill="#DCE8F5"/>
+<text x="398" y="316" class="leg">Ranh giới tầng</text>
+<rect x="509" y="304" width="18" height="15" fill="#B8433E"/>
+<text x="534" y="316" class="leg">S3 / RabbitMQ / Savepoint</text>
+</svg>

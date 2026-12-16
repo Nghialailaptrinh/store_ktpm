@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="336" viewBox="0 0 1120 336">
+<defs>
+  <marker id="arr-s" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path d="M 0 1 L 10 5 L 0 9 z" fill="#4A74A8"/>
+  </marker>
+  <marker id="arr-o" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+    <path d="M 1 1.5 L 9 5 L 1 8.5" fill="none" stroke="#4A74A8" stroke-width="1.6"/>
+  </marker>
+  <marker id="arr-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path d="M 0 1 L 10 5 L 0 9 z" fill="#B8433E"/>
+  </marker>
+</defs>
+<style>
+  text { font-family: 'Segoe UI', Arial, sans-serif; }
+  .lane { font-size: 13.5px; font-weight: 700; fill: #3B4D59; letter-spacing: 0.5px; }
+  .b-title { font-size: 14px; font-weight: 700; fill: #243B55; }
+  .cw { font-size: 15.5px; font-weight: 700; fill: #FFFFFF; }
+  .cws { font-size: 13px; font-weight: 400; fill: #F1F7FD; }
+  .cd { font-size: 15.5px; font-weight: 700; fill: #1F2937; }
+  .cds { font-size: 13px; font-weight: 400; fill: #334155; }
+  .lbl { font-size: 13px; font-weight: 600; fill: #243B55; }
+  .lbl-r { font-size: 13px; font-weight: 700; fill: #B8433E; }
+  .leg { font-size: 12.5px; fill: #374151; }
+</style>
+<rect width="1120" height="336" fill="#FFFFFF"/>
+<rect x="10" y="10" width="1100" height="316" fill="none" stroke="#B8C4D0" stroke-width="1.4" stroke-dasharray="5,4"/>
+<text x="22" y="33" class="lane">1. SHORT DB TX (NO NET)</text>
+<line x1="245" y1="10" x2="245" y2="326" stroke="#B8C4D0" stroke-width="1.3" stroke-dasharray="5,4"/>
+<text x="257" y="33" class="lane">2. ACL + RESILIENCE4J (NO TX)</text>
+<line x1="550" y1="10" x2="550" y2="326" stroke="#B8C4D0" stroke-width="1.3" stroke-dasharray="5,4"/>
+<text x="562" y="33" class="lane">3. OUTBOUND AMBASSADOR</text>
+<line x1="790" y1="10" x2="790" y2="326" stroke="#B8C4D0" stroke-width="1.3" stroke-dasharray="5,4"/>
+<text x="802" y="33" class="lane">4. PROVIDER & RECONCILE</text>
+<rect x="24" y="52" width="208" height="214" fill="#DCE8F5" stroke="none"/>
+<text x="36" y="73" text-anchor="start" class="b-title">Nhả HikariCP ngay!</text>
+<rect x="38" y="86" width="180" height="74" fill="#4F81BD"/>
+<text x="128.0" y="110.5" text-anchor="middle" class="cw">OrderIntegration</text>
+<text x="128.0" y="128.0" text-anchor="middle" class="cws">Lock Order · Ghi PENDING</text>
+<text x="128.0" y="145.5" text-anchor="middle" class="cws">COMMIT trước gọi mạng</text>
+<rect x="106" y="193.5" width="44" height="35.5" fill="#FFFFFF"/>
+<ellipse cx="128" cy="229.0" rx="22" ry="6.5" fill="#FFFFFF" stroke="#4A74A8" stroke-width="2"/>
+<line x1="106" y1="193.5" x2="106" y2="229.0" stroke="#4A74A8" stroke-width="2"/>
+<line x1="150" y1="193.5" x2="150" y2="229.0" stroke="#4A74A8" stroke-width="2"/>
+<path d="M 106 206.5 A 22 6.5 0 0 0 150 206.5" fill="none" stroke="#4A74A8" stroke-width="1.8"/>
+<path d="M 106 219.5 A 22 6.5 0 0 0 150 219.5" fill="none" stroke="#4A74A8" stroke-width="1.8"/>
+<ellipse cx="128" cy="193.5" rx="22" ry="6.5" fill="#EDF4FB" stroke="#4A74A8" stroke-width="2"/>
+<text x="128" y="250.0" text-anchor="middle" class="cd" style="font-size:13.5px;">payments (V8)</text>
+<text x="128" y="266.0" text-anchor="middle" class="cds" style="font-size:12px;">CONFIRMED / UNKNOWN</text>
+<rect x="264" y="52" width="272" height="214" fill="#EDF4FB" stroke="none"/>
+<text x="276" y="73" text-anchor="start" class="b-title">ProviderResilienceCoordinator</text>
+<rect x="280" y="86" width="240" height="76" fill="#4F81BD"/>
+<text x="400.0" y="102.8" text-anchor="middle" class="cw">4 ACL + R3 Guards</text>
+<text x="400.0" y="120.2" text-anchor="middle" class="cws">Semaphore Bulkhead (+67.7%)</text>
+<text x="400.0" y="137.8" text-anchor="middle" class="cws">Circuit Breaker (-95.2% lỗi)</text>
+<text x="400.0" y="155.2" text-anchor="middle" class="cws">Email Limiter (0 lỗi 429)</text>
+<rect x="280" y="184" width="240" height="68" fill="#B8433E"/>
+<text x="400.0" y="205.5" text-anchor="middle" class="cw">Timeout sau khi gửi lệnh</text>
+<text x="400.0" y="223.0" text-anchor="middle" class="cws">CẤM auto-retry tạo GD mới!</text>
+<text x="400.0" y="240.5" text-anchor="middle" class="cws">Chuyển UNKNOWN → Đối soát</text>
+<rect x="572" y="82" width="204" height="96" fill="#4F81BD"/>
+<text x="674.0" y="108.8" text-anchor="middle" class="cw">Nginx Ambassador</text>
+<text x="674.0" y="126.2" text-anchor="middle" class="cws">(:8095 · 0 secret ở JVM)</text>
+<text x="674.0" y="143.8" text-anchor="middle" class="cws">Inject X-Provider-Api-Key</text>
+<text x="674.0" y="161.2" text-anchor="middle" class="cws">Allowlist · proxy_retry off</text>
+<circle cx="788" cy="130" r="6.5" fill="#FFFFFF" stroke="#4A74A8" stroke-width="2"/><path d="M 800 121 A 9.5 9.5 0 0 0 800 139" fill="none" stroke="#4A74A8" stroke-width="2"/>
+<rect x="824" y="82" width="264" height="72" fill="#B8433E"/>
+<text x="956.0" y="105.5" text-anchor="middle" class="cw">Provider Simulator (:8090)</text>
+<text x="956.0" y="123.0" text-anchor="middle" class="cws">Payment · Shipping · Email · LEG</text>
+<text x="956.0" y="140.5" text-anchor="middle" class="cws">Lưu state (SIMULATOR_STATE_FILE)</text>
+<rect x="824" y="184" width="264" height="72" fill="#FFFFFF" stroke="#4A74A8" stroke-width="1.6"/>
+<text x="956.0" y="207.5" text-anchor="middle" class="cd">POST .../payments/reconcile</text>
+<text x="956.0" y="225.0" text-anchor="middle" class="cds">Tra cứu đúng idempotency_key gốc</text>
+<text x="956.0" y="242.5" text-anchor="middle" class="cds">Đồng bộ SETTLED → 0 thu 2 lần</text>
+<polyline points="128,160 128,178" fill="none" stroke="#4A74A8" stroke-width="2" stroke-linejoin="miter" marker-end="url(#arr-s)"/>
+<polyline points="218,124 278,124" fill="none" stroke="#4A74A8" stroke-width="2" stroke-linejoin="miter" marker-end="url(#arr-s)"/>
+<rect x="222.2" y="97.5" width="51.5" height="21" fill="#FFFFFF"/>
+<text x="248.0" y="112.5" text-anchor="middle" class="lbl">No TX</text>
+<polyline points="520,124 570,124" fill="none" stroke="#4A74A8" stroke-width="2" stroke-linejoin="miter" marker-end="url(#arr-s)"/>
+<line x1="776" y1="130" x2="782" y2="130" stroke="#4A74A8" stroke-width="2"/>
+<polyline points="800,130 812,130 812,118 822,118" fill="none" stroke="#4A74A8" stroke-width="2" stroke-linejoin="miter" marker-end="url(#arr-s)"/>
+<polyline points="520,220 822,220" fill="none" stroke="#4A74A8" stroke-width="2" stroke-linejoin="miter" stroke-dasharray="6,4" marker-end="url(#arr-o)"/>
+<rect x="605.0" y="229.5" width="134.0" height="21" fill="#FFFFFF"/>
+<text x="672.0" y="244.5" text-anchor="middle" class="lbl">Đối soát an toàn</text>
+<line x1="30" y1="304" x2="60" y2="304" stroke="#4A74A8" stroke-width="2" marker-end="url(#arr-s)"/>
+<text x="68" y="308" class="leg">Đồng bộ (Sync)</text>
+<line x1="184" y1="304" x2="214" y2="304" stroke="#4A74A8" stroke-width="2" stroke-dasharray="5,3" marker-end="url(#arr-o)"/>
+<text x="222" y="308" class="leg">Đối soát an toàn (Reconcile)</text>
+<rect x="436" y="296" width="18" height="15" fill="#DCE8F5"/>
+<text x="461" y="308" class="leg">Ranh giới tầng</text>
+<rect x="572" y="296" width="18" height="15" fill="#B8433E"/>
+<text x="597" y="308" class="leg">Điểm rủi ro / Đối tác</text>
+</svg>
